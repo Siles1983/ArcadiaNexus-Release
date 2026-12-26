@@ -1,4 +1,5 @@
--- Higher or Lower: immutable table variant, stable reveal and exactly one round receipt.
+-- Higher or Lower: stable reveal and exactly one round receipt.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local E={state="IDLE"}; A.HOL_Engine=E
 local guard=A.TimerGuard.New(); E._timerGuard=guard
@@ -7,8 +8,8 @@ local function Render(method,...)
 end
 local function Sound(key)
     local S=A.HOL_Settings
-    local options={flip="soundOnFlip",correct="soundOnCorrect",wrong="soundOnWrong",cashout="soundOnCashout",joker="soundOnJoker"}
-    if S:Get("soundEnabled") and S:Get(options[key]) then PlaySound(({flip=774,correct=888,wrong=847,cashout=878,joker=847})[key],"SFX") end
+    local options={flip="soundOnFlip",correct="soundOnCorrect",wrong="soundOnWrong",cashout="soundOnCashout"}
+    if S:Get("soundEnabled") and S:Get(options[key]) then PlaySound(({flip=774,correct=888,wrong=847,cashout=878})[key],"SFX") end
 end
 function E:_Snapshot()
     if self.gameState then A.HOL_Settings:SaveSlot(self.activeSlot,A.HOL_Logic:Copy(self.gameState)) end
@@ -34,29 +35,37 @@ function E:CanContinueSave(save)
     local j,r=A.LocalResults:GetJournal(),A.LocalResults:GetReceipt(save.runId)
     if not r and not j.issued[save.runId] and serial<=j.retiredThrough then return false end
     if save.phase=="ROUND_RESULT" and not r then return false end
-    if r and (r.gameId~="HIGHERORLOWER" or r.difficulty~=save.variant or not save.settled or r.finalChips2~=save.chips2 or r.net2~=save.net2 or r.tableId~=save.tableId
+    if r and (r.gameId~="HIGHERORLOWER" or r.difficulty~=save.difficulty or not save.settled or r.finalChips2~=save.chips2 or r.net2~=save.net2 or r.tableId~=save.tableId
         or r.roundNo~=save.roundNo or r.roundBest~=save.roundBest or r.stake2~=save.bet2 or r.return2~=save.return2 or r.startChips2~=save.startChips2 or r.reason~=save.reason) then return false end
     return true
 end
 function E:StartGame(config)
     if self.gameState then return false end
     config=type(config)=="table" and config or {}; local S=A.HOL_Settings
-    S:EnsureMigration()
+    S:EnsureSlots()
     local slot=config.slot or 1; local mode=config.mode or "new"
-    if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>3 or (mode~="new" and mode~="continue") then return false end
+    if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>A.HOL_Settings.MAX_SLOTS or (mode~="new" and mode~="continue") then return false end
     local save=S:LoadSlot(slot); local gs
     if mode=="continue" then
         if not self:CanContinueSave(save) then return false end
         gs=A.HOL_Logic:Copy(save)
     else
-        local variant=config.variant or S:Get("variant")
-        if save and not config.overwrite or not A.HOL_Logic:IsVariant(variant) then return false end
-        gs=A.HOL_Logic:NewGameState(variant,100)
+        -- Ein ungebuchtes Ergebnis wird vor dem Überschreiben nachgebucht (PLAN_AUDIT_2026-11-22, G-33, E-AU3):
+        -- Fortsetzen bucht über RetryResult; scheitert das, bleibt der alte Stand offen („Buchung ausstehend“).
+        if save and config.overwrite and save.phase=="RESULT_PENDING" then
+            if self:CanContinueSave(save) then
+                if not self:StartGame({slot=slot,mode="continue"}) then return false end
+                if not self.gameState or self.gameState.phase=="RESULT_PENDING" then return false end
+                self:SaveAndPause(); save=S:LoadSlot(slot)
+            else GH_LogError("HigherOrLower","Ungebuchtes Ergebnis nicht buchbar, Spielstand wird überschrieben") end
+        end
+        if save and not config.overwrite then return false end
+        gs=A.HOL_Logic:NewGameState(100)
     end
     local sid=A.Lifecycle:ClaimRestart("HIGHERORLOWER",self._sessionId)
     if not sid then return false end
     if mode~="continue" then gs.runId=A.LocalResults:NewRun("HIGHERORLOWER"); gs.tableId=gs.runId end
-    self.gameState,self.activeSlot,self.activeConfig=gs,slot,{ruleVersion=2}
+    self.gameState,self.activeSlot,self.activeConfig=gs,slot,{ruleVersion=A.HOL_Logic.RULE_VERSION}
     self._sessionId=sid; self._lastResult=nil
     self.state=gs.phase; self:_Snapshot(); Render("OnGameStarted",gs); self:_Refresh()
     if gs.phase=="REVEALING" then self:_ContinueReveal()
@@ -97,10 +106,9 @@ function E:CashOut()
     if not self.gameState or not A.HOL_Logic:Settle(self.gameState,"CASHOUT") then return false end
     self:_Refresh(); return self:RetryResult()
 end
-function E:ContinueStreak() return self.state=="PLAYING" end
 function E:RetryResult()
     local gs=self.gameState; if not gs or gs.phase~="RESULT_PENDING" then return false end
-    local data={gameId="HIGHERORLOWER",difficulty=gs.variant,runId=gs.runId,score=0,
+    local data={gameId="HIGHERORLOWER",difficulty=gs.difficulty,runId=gs.runId,score=0,
         result=gs.net2>0 and "WIN" or gs.net2<0 and "LOSS" or "DRAW",
         tableId=gs.tableId,roundNo=gs.roundNo,finalChips2=gs.chips2,net2=gs.net2,
         startChips2=gs.startChips2,stake2=gs.bet2,return2=gs.return2,
@@ -110,7 +118,7 @@ function E:RetryResult()
     if not data.processed then self:_Snapshot(); Render("ShowResultPending",gs); return false end
     gs.resultPending=nil; self._lastResult=data
     gs.phase=gs.chips2<50 and "GAMEOVER" or "ROUND_RESULT"; self:_Refresh()
-    if not data.localReplay and data.result~="DRAW" then Sound(data.result=="WIN" and "cashout" or (gs.currentCard.isJoker and "joker" or "wrong")) end
+    if not data.localReplay and data.result~="DRAW" then Sound(data.result=="WIN" and "cashout" or "wrong") end
     Render("ShowResult",gs); return true
 end
 function E:NewRound()
@@ -119,15 +127,11 @@ function E:NewRound()
     self.gameState.runId=A.LocalResults:NewRun("HIGHERORLOWER"); self._lastResult=nil
     self:_Refresh(); return true
 end
-function E:SetVariant(variant)
-    if self.gameState or not A.HOL_Logic:IsVariant(variant) then return false end
-    A.HOL_Settings:_SetVariant(variant); return true
-end
 function E:SetDifficulty() return false end
 function E:HandleKey(key)
     if key=="UP" or key=="RIGHT" then return self:Guess("HIGHER") end
     if key=="DOWN" or key=="LEFT" then return self:Guess("LOWER") end
-    if key=="SPACE" or key=="ENTER" then
+    if key=="SPACE" then   -- Enter bleibt beim Chat (W-1)
         if self.state=="BETTING" then return self:DealFirstCard() end
         if self.state=="PLAYING" then return self:CashOut() end
     end

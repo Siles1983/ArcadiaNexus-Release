@@ -17,38 +17,43 @@ local function CopyRules(rules)
     }
 end
 
-local function CopyCard(card)
-    return {
-        id     = card.id,
-        color  = card.color,
-        type   = card.type,
-        value  = card.value,
-        points = card.points,
-    }
+--- Gäste am Tisch: zuerst der eigene, die übrigen werden zugelost.
+function L:AssignGuests(count, ownKey)
+    local Guests = ArcadiaNexus.TC_Guests
+    local keys, pool = { Guests:Map(ownKey) or Guests.DEFAULT }, {}
+    for _, key in ipairs(Guests.LIST) do
+        if key ~= keys[1] then pool[#pool + 1] = key end
+    end
+    pool = ArcadiaNexus.ArrayUtils.Shuffle(pool)
+    for seat = 2, count do keys[seat] = pool[seat - 1] end
+    return keys
 end
 
-function L:PickRandomPlayerCharacterKey()
-    local Npc = ArcadiaNexus.TC_NpcData
-    local pool = Npc.POOL
-    if not pool or #pool == 0 then return "thrall" end
-    return pool[math.random(1, #pool)].key
+local function NewPlayers(count, ownKey, solo)
+    local players = {}
+    for seat, key in ipairs(L:AssignGuests(count, ownKey)) do
+        players[seat] = {
+            index     = seat,
+            isAI      = solo and seat > 1,
+            name      = ArcadiaNexus.TC_Guests:Name(key),
+            charKey   = key,
+            hand      = {},
+            score     = 0,
+            unoCalled = false,
+        }
+    end
+    return players
 end
 
-function L:AssignCharacters(numAI, playerCharKey)
-    local Npc = ArcadiaNexus.TC_NpcData
-    local available = {}
-    for _, def in ipairs(Npc.POOL) do
-        if def.key ~= playerCharKey then
-            available[#available + 1] = def
-        end
+--- Geladener Spielstand: alte Figuren werden zu Gästen, Namen kommen aus der eingestellten Sprache.
+function L:AdoptGuests(gs)
+    local Guests, keys = ArcadiaNexus.TC_Guests, {}
+    for seat, p in ipairs(gs.players) do keys[seat] = p.charKey or false end
+    for seat, key in ipairs(Guests:Resolve(keys, #gs.players)) do
+        local p = gs.players[seat]
+        p.charKey, p.name, p.charDef = key, Guests:Name(key), nil
     end
-    local shuffled = ArcadiaNexus.ArrayUtils.Shuffle(available)
-    local playerDef = Npc:GetByKey(playerCharKey)
-    local ai = {}
-    for i = 1, numAI do
-        ai[i] = shuffled[i]
-    end
-    return { player = playerDef, ai = ai }
+    return gs
 end
 
 function L:NewGameState(config)
@@ -56,32 +61,7 @@ function L:NewGameState(config)
     if aiCount < 1 then aiCount = 1 end
     if aiCount > 3 then aiCount = 3 end
     local playerCount = 1 + aiCount
-    local chars = self:AssignCharacters(aiCount, config.playerCharacter or "thrall")
-
-    local players = {}
-    players[1] = {
-        index    = 1,
-        isAI     = false,
-        name     = chars.player.name,
-        charKey  = chars.player.key,
-        charDef  = chars.player,
-        hand     = {},
-        score    = 0,
-        unoCalled = false,
-    }
-    for i = 1, aiCount do
-        local def = chars.ai[i]
-        players[i + 1] = {
-            index    = i + 1,
-            isAI     = true,
-            name     = def.name,
-            charKey  = def.key,
-            charDef  = def,
-            hand     = {},
-            score    = 0,
-            unoCalled = false,
-        }
-    end
+    local players = NewPlayers(playerCount, config.playerCharacter, true)
 
     return {
         difficulty      = config.difficulty or "easy",
@@ -309,33 +289,7 @@ function L:NewMpGameState(n, hostCharKey, rules, theme)
     n = tonumber(n) or 2
     if n < 2 then n = 2 end
     if n > 4 then n = 4 end
-    local Npc = ArcadiaNexus.TC_NpcData
-    hostCharKey = hostCharKey or "thrall"
-    local used = { [hostCharKey] = true }
-    local pool = {}
-    for _, def in ipairs(Npc.POOL or {}) do
-        if not used[def.key] then pool[#pool + 1] = def end
-    end
-    pool = ArcadiaNexus.ArrayUtils.Shuffle(pool)
-    local players = {}
-    for i = 1, n do
-        local def
-        if i == 1 then
-            def = Npc:GetByKey(hostCharKey)
-        else
-            def = pool[i - 1] or Npc.POOL[1]
-        end
-        players[i] = {
-            index = i,
-            isAI = false,
-            name = def.name,
-            charKey = def.key,
-            charDef = def,
-            hand = {},
-            score = 0,
-            unoCalled = false,
-        }
-    end
+    local players = NewPlayers(n, hostCharKey, false)
     return {
         difficulty = "normal",
         aiCount = 0,
@@ -403,7 +357,7 @@ function L.SyncPublic(pub, gs)
         local p = gs.players[i]
         hs[i] = tostring(p and p.hand and #p.hand or 0)
         sc[i] = tostring(p and p.score or 0)
-        ck[i] = (p and p.charKey) or "thrall"
+        ck[i] = (p and p.charKey) or ArcadiaNexus.TC_Guests.DEFAULT
     end
     pub.hs = table.concat(hs, ",")
     pub.sc = table.concat(sc, ",")
@@ -623,15 +577,16 @@ function L.CanTryStart(node)
     return n >= 2 and n <= 4
 end
 
-function L.BoardStateFromMatch(pub, handStr, localSeat)
+--- seats: Spieler der Plätze ("Name-Realm"), daraus kommen die Namen auf den Schildern.
+function L.BoardStateFromMatch(pub, handStr, localSeat, seats)
     pub = pub or L.EmptyPublic()
     localSeat = tonumber(localSeat) or 1
     local n = tonumber(pub.n) or 2
-    local Npc = ArcadiaNexus.TC_NpcData
+    local Guests = ArcadiaNexus.TC_Guests
     local keys, sizes, scores = {}, {}, {}
     local i = 1
     for token in string.gmatch(tostring(pub.ck or "") .. ",", "([^,]*),") do
-        keys[i] = token ~= "" and token or "thrall"
+        keys[i] = token
         i = i + 1
     end
     i = 1
@@ -652,9 +607,9 @@ function L.BoardStateFromMatch(pub, handStr, localSeat)
         if eventSeat==localSeat then personal={unosCalled=tonumber(u),wild4Played=tonumber(w)} end
         eventSeat=eventSeat+1
     end
+    keys = Guests:Resolve(keys, n)
     local players = {}
     for s = 1, n do
-        local def = Npc and Npc.GetByKey and Npc:GetByKey(keys[s] or "thrall")
         local hand
         if s == localSeat then
             hand = myHand
@@ -667,9 +622,8 @@ function L.BoardStateFromMatch(pub, handStr, localSeat)
         players[s] = {
             index = s,
             isAI = false,
-            name = def and def.name or ("P" .. s),
-            charKey = keys[s] or "thrall",
-            charDef = def,
+            name = tostring(seats and seats[s] or ""):match("^[^-]+") or Guests:Name(keys[s]),
+            charKey = keys[s],
             hand = hand,
             handCount = sizes[s] or #hand,
             score = scores[s] or 0,
@@ -756,7 +710,7 @@ function L.MatchOpts(engine)
             local S = ArcadiaNexus.TC_Settings
             local gs = L:NewMpGameState(
                 n,
-                engine and engine._mpChar or (S and S:Get("playerCharacter")) or "thrall",
+                engine and engine._mpChar or (S and S:Get("playerCharacter")),
                 (S and S:Get("rules")) or {},
                 (S and S:Get("theme")) or "neutral"
             )
@@ -855,42 +809,4 @@ function L:ValidateSave(gs)
     if gs.phase=="ROUND_END" and not gs.roundOver then return false end
     if (gs.phase=="RESULT_PENDING" or gs.phase=="FINISHED") and gs.result~="WIN" and gs.result~="LOSS" then return false end
     return true
-end
-function L:MigrateSave(old)
-    if type(old)~="table" then return nil end
-    local gs=self:CloneGameState(old)
-    if gs.saveVersion==2 then return self:ValidateSave(gs) and gs or nil end
-    -- A pre-deal pause contains no cards; finish that original first deal before exposing the save.
-    if (gs.roundNumber or 0)==0 and gs.players and #(gs.players[1].hand or {})==0 then self:StartRound(gs) end
-    if gs.wild4Challengable and not gs.wild4Context then return nil end -- preserve the original instead of inventing hidden facts
-    local top=gs.discardPile and gs.discardPile[#gs.discardPile]
-    -- The old clone removed pendingColorPick entirely: a wild top cannot prove whether
-    -- its color was already chosen. Keep this ambiguous legacy state rather than skipping a choice.
-    if top and ArcadiaNexus.TC_Rules:IsWildType(top) and not gs.pendingColorPick then return nil end
-    local active=gs.players and gs.players[gs.currentPlayer]
-    if gs.rules and gs.rules.unoCallRule and active and #active.hand==1 and gs.lastPlayedBy==gs.currentPlayer
-        and not active.unoCalled and not gs.unoWindow then return nil end
-
-    -- Old StartRound discarded rejected wild starters. Restore only their canonical missing IDs,
-    -- at the bottom of the pile, preserving all known hands, scores and draw order.
-    local known={}
-    for _,pile in ipairs({gs.drawPile,gs.discardPile}) do for _,card in ipairs(pile or {}) do known[card.id]=true end end
-    for _,player in ipairs(gs.players or {}) do for _,card in ipairs(player.hand or {}) do known[card.id]=true end end
-    for _,card in ipairs(ArcadiaNexus.TC_Deck:BuildDeck()) do
-        if not known[card.id] and (card.type=="WILD" or card.type=="WILD4") then gs.drawPile[#gs.drawPile+1]=card end
-    end
-    if gs.hasDrawnThisTurn and not gs.drawnThisTurn then
-        local hand=gs.players[gs.currentPlayer].hand
-        local drawn=hand[#hand]
-        if not drawn or not gs.rules.playDrawn or not ArcadiaNexus.TC_Rules:CanPlay(drawn,gs) then return nil end
-        gs.drawnThisTurn=self:CloneGameState(drawn)
-    end
-    gs.saveVersion=2; gs.phase=gs.roundOver and "ROUND_END" or "PLAYING"
-    gs.runId="migration-validation"
-    gs.legacyActionStats=self:CloneGameState(gs.stats); gs.stats=gs.stats or {}; gs.stats.bySeat={}
-    gs.stats.unosCalled=0; gs.stats.wild4Played=0
-    if gs.unoWindow then gs.unoWindow.remainingMs=3000 end
-    if not self:ValidateSave(gs) then return nil end
-    gs.runId=ArcadiaNexus.LocalResults:NewRun("TAVERNCARDS")
-    return gs
 end

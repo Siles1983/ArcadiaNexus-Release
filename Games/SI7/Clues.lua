@@ -1,4 +1,5 @@
 -- Pure clue rules for the M6 prototype. Runtime integration follows its gate.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 local C = {}
 A.SI7_Clues = C
@@ -28,7 +29,7 @@ end
 -- Stable AZEROTH concept IDs; compare both localizations, even for hidden cards.
 function C.PrepareBoard(ids)
     if type(ids) ~= "table" or #ids ~= 25 then return nil, "board_invalid" end
-    local words, forms, seen = A.HGM_Words, {}, {}
+    local words, forms, seen = A.SI7_Catalog, {}, {}
     for i = 1, 25 do
         if type(ids[i]) ~= "string" or seen[ids[i]] then return nil, "board_invalid" end
         seen[ids[i]] = true

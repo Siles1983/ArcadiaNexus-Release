@@ -31,11 +31,12 @@ local function SortTabs()
     end)
 end
 
+-- K-02: Ereignis statt UI-Aufruf (Empfänger UI/Core/TabsController.lua)
 local function RequestTabBarRebuild()
-    if _G.NexusTabs and NexusTabs.RebuildBottomTabs then
-        pcall(NexusTabs.RebuildBottomTabs)
-    end
+    local E = ArcadiaNexus.Engine
+    if E and E.Emit then E:Emit("HUB_TABS_CHANGED") end
 end
+
 
 --- @param info table
 --- @return table|boolean tabDef on success, false on duplicate
@@ -96,7 +97,7 @@ end
 function TR.InvokeOnBuild(main, F)
     for _, tab in ipairs(list) do
         if tab.onBuild then
-            pcall(tab.onBuild, main, F)
+            ArcadiaNexus.SafeCall("TabRegistry onBuild " .. tostring(tab.id), tab.onBuild, main, F)
         end
     end
 end

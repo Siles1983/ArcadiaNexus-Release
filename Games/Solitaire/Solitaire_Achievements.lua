@@ -141,3 +141,26 @@ ArcadiaNexus.RegisterAchievements({
     },
 
 })
+
+-- Stillgelegte Achievements (Heldentaten): eingefrorene Metadaten, IDs unverändert.
+-- Früher in Core/AchievementArchive.lua (Phase 2.8).
+ArcadiaNexus.RegisterAchievements({
+    {
+        id       = "SOL_HIGHSCORE",
+        gameId   = "SOLITAIRE",
+        category = "KARTEN", retired=true, gameLabel="Solitaire", retiredVersion=3,
+        retiredReason_de="Die alte Wertung mit Zeitbonus wurde entfernt.",
+        retiredReason_en="The old scoring with time bonus has been removed.",
+        title_de = "Punktejäger",
+        title_en = "Score Hunter",
+        desc_de  = "Erreiche hohe Punktzahlen in einem Spiel.",
+        desc_en  = "Reach high scores in a single game.",
+        icon     = 236594, -- Achievement_PVP_A_H
+        tiers = {
+            { id="SOL_HIGHSCORE_BRONZE", tierName="Bronze", target=1000, xp=20, desc_de="Erreiche 1.000 Punkte.",  desc_en="Reach 1,000 points."  },
+            { id="SOL_HIGHSCORE_SILBER", tierName="Silber", target=3000, xp=45, desc_de="Erreiche 3.000 Punkte.",  desc_en="Reach 3,000 points."  },
+            { id="SOL_HIGHSCORE_GOLD",   tierName="Gold",   target=5000, xp=80, desc_de="Erreiche 5.000 Punkte!",  desc_en="Reach 5,000 points!"  },
+        },
+    },
+
+})

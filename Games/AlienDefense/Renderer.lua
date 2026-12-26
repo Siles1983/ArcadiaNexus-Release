@@ -3,6 +3,7 @@
 --  Reine Darstellung. Schreibt NIEMALS in den Game-State.
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.AD_Renderer = {}
 local R = ArcadiaNexus.AD_Renderer
 
@@ -184,13 +185,8 @@ R._muzzleT       = 0
 R._alienBobPhase = 0
 R._descentPulse  = 0
 
-R._dbgPlayerBoxes = {}
-R._dbgAlienBoxes  = {}
-R._dbgShotBoxes   = {}
-R._dbgAShortBoxes = {}
-
 -- ── Registrierung (Datei-Ebene) ───────────────────────────────
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 3 },
     id        = "ALIENDEFENSE",
     label     = "Alien Defense",
     category  = "ARCADE",
@@ -199,6 +195,21 @@ ArcadiaNexus.RegisterGame({
     container = "_adContainer",
     logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\AlienDefense\\assets\\logo\\logo_ad",
     xp        = 14,
+    -- Gamepad (Roadmap 1.5, Schritt 6): derselbe Weg wie die Tastatur (R:_KeyDown/_KeyUp).
+    input = {
+        actions = {
+            { id = "LEFT",   key = "LEFT",   pad = "PADDLEFT",     hold = true, labelKey = "pad_action_left" },
+            { id = "RIGHT",  key = "RIGHT",  pad = "PADDRIGHT",    hold = true, labelKey = "pad_action_right" },
+            { id = "FIRE",   key = "SPACE",  pad = "PAD1",         hold = true, labelKey = "pad_action_fire" },
+            { id = "WEAPON_NEXT", key = "W", pad = "PADRSHOULDER", labelKey = "pad_action_weapon_next" },
+            { id = "WEAPON_PREV", key = "S", pad = "PADLSHOULDER", labelKey = "pad_action_weapon_prev" },
+            { id = "PAUSE",  key = "P",      pad = "PADFORWARD",   labelKey = "pad_action_pause" },
+        },
+        send = function(key, down)
+            local R = ArcadiaNexus.AD_Renderer
+            if down then R:_KeyDown(key) else R:_KeyUp(key) end
+        end,
+    },
 })
 
 -- ══════════════════════════════════════════════════════════════
@@ -225,8 +236,8 @@ end
 -- ── _CreateMainFrame ──────────────────────────────────────────
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
         outerName = "ArcadiaNexus_AD_Container",
@@ -241,10 +252,11 @@ function R:_CreateMainFrame()
     self._contentFrame = inner
     ArcadiaNexus._adContainer = f
     f:SetScript("OnHide", function()
+        -- Jeder Zustand außer IDLE beendet die Sitzung (PLAN_AUDIT_2026-11-22, G-01): PLAYING/PAUSED/TRANSITION
+        -- speichern und pausieren, GAMEOVER ist gebucht und schließt ab. Vorher blieb die Sitzung außer in PLAYING offen.
         ArcadiaNexus.GameSession:HandleRendererHide("ALIENDEFENSE", ArcadiaNexus.AD_Engine, function(E)
-            if E.state == "PLAYING" then
-                E:SaveAndPause()
-            end
+            if E.state == "GAMEOVER" then return E:StopGame() end
+            if E.state ~= "IDLE" then return E:SaveAndPause() end
         end)
     end)
 end
@@ -692,23 +704,26 @@ function R:_CreateFlash()
     ft:SetAllPoints(flash)
     ft:SetTexture(WHITE8X8)
     ft:SetVertexColor(1, 1, 1, 0)
-    self._fxOnUpdate = function(_, dt)
+    self._fxOnUpdate = function(dt)
         local a = select(4, ft:GetVertexColor())
         if a and a > 0.001 then
             ft:SetVertexColor(R._flashR, R._flashG, R._flashB, math.max(0, a - dt * 4))
         end
         R:_TickFx(dt)
     end
-    flash:SetScript("OnUpdate", self._fxOnUpdate)
+    -- Effekt-Takt über GameLoop (PLAN_AUDIT_2026-11-22, G-06); der Loop-Frame hängt am Blitz und ruht mit ihm.
+    self._fxLoop = ArcadiaNexus.GameLoop.Create(nil, flash)
+    self._fxLoopOpts = { stateCheck = function() return flash:IsVisible() end }
+    self._fxLoop:Start(self._fxOnUpdate, self._fxLoopOpts)
     self._flashFrame = flash
     self._flashTex   = ft
 end
 
 function R:_SetFxDriver(active)
     local flash = self._flashFrame
-    if not flash or not self._fxOnUpdate then return end
+    if not flash or not self._fxLoop then return end
     if active then
-        flash:SetScript("OnUpdate", self._fxOnUpdate)
+        self._fxLoop:Start(self._fxOnUpdate, self._fxLoopOpts)
         flash:Show()
         return
     end
@@ -716,7 +731,7 @@ function R:_SetFxDriver(active)
     if self._flashTex then
         self._flashTex:SetVertexColor(self._flashR or 1, self._flashG or 1, self._flashB or 1, 0)
     end
-    flash:SetScript("OnUpdate", nil)
+    self._fxLoop:Stop()
     flash:Hide()
 end
 
@@ -728,50 +743,63 @@ end
 
 function R:_CreateKeyFrame()
     local field = self._fieldFrame
-    local kf = CreateFrame("Frame", "ArcadiaNexus_AD_KeyFrame", field)
+    local kf = CreateFrame("Frame", nil, field)
     kf:SetAllPoints(field)
-    kf:SetPropagateKeyboardInput(true)
+    ArcadiaNexus.UI.SetKeyPropagation(kf, true)
     kf:EnableKeyboard(false)
     kf:SetScript("OnKeyDown", function(frame, key)
-        local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
-        local E = ArcadiaNexus.AD_Engine
-        local allowed = not focus and E and (E.state == "PLAYING" or E.state == "PAUSED")
-        local handled = allowed and (key=="RETURN" or E.state=="PLAYING" and
-            (key=="A" or key=="LEFT" or key=="D" or key=="RIGHT" or key=="SPACE" or key=="W" or key=="S"))
-        if not InCombatLockdown or not InCombatLockdown() then frame:SetPropagateKeyboardInput(not handled) end
-        if not allowed then return end
-        self._heldKeys = self._heldKeys or {}
-        local repeated = self._heldKeys[key]
-        self._heldKeys[key] = handled or nil
-        if self._blockedKeys and self._blockedKeys[key] then return end
-        if repeated and (key=="RETURN" or key=="W" or key=="S") then return end
-        local E  = ArcadiaNexus.AD_Engine
-        local gs = E and E.gameState
-        if key == "RETURN" then
-            if E and (E.state == "PLAYING" or E.state == "PAUSED") then E:TogglePause() end
-            return
-        end
-        if not gs or E.state ~= "PLAYING" then return end
-        if key == "A" or key == "LEFT"  then gs.keyLeft  = true  end
-        if key == "D" or key == "RIGHT" then gs.keyRight = true  end
-        if key == "SPACE"               then gs.keyFire  = true  end
-        if key == "W"                   then E:CycleWeaponUp()   end
-        if key == "S"                   then E:CycleWeaponDown() end
+        local handled = self:_KeyDown(key)
+        if not InCombatLockdown or not InCombatLockdown() then ArcadiaNexus.UI.SetKeyPropagation(frame, not handled) end
     end)
     kf:SetScript("OnKeyUp", function(frame, key)
-        if self._heldKeys then self._heldKeys[key] = nil end
-        if self._blockedKeys then self._blockedKeys[key] = nil end
-        local handled = key=="A" or key=="LEFT" or key=="D" or key=="RIGHT" or key=="SPACE" or key=="W" or key=="S" or key=="RETURN"
+        local handled = self:_KeyUp(key)
         if not InCombatLockdown or not InCombatLockdown() then
-            frame:SetPropagateKeyboardInput(not handled or (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) ~= nil)
+            ArcadiaNexus.UI.SetKeyPropagation(frame, not handled or (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) ~= nil
+                or ArcadiaNexus.AD_Engine:DialogOpen())
         end
-        local gs = ArcadiaNexus.AD_Engine and ArcadiaNexus.AD_Engine.gameState
-        if not gs then return end
+    end)
+    self._keyFrame = kf
+end
+
+--- Tastendruck (Tastatur und Gamepad, Roadmap 1.5 Schritt 6). Rückgabe: true = vom Spiel verwendet.
+function R:_KeyDown(key)
+    local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+    local E = ArcadiaNexus.AD_Engine
+    local allowed = not focus and E and not E:DialogOpen() and (E.state == "PLAYING" or E.state == "PAUSED")
+    local handled = allowed and (key=="P" or E.state=="PLAYING" and
+        (key=="A" or key=="LEFT" or key=="D" or key=="RIGHT" or key=="SPACE" or key=="W" or key=="S")) or false
+    if not allowed then return handled end
+    self._heldKeys = self._heldKeys or {}
+    local repeated = self._heldKeys[key]
+    self._heldKeys[key] = handled or nil
+    if self._blockedKeys and self._blockedKeys[key] then return handled end
+    if repeated and (key=="P" or key=="W" or key=="S") then return handled end
+    local gs = E.gameState
+    if key == "P" then
+        E:TogglePause()
+        return handled
+    end
+    if not gs or E.state ~= "PLAYING" then return handled end
+    if key == "A" or key == "LEFT"  then gs.keyLeft  = true  end
+    if key == "D" or key == "RIGHT" then gs.keyRight = true  end
+    if key == "SPACE"               then gs.keyFire  = true  end
+    if key == "W"                   then E:CycleWeaponUp()   end
+    if key == "S"                   then E:CycleWeaponDown() end
+    return handled
+end
+
+--- Taste losgelassen (Tastatur und Gamepad). Rückgabe: true = Spieltaste.
+function R:_KeyUp(key)
+    if self._heldKeys then self._heldKeys[key] = nil end
+    if self._blockedKeys then self._blockedKeys[key] = nil end
+    local handled = key=="A" or key=="LEFT" or key=="D" or key=="RIGHT" or key=="SPACE" or key=="W" or key=="S" or key=="P"
+    local gs = ArcadiaNexus.AD_Engine and ArcadiaNexus.AD_Engine.gameState
+    if gs then
         if key == "A" or key == "LEFT"  then gs.keyLeft  = false end
         if key == "D" or key == "RIGHT" then gs.keyRight = false end
         if key == "SPACE"               then gs.keyFire  = false end
-    end)
-    self._keyFrame = kf
+    end
+    return handled
 end
 
 -- ── _CreateControls ───────────────────────────────────────────
@@ -905,8 +933,8 @@ function R:_CreateSlotMenu()
             local score = (ArcadiaNexus.Format and ArcadiaNexus.Format.Score((save.state and save.state.score or save.score) or 0))
                 or tostring((save.state and save.state.score or save.score) or 0)
             local info = string.format(loc.slot_info or "Welle %d · %s", (save.state and save.state.wave or save.wave) or 1, score)
-            if not save.version or save.state and save.state.legacyRestart then info=info.." · "..loc.legacy_restart end
-            return info
+            local diff = save.state and save.state.difficulty or save.diff
+            return ArcadiaNexus.AD_Logic.DIFFICULTY_DEFS[diff or ""] and info .. " · " .. loc["diff_" .. diff] or info
         end,
         isPaused      = function() return true end,
         onNewGame     = function(slot)
@@ -942,8 +970,6 @@ function R:_SetPauseMode(mode)
         self._pauseBtn:SetLabel(L["btn_resume_game"] or "Fortsetzen")
     end
 end
-
-function R:_HighlightDiff(diff) end  -- no-op
 
 -- ── _UpdateLivesDisplay ───────────────────────────────────────
 -- Zeigt exakt `count` Schiff-Icons, blendet den Rest aus.
@@ -991,7 +1017,6 @@ function R:EnterIdleState()
     self:_ClearAlienFrames()
     self:_ClearShotFrames()
     self:_ClearDropFrames()
-    self:_ClearDbgBoxes()
 
     if self._playerTex    then self._playerTex:Hide()      end
     self:_ClearFx()
@@ -1190,95 +1215,44 @@ function R:_ClearShotFrames()
 end
 
 -- ══════════════════════════════════════════════════════════════
---  DEBUG – HITBOX-VISUALISIERUNG
+--  DEV-LESESCHNITTSTELLE (PLAN_DEVMODE Schritt 6)
+--  Das Hitbox-Overlay liegt im Dev-Addon (ArcadiaNexusEditors/Dev/AlienDefenseOverlay.lua) und liest nur hierüber.
+--  Vertrag (bleibt bei Umbauten stabil, Test _tools/tests/aliendefense_renderer.lua):
+--    R:DevView(gs) → nil ohne Spielfeld/Spielstand, sonst
+--    { field = Spielfeld-Frame, player = {box…}, aliens = {box…}, shots = {box…}, alienShots = {box…} }
+--    box = { x, y, w, h } in Spielfeld-Koordinaten (TOPLEFT, y nach unten). Nur lebende Aliens.
+--    Jeder Aufruf liefert neue Tabellen; Änderungen daran wirken nicht auf Spiel oder Logik zurück.
 -- ══════════════════════════════════════════════════════════════
 
-local function _MakeDbgBox(parent, r, g, b)
-    local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-    f:SetBackdrop({ bgFile=WHITE8X8, edgeFile=WHITE8X8, edgeSize=1 })
-    f:SetBackdropColor(r, g, b, 0.25)
-    f:SetBackdropBorderColor(r, g, b, 0.9)
-    f:SetFrameStrata("TOOLTIP")
-    f:Hide()
-    return f
+local function DevBox(x, y, w, h)
+    return { x = x, y = y, w = w, h = h }
 end
 
-function R:_DrawHitboxes(gs)
-    if not ArcadiaNexus.IsDevMode() then self:_ClearDbgBoxes(); return end
-    local field = self._fieldFrame
-    local L     = ArcadiaNexus.AD_Logic
-    if not field or not L then return end
-
-    local hbs = L.PLAYER_HITBOXES
-    local px, py = gs.playerX, PLAYER_Y
-    while #self._dbgPlayerBoxes < #hbs do
-        self._dbgPlayerBoxes[#self._dbgPlayerBoxes+1] = _MakeDbgBox(field, 0.1, 1.0, 0.1)
+function R:DevView(gs)
+    local field, L = self._fieldFrame, ArcadiaNexus.AD_Logic
+    if not field or not L or type(gs) ~= "table" then return nil end
+    local view = { field = field, player = {}, aliens = {}, shots = {}, alienShots = {} }
+    local px = gs.playerX or 0
+    for _, hb in ipairs(L.PLAYER_HITBOXES or {}) do
+        view.player[#view.player + 1] = DevBox(px + hb.offX, PLAYER_Y + hb.offY, hb.w, hb.h)
     end
-    for i, hb in ipairs(hbs) do
-        local f = self._dbgPlayerBoxes[i]
-        f:SetSize(hb.w, hb.h)
-        f:SetPoint("TOPLEFT", field, "TOPLEFT", px+hb.offX, -(py+hb.offY))
-        f:Show()
-    end
-    for i = #hbs+1, #self._dbgPlayerBoxes do self._dbgPlayerBoxes[i]:Hide() end
-
-    local nAlive = 0
-    for _, alien in ipairs(gs.aliens) do if alien.alive then nAlive=nAlive+1 end end
-    while #self._dbgAlienBoxes < nAlive do
-        self._dbgAlienBoxes[#self._dbgAlienBoxes+1] = _MakeDbgBox(field, 1.0, 0.1, 0.1)
-    end
-    local idx = 0
-    for _, alien in ipairs(gs.aliens) do
+    for _, alien in ipairs(gs.aliens or {}) do
         if alien.alive then
-            idx = idx+1
-            local f = self._dbgAlienBoxes[idx]
             local hox, hoy, hw, hh = L:_AlienHB(alien.typ)
-            f:SetSize(hw, hh)
-            f:SetPoint("TOPLEFT", field, "TOPLEFT", alien.x+hox, -(alien.y+hoy))
-            f:Show()
+            view.aliens[#view.aliens + 1] = DevBox(alien.x + hox, alien.y + hoy, hw, hh)
         end
     end
-    for i = idx+1, #self._dbgAlienBoxes do self._dbgAlienBoxes[i]:Hide() end
-
-    local nS = #gs.playerShots
-    while #self._dbgShotBoxes < nS do
-        self._dbgShotBoxes[#self._dbgShotBoxes+1] = _MakeDbgBox(field, 1.0, 1.0, 0.0)
+    for _, shot in ipairs(gs.playerShots or {}) do
+        if shot.isLaser then
+            view.shots[#view.shots + 1] = DevBox(shot.x, 0, L.SHOT_W, shot.height or PLAYER_Y)
+        else
+            view.shots[#view.shots + 1] = DevBox(shot.x, shot.y, L.SHOT_W, L.SHOT_H)
+        end
     end
-    for i = 1, #self._dbgShotBoxes do
-        local f = self._dbgShotBoxes[i]
-        if i <= nS then
-            local shot = gs.playerShots[i]
-            if shot.isLaser then
-                f:SetSize(L.SHOT_W, shot.height or PLAYER_Y)
-                f:SetPoint("TOPLEFT", field, "TOPLEFT", shot.x, 0)
-            else
-                f:SetSize(L.SHOT_W, L.SHOT_H)
-                f:SetPoint("TOPLEFT", field, "TOPLEFT", shot.x, -shot.y)
-            end
-            f:Show()
-        else f:Hide() end
+    for _, shot in ipairs(gs.alienShots or {}) do
+        view.alienShots[#view.alienShots + 1] = DevBox(shot.x, shot.y, L.ALIEN_SHOT_W, L.ALIEN_SHOT_H)
     end
-
-    local nA = #gs.alienShots
-    while #self._dbgAShortBoxes < nA do
-        self._dbgAShortBoxes[#self._dbgAShortBoxes+1] = _MakeDbgBox(field, 1.0, 0.5, 0.0)
-    end
-    for i = 1, #self._dbgAShortBoxes do
-        local f = self._dbgAShortBoxes[i]
-        if i <= nA then
-            local shot = gs.alienShots[i]
-            f:SetSize(L.ALIEN_SHOT_W, L.ALIEN_SHOT_H)
-            f:SetPoint("TOPLEFT", field, "TOPLEFT", shot.x, -shot.y)
-            f:Show()
-        else f:Hide() end
-    end
-end
-
-function R:_ClearDbgBoxes()
-    for _, f in ipairs(self._dbgPlayerBoxes) do if f then f:Hide() end end
-    for _, f in ipairs(self._dbgAlienBoxes)  do if f then f:Hide() end end
-    for _, f in ipairs(self._dbgShotBoxes)   do if f then f:Hide() end end
-    for _, f in ipairs(self._dbgAShortBoxes) do if f then f:Hide() end end
+    return view
 end
 
 -- Clippt eine Textur an die Spielfeldgrenzen (sichtbarer Teil bleibt, Rest wird abgeschnitten).
@@ -1465,8 +1439,6 @@ function R:UpdatePhysics(gs, dt)
             PlaceClipped(t, field, drop.x, drop.y, DROP_W * pulse, DROP_H * pulse, fw, fh)
         else t:Hide() end
     end
-
-    self:_DrawHitboxes(gs)
 end
 
 -- ══════════════════════════════════════════════════════════════

@@ -14,10 +14,23 @@ E.state = "IDLE"
 E.mode = "hotseat"
 E.match = nil
 E._resultEmitted = false
-E._mpTheme = "classes"
+E._mpTheme = "karazhan"
 
 local _timerGuard = ArcadiaNexus.TimerGuard.New()
 E._timerGuard = _timerGuard
+
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+--- Gegen einen Mitspieler läuft die Partie weiter: Sie darf nicht einseitig stehen bleiben.
+function E:DialogOpen()
+    return self.mode == "hotseat" and self:QuestionOpen()
+end
+local function Held() return E:DialogOpen() end
+--- Offener Dialog, auch gegen einen Mitspieler: Nur die Anzeige des Ergebnisses wartet, gebucht wird sofort.
+function E:QuestionOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+local function Asked() return E:QuestionOpen() end
 
 local function Logic()
     return ArcadiaNexus.AP_Logic
@@ -104,6 +117,11 @@ function E:OnMatchState(st)
     Notify()
 end
 
+-- Von Core/Match/API.lua EndGameClient beim Matchende gerufen (M-02): offene Paar-Auflösung verwerfen.
+function E:_OnMatchEnded()
+    self._resolvePending = false
+end
+
 function E:OnMatchReject(f)
     local M = ArcadiaNexus.Match
     if M and M.HandleGameReject then M.HandleGameReject(self, "ARCADIAPAIRS", f) end
@@ -152,15 +170,44 @@ function E:MaybeShowResult(result, board)
             cr = 0.85, cg = 0.85, cb = 0.85, burst = 0.3, dur = 2.0,
         })
     end
-    local sid = E._sessionId
-    _timerGuard:After(0.72, function()
-        if not ArcadiaNexus.GameSession:IsSession(E, sid) then return end
+    local sid, match = E._sessionId, E.match
+    _timerGuard:AfterHold(0.72, Asked, function()
+        if not ArcadiaNexus.GameSession:IsSession(E, sid) or E.match ~= match then return end
         Rnd:ShowMatchResult(result, board or self:GetBoardState())
     end)
 end
 
+--- Solo-Ergebnis über den Ergebnisvertrag buchen (Results.lua; PLAN_AUDIT_2026-11-22, 5.1, K-14): mit runId, Beleg
+--- und Sicherungspunkt. Scheitert die Buchung, bleibt das Ergebnis gemerkt und wird beim nächsten Start oder Stopp
+--- dieser Sitzung erneut gebucht (Arcadia Pairs hat keinen Spielstand, der es dauerhaft halten könnte).
+function E:_BookSolo(result, board)
+    local diff = (self.activeConfig and self.activeConfig.difficulty) or "easy"
+    local pairsN, moves = board and board.pairs or 0, board and board.moves or 0
+    local data = {
+        gameId = "ARCADIAPAIRS", difficulty = diff, runId = self._runId, ruleVersion = 1,
+        score = result == "WIN" and Logic().SoloScore(diff, pairsN, moves) or 0, result = result,
+        stats = { moves = moves, pairs = pairsN },
+    }
+    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    if not data.processed then
+        self._pendingResult = data
+        GH_LogError("ArcadiaPairs", "Ergebnis nicht gebucht, wird erneut versucht")
+    end
+    return data
+end
+
+function E:RetryPending()
+    local data = self._pendingResult
+    if not data then return true end
+    data.processed = nil
+    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    if data.processed then self._pendingResult = nil end
+    return data.processed == true
+end
+
 function E:StartGame(config)
     config = config or {}
+    self:RetryPending()
     self._resolvePending = false
     _timerGuard:Cancel()
     local mode = config.mode or "hotseat"
@@ -178,7 +225,7 @@ function E:StartGame(config)
                     self.activeConfig = nil
                 end
                 local S = ArcadiaNexus.AP_Settings
-                self._mpTheme = (config.theme or (S and S:Get("theme")) or "classes")
+                self._mpTheme = (config.theme or (S and S:Get("theme")) or "karazhan")
             end,
         })
         return
@@ -194,7 +241,7 @@ function E:StartGame(config)
     local S = ArcadiaNexus.AP_Settings
     local cfg = {
         difficulty  = (config and config.difficulty) or (S and S:Get("difficulty")) or "easy",
-        theme       = (config and config.theme) or (S and S:Get("theme")) or "classes",
+        theme       = (config and config.theme) or (S and S:Get("theme")) or "karazhan",
         timerActive = false,
     }
     if config and config.timerActive ~= nil then
@@ -206,6 +253,7 @@ function E:StartGame(config)
     instance:Init(cfg)
     self.activeGame = instance
     self.activeConfig = cfg
+    self._runId = ArcadiaNexus.LocalResults:NewRun("ARCADIAPAIRS")
     self.state = "PLAYING"
     self.mode = "hotseat"
     ArcadiaNexus.Engine:Emit("AP_GAME_STARTED", instance:GetBoardState())
@@ -244,7 +292,7 @@ function E:HandleFlip(idx)
         Notify()
         return
     end
-    if not self.activeGame then return end
+    if not self.activeGame or self:DialogOpen() then return end
     if self.activeGame:IsBlocked() then return end
 
     local result = self.activeGame:FlipCard(idx)
@@ -278,21 +326,8 @@ function E:HandleFlip(idx)
                     if Renderer and Renderer.PlayWinFlourish then
                         Renderer:PlayWinFlourish()
                     end
-                    local diff = (self.activeConfig and self.activeConfig.difficulty) or "easy"
-                    local scoreMap = { easy = 50, normal = 100, hard = 200 }
-                    local base = scoreMap[diff] or 50
-                    local pairsN = math.max(1, board2.pairs or 1)
-                    local moves = math.max(pairsN, board2.moves or pairsN)
-                    local score = math.max(1, math.floor(base * pairsN / moves))
-                    ArcadiaNexus.Engine:Emit("GAME_RESULT", {
-                        gameId = "ARCADIAPAIRS", difficulty = diff,
-                        score = score, result = "WIN",
-                        stats = {
-                            moves = board2.moves or 0,
-                            pairs = board2.pairs or 0,
-                        },
-                    })
-                    _timerGuard:After(0.72, function()
+                    self:_BookSolo("WIN", board2)
+                    _timerGuard:AfterHold(0.72, Held, function()
                         if not ArcadiaNexus.GameSession:IsSession(E, sid) then return end
                         if not self.activeGame then return end
                         ArcadiaNexus.Engine:Emit("AP_GAME_WON", self.activeGame:GetBoardState())
@@ -317,6 +352,7 @@ function E:StartTimer()
     _timerGuard:Cancel()
     _timerGuard:EveryAfter(1, function()
         if not self.activeGame then return false end
+        if Held() then return true end                       -- Die Uhr steht, solange die Rückfrage offen ist
         local result = self.activeGame:TickTimer(1)
         local state  = self.activeGame:GetBoardState()
         ArcadiaNexus.Engine:Emit("AP_TIMER_TICK", state)
@@ -329,15 +365,8 @@ function E:StartTimer()
                 Renderer:PlayLoseFlourish()
             end
             local sid = E._sessionId
-            local diff = (self.activeConfig and self.activeConfig.difficulty) or "easy"
-            ArcadiaNexus.Engine:Emit("GAME_RESULT", {
-                gameId = "ARCADIAPAIRS", difficulty = diff, score = 0, result = "LOSS",
-                stats = {
-                    moves = state.moves or 0,
-                    pairs = state.pairs or 0,
-                },
-            })
-            _timerGuard:After(1.15, function()
+            self:_BookSolo("LOSS", state)
+            _timerGuard:AfterHold(1.15, Held, function()
                 if not ArcadiaNexus.GameSession:IsSession(E, sid) then return end
                 ArcadiaNexus.Engine:Emit("AP_GAME_LOST", state)
             end)
@@ -400,6 +429,7 @@ function E:StopMatchQuiet()
 end
 
 function E:StopGame()
+    self:RetryPending()
     if E._sessionId then
         ArcadiaNexus.Lifecycle:EndGame("ARCADIAPAIRS", E._sessionId)
         E._sessionId = nil

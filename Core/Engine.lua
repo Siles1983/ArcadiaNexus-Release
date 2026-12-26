@@ -37,12 +37,9 @@ function Engine:Off(event, callback)
     return ArcadiaNexus.EventBus:Off(event, callback)
 end
 
+--- Während einer offenen Buchung hält Core/ResultTransaction.lua die Meldung zurück.
 function Engine:Emit(event, ...)
-    local LR = ArcadiaNexus.LocalResults
-    if LR and LR:BufferEvent(event, ...) then return end
-    local GRP = ArcadiaNexus.GameResultProcessor
-    if GRP and GRP.BufferEvent and GRP:BufferEvent(event, ...) then return end
-    local AM = ArcadiaNexus.AchievementManager
-    if AM and AM.BufferEvent and AM:BufferEvent(event, ...) then return end
+    local RT = ArcadiaNexus.ResultTransaction
+    if RT and RT:Buffer(event, ...) then return end
     ArcadiaNexus.EventBus:Emit(event, ...)
 end

@@ -148,23 +148,6 @@ function Logic:CheckWin(board, lastX, lastY, player)
 
     return nil
 end
-function Logic:DebugTestDraw()
-    local b = self:CreateBoard(3,3)
-
-    self:ApplyMove(b,1,1,1)
-    self:ApplyMove(b,2,1,2)
-    self:ApplyMove(b,3,1,1)
-
-    self:ApplyMove(b,1,2,1)
-    self:ApplyMove(b,2,2,2)
-    self:ApplyMove(b,3,2,1)
-
-    self:ApplyMove(b,1,3,2)
-    self:ApplyMove(b,2,3,1)
-    self:ApplyMove(b,3,3,2)
-
-    print("Draw Test Result:", self:CheckWin(b,3,3,2))
-end
 
 -- ==========================================
     -- Check WinningLine

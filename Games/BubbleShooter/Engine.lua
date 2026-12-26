@@ -30,6 +30,12 @@ local function PlayBS(event)
     end
 end
 
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+
 function E:_StartLoop()
     _gameLoop:Start(function(dt) E:_Tick(dt) end, {
         stateCheck = function()
@@ -41,11 +47,6 @@ end
 function E:_StopLoop()
     _timerGuard:Cancel()
     _gameLoop:Stop()
-end
-
-function E:_ThemeKey()
-    local S = ArcadiaNexus.BS_Settings
-    return (S and S:Get("theme")) or "energies"
 end
 
 function E:_Notify(fnName, ...)
@@ -85,7 +86,7 @@ function E:_BookTerminal(result, reason)
     gs.terminal=result; gs.reason=reason
     gs.won=result=="WIN"; gs.lost=result=="LOSS"
     if (gs.shotsUsed or 0)>0 then
-        local payload={gameId=GAME_ID,runId=gs.runId,ruleVersion=3,
+        local payload={gameId=GAME_ID,runId=gs.runId,ruleVersion=S.RULE_VERSION,
             difficulty=self:_ScoreDifficulty(gs),aiDifficulty=gs.difficulty,playMode=gs.mode,
             slot=self.activeSlot,levelIndex=gs.levelIndex,score=gs.score or 0,result=result,
             stars=result=="WIN" and gs.mode=="shot" and ArcadiaNexus.BS_Logic:GradeCampaignStars(gs) or 0,
@@ -137,6 +138,7 @@ end
 -- Simulation retains bounded substeps; a stalled client cannot extend its timer.
 function E:_AdvanceClock()
     local now=GetTime(); local elapsed=math.max(0,now-(self._clock or now)); self._clock=now
+    if self:DialogOpen() then return 0 end               -- Zeit unter einer Rückfrage zählt nicht, der Schuss steht
     local gs=self.gameState
     if gs and not gs.terminal then ArcadiaNexus.BS_Logic:TickTimers(gs,elapsed) end
     if gs and gs.lost and not gs.terminal then self:_FinishLoss("timeout") end
@@ -235,13 +237,14 @@ function E:_BeginResolve(landEvent)
     end
 end
 
-function E:_Tick(dt)
+function E:_Tick(_)
     local gs = self.gameState
     local Logic = ArcadiaNexus.BS_Logic
     if not gs or not Logic then return end
     local elapsed=self:_AdvanceClock()
     if self.gameState~=gs or gs.terminal then return end
-    dt=math.min(elapsed,0.1)
+    -- Die Engine misst die Zeit selbst (_AdvanceClock); das dt des Loops wird nicht verwendet.
+    local dt=math.min(elapsed,0.1)
     self:_Notify("OnFrame", gs, dt)
     if self.gameState~=gs or gs.terminal then return end
 
@@ -381,6 +384,17 @@ function E:RetryLevel()
     })
 end
 
+--- „Neues Spiel“ im Slot-Menü: Slot leeren (die Rückfrage kam vom Menü) und mit der gewählten Schwierigkeit neu
+--- anlegen (Audit 1.3.0, N-066 und N-067).
+function E:NewCampaign(slot)
+    local S = ArcadiaNexus.BS_Settings
+    if not S then return end
+    if self.gameState then self:StopGame() end
+    S:FlushResults()     -- offene Buchungen gehören noch zum alten Stand
+    S:DeleteSlot(slot)
+    self:OpenCampaignMap(slot, 1)
+end
+
 -- Campaign map is an engine state, but intentionally has no active game
 -- session. It can therefore be opened from a save slot without starting a
 -- board, timer, or renderer loop.
@@ -396,6 +410,8 @@ function E:OpenCampaignMap(slot, focusLevel)
         if self.gameState~=previous then return end
     end
     self:_StopLoop()
+    local Sound = ArcadiaNexus.BS_Sound
+    if Sound and Sound.Stop then Sound.Stop() end -- G-21
     if E._sessionId then
         ArcadiaNexus.Lifecycle:EndGame(GAME_ID, E._sessionId)
         E._sessionId = nil
@@ -404,7 +420,7 @@ function E:OpenCampaignMap(slot, focusLevel)
     S:SetActiveSlot(slot)
     local progress = S:LoadSlot(slot)
     if not progress then
-        progress = S:PackProgress(nil, { currentLevel = 1, paused = false })
+        progress = S:PackProgress(nil, { currentLevel = 1, paused = false, diff = S:Get("difficulty") })
     end
     CP.Normalize(progress, { levelCount = Levels.COUNT, maxStars = 3 })
     S:SaveSlot(slot, progress)
@@ -432,7 +448,7 @@ function E:SelectCampaignLevel(level)
 end
 
 function E:Fire()
-    if self.state ~= "AIMING" then return end
+    if self.state ~= "AIMING" or self:DialogOpen() then return end
     local gs = self.gameState
     local Logic = ArcadiaNexus.BS_Logic
     local R = ArcadiaNexus.BS_Renderer
@@ -453,7 +469,7 @@ function E:Fire()
 end
 
 function E:UseJoker(color)
-    if self.state ~= "AIMING" then return end
+    if self.state ~= "AIMING" or self:DialogOpen() then return end
     local gs = self.gameState
     local Logic = ArcadiaNexus.BS_Logic
     self:_AdvanceClock()
@@ -461,21 +477,6 @@ function E:UseJoker(color)
         self:_Notify("OnJokerUsed", gs, color)
         self:_Notify("UpdateHUD", gs)
     end
-end
-
-function E:CycleJokerColor()
-    local gs=self.gameState
-    if self.state~="AIMING" or not gs or gs.pendingPower~="joker" then return false end
-    local colors=ArcadiaNexus.BS_Logic:ColorsOnBoard(gs)
-    self._jokerIndex=((self._jokerIndex or 0)%math.max(1,#colors))+1
-    gs.jokerChoice=colors[self._jokerIndex]
-    self:_Notify("OnJokerChoice",gs,gs.jokerChoice)
-    return true
-end
-function E:ConfirmJokerColor()
-    local gs=self.gameState
-    if not gs or not gs.jokerChoice then return end
-    self:UseJoker(gs.jokerChoice)
 end
 
 function E:SaveAndPause(reason)
@@ -501,6 +502,9 @@ function E:SaveAndPause(reason)
     end
     self.state = "IDLE"
     self.gameState = nil
+    -- Laufende Sounds wie in StopGame beenden (PLAN_AUDIT_2026-11-22, G-21).
+    local Sound = ArcadiaNexus.BS_Sound
+    if Sound and Sound.Stop then Sound.Stop() end
     self:_Notify("EnterIdleState")
 end
 

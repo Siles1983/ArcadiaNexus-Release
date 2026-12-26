@@ -15,7 +15,6 @@ E.state = "IDLE"
 E.mode = "hotseat"
 E.match = nil
 E._resultEmitted = false
-E._moveCount = 0
 E._mpSel = nil
 E._mpLegal = nil
 
@@ -29,6 +28,7 @@ local SOUNDS = {
     check        = 847,
     win          = 888,
     loss         = 847,
+    draw         = 8959,  -- jedes Remis gegen die KI, wie in Tic Tac Toe und Arcadia Rows
 }
 
 local SOUND_KEYS = {
@@ -46,6 +46,9 @@ local function PlayGameSound(event)
     local id = SOUNDS[event]
     if id then PlaySound(id, "SFX") end
 end
+
+-- Rückgaben von MoveSelected und DoAIMove, die die Partie unentschieden beenden
+local DRAWN = { stalemate = true, material = true, repetition = true, fifty = true }
 
 local function Logic()
     return ArcadiaNexus.Chess_Logic
@@ -72,9 +75,39 @@ local function MyColor()
     return (seat == 1) and "white" or "black"
 end
 
+--- MATCH-Töne (Altfehler aus 1.2.4, behoben 2026-11-15): genau ein Ton pro neuem Zug, wie im Spiel gegen die KI.
+--- Erster Blick auf eine Partie (Start, Wiedereinstieg) und bloße Aktualisierungen bleiben stumm.
+function E:_MatchMoveSound()
+    local node = self.match
+    local pub = node and node.GetPublicState and node:GetPublicState()
+    if not pub then return end
+    local mc = tonumber(pub.mc) or 0
+    local captured = #(pub.cw or "") + #(pub.cb or "")
+    if self._mpSoundNode ~= node then
+        self._mpSoundNode, self._mpSoundMc, self._mpSoundCaptured = node, mc, captured
+        return
+    end
+    if mc <= (self._mpSoundMc or 0) then return end
+    local took = captured > (self._mpSoundCaptured or 0)
+    self._mpSoundMc, self._mpSoundCaptured = mc, captured
+    if Logic().IsFinished(pub) then return end  -- Ende: Sieg/Niederlage-Ton in OnMatchResult
+    local st = Logic().BoardStateFromPublic(pub, node.seat or 1)
+    local lm = st.lastMove
+    local piece = lm and st.board[lm.toR] and st.board[lm.toR][lm.toC]
+    if not piece then return end
+    if piece.color == MyColor() then
+        PlayGameSound(took and "captureEnemy" or "move")
+    elseif st.inCheck then
+        PlayGameSound("check")
+    else
+        PlayGameSound(took and "captureOwn" or "move")
+    end
+end
+
 function E:OnMatchPublic()
     local M = ArcadiaNexus.Match
     if M and M.HandleGamePublic then M.HandleGamePublic(self) end
+    self:_MatchMoveSound()
     if self._mpSel then
         local st = self:GetBoardState()
         if not st or st.phase ~= "PLAYING" or st.turn ~= MyColor() then
@@ -119,11 +152,13 @@ function E:OnMatchResult(node, resultId)
         difficulty = "normal",
         score = score,
         result = result,
-        stats = { moveCount = board and board.moveCount or 0, vsHuman = 1 },
+        resigned = board ~= nil and board.resigned == true, -- nicht in stats, sonst landet es in den Bestwerten
+        stats = { moveCount = board and board.ownMoves or 0, vsHuman = 1 },
     }
     ArcadiaNexus.Engine:Emit("GAME_RESULT", payload)
     if payload.matchBooked ~= true then return false end
     self._resultEmitted = true
+    if result == "WIN" then PlayGameSound("win") elseif result == "LOSS" then PlayGameSound("loss") end
     self:MaybeShowResult(board)
     return true
 end
@@ -131,6 +166,72 @@ end
 function E:MaybeShowResult(board)
     local R = ArcadiaNexus.Chess_Renderer
     if R and R.OnGameOver then R:OnGameOver(board or self:GetBoardState()) end
+end
+
+-- ============================================================
+-- Spielstand gegen die KI (Roadmap 1.25, Schritt 5). MATCH wird nie gespeichert.
+-- ============================================================
+local WIN_SCORE = { easy = 100, normal = 150, hard = 200 }
+
+local function Copy(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = Copy(x) end
+    return t
+end
+
+function E:_SaveProgress()
+    if self.mode ~= "hotseat" or self.match or not self.activeGame then return end
+    local snap = self.activeGame:Snapshot()
+    if not snap then return end
+    snap.runId = self.activeGame.runId
+    ArcadiaNexus.Chess_Settings:SaveSlot(1, snap)
+end
+
+--- Fortsetzbar: gültiger Stand, Lauf bekannt, noch kein Beleg.
+function E:CanContinueSave(save)
+    if not ArcadiaNexus.Chess_Game.ValidateSave(save) then return false end
+    local LR = ArcadiaNexus.LocalResults
+    return type(save.runId) == "string" and LR:GetSerial("CHESS", save.runId) ~= nil
+        and LR:GetReceipt(save.runId) == nil
+end
+
+function E:RetryPending()
+    local S = ArcadiaNexus.Chess_Settings
+    for id, data in pairs(Copy(S:GetPending())) do
+        ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+        if data.processed then S:ClearPending(id) end
+    end
+end
+
+--- Spielende gegen die KI: erst das Ergebnis sichern, dann den Spielstand löschen (wie Roadmap 1.25, Schritt 2).
+function E:_Finish(result)
+    local game = self.activeGame
+    if not game then return end
+    local diff = game.difficulty or "easy"
+    local data = {
+        gameId = "CHESS", difficulty = diff, ruleVersion = 1, runId = game.runId,
+        score = result == "WIN" and (WIN_SCORE[diff] or 100) or result == "DRAW" and 50 or 0,
+        result = result,
+        stats = { moveCount = game.moveCount or 0 },
+    }
+    local S = ArcadiaNexus.Chess_Settings
+    local saved = S:SavePending(data)
+    if saved then S:DeleteSlot(1) end
+    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    if data.processed then
+        S:ClearPending(data.runId)
+        if not saved then S:DeleteSlot(1) end
+    elseif not saved and GH_LogError then
+        GH_LogError("Chess", "Ergebnis nicht gesichert, Spielstand bleibt erhalten")
+    end
+    self.resultData = data
+end
+
+--- Verlassen (Tabwechsel, Hub schließen): Partie gegen die KI speichern und Sitzung beenden.
+function E:SaveAndPause()
+    if self.mode == "hotseat" and not self.match then self:_SaveProgress() end
+    self:StopGame()
 end
 
 function E:StartGame(config)
@@ -157,6 +258,22 @@ function E:StartGame(config)
         return
     end
     if self.match and not self.match._closed then return false end
+    -- Partie gegen die KI: neu (config.overwrite bei vorhandenem Stand) oder fortsetzen (config.resume).
+    local S = ArcadiaNexus.Chess_Settings
+    self:RetryPending()
+    local save = S:LoadSlot(1)
+    local instance
+    if config.resume then
+        if not self:CanContinueSave(save) then return false end
+        instance = ArcadiaNexus.Chess_Game:FromSave(save)
+        if not instance then return false end
+        instance.runId = save.runId
+    else
+        if save and not config.overwrite then return false end
+        local difficulty = config.difficulty or (S and S:Get("difficulty")) or "easy"
+        instance = ArcadiaNexus.Chess_Game:New()
+        instance:Init({ difficulty = difficulty })
+    end
     local previous = E._sessionId
     E._sessionId = ArcadiaNexus.Lifecycle:RestartGame("CHESS", E._sessionId)
     if not E._sessionId then E._sessionId = previous; return false end
@@ -164,23 +281,18 @@ function E:StartGame(config)
     self._resultEmitted = false
     self._notice = nil
     self:StopMatchQuiet()
-    self.activeGame = nil
-    self.activeConfig = nil
-    local S = ArcadiaNexus.Chess_Settings
-    local cfg = {
-        difficulty = (config and config.difficulty)
-            or (S and S:Get("difficulty"))
-            or "easy",
-    }
-    local instance = ArcadiaNexus.Chess_Game:New()
-    instance:Init(cfg)
+    instance.runId = instance.runId or ArcadiaNexus.LocalResults:NewRun("CHESS")
     self.activeGame = instance
-    self.activeConfig = cfg
-    self._moveCount = 0
+    self.activeConfig = { difficulty = instance.difficulty }
+    self.resultData = nil
     self.state = "PLAYING"
     self.mode = "hotseat"
+    self:_SaveProgress()
 
     ArcadiaNexus.Engine:Emit("CHE_GAME_STARTED", instance:GetBoardState())
+    -- Gespeichert mit "KI am Zug": die KI zieht sofort weiter.
+    if self.activeGame == instance and instance.turn == "black" then self:ScheduleAIMove() end
+    return true
 end
 
 function E:SetReady(ready)
@@ -199,6 +311,12 @@ function E:GetBoardState()
     if self.mode ~= "hotseat" and self.match then
         local seat = self.match.seat or 1
         local st = Logic().BoardStateFromPublic(self.match:GetPublicState(), seat)
+        -- Eigene Züge für Buchung und Dialog: pub.mc zählt beide Seiten, Weiß beginnt (Audit 1.3.0, G-24).
+        st.ownMoves = math.floor((st.moveCount + (seat == 1 and 1 or 0)) / 2)
+        -- Entschieden ohne Matt heißt Aufgabe.
+        if st.phase == "CHECKMATE" then
+            st.resigned = not Logic():IsCheckmate(st.board, st.result == "white_wins" and "black" or "white")
+        end
         if self._mpSel then
             st.selected = self._mpSel
             st.legalMoves = self._mpLegal or {}
@@ -274,24 +392,15 @@ function E:HandleCellClick(r, c)
 
         if result == "moved" or result == "captured" or result == "check" then
             PlayGameSound(result == "captured" and "captureEnemy" or "move")
-            self._moveCount = (self._moveCount or 0) + 1
+            self:_SaveProgress()
             ArcadiaNexus.Engine:Emit("CHE_MOVE_MADE", newState, result)
             self:ScheduleAIMove()
 
-        elseif result == "checkmate" or result == "stalemate" then
-            PlayGameSound("win")
+        elseif result == "checkmate" or DRAWN[result] then
+            PlayGameSound(result == "checkmate" and "win" or "draw")
             ArcadiaNexus.Engine:Emit("CHE_MOVE_MADE", newState, result)
             ArcadiaNexus.Engine:Emit("CHE_GAME_OVER", newState)
-            local diff = (self.activeConfig and self.activeConfig.difficulty) or "easy"
-            local scoreMap = { easy = 100, normal = 150, hard = 200 }
-            local gr = (result == "stalemate") and "DRAW" or "WIN"
-            ArcadiaNexus.Engine:Emit("GAME_RESULT", {
-                gameId     = "CHESS",
-                difficulty = diff,
-                score      = (gr == "WIN") and (scoreMap[diff] or 100) or 50,
-                result     = gr,
-                stats      = { moveCount = self._moveCount or 0 },
-            })
+            self:_Finish(result == "checkmate" and "WIN" or "DRAW")
 
         elseif result == "selected" then
             ArcadiaNexus.Engine:Emit("CHE_PIECE_SELECTED", newState)
@@ -330,20 +439,15 @@ function E:ScheduleAIMove()
         self.aiPending = false
         local newState = self.activeGame:GetBoardState()
 
-        if result == "checkmate" or result == "stalemate" then
-            PlayGameSound("loss")
+        if result == "checkmate" or DRAWN[result] then
+            PlayGameSound(result == "checkmate" and "loss" or "draw")
             ArcadiaNexus.Engine:Emit("CHE_AI_MOVE", newState, result)
             ArcadiaNexus.Engine:Emit("CHE_GAME_OVER", newState)
-            local diff = (self.activeConfig and self.activeConfig.difficulty) or "easy"
-            local gr = (result == "stalemate") and "DRAW" or "LOSS"
-            ArcadiaNexus.Engine:Emit("GAME_RESULT", {
-                gameId     = "CHESS",
-                difficulty = diff,
-                score      = 0,
-                result     = gr,
-                stats      = { moveCount = self._moveCount or 0 },
-            })
-        elseif result == "check" then
+            self:_Finish(result == "checkmate" and "LOSS" or "DRAW")
+            return
+        end
+        self:_SaveProgress()
+        if result == "check" then
             PlayGameSound("check")
             ArcadiaNexus.Engine:Emit("CHE_AI_MOVE", newState, result)
         elseif result == "captured" then
@@ -368,14 +472,7 @@ function E:HandleResign()
     self.activeGame:Resign()
     local state = self.activeGame:GetBoardState()
     ArcadiaNexus.Engine:Emit("CHE_GAME_OVER", state)
-    local diff = (self.activeConfig and self.activeConfig.difficulty) or "easy"
-    ArcadiaNexus.Engine:Emit("GAME_RESULT", {
-        gameId     = "CHESS",
-        difficulty = diff,
-        score      = 0,
-        result     = "LOSS",
-        stats      = { moveCount = self._moveCount or 0 },
-    })
+    self:_Finish("LOSS")
 end
 
 function E:GetView()

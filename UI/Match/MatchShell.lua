@@ -3,11 +3,11 @@
     Option B: Sitzung, Lobby und Canvas leben im Mehrspieler-Tab.
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 if not ArcadiaNexus.HasMultiplayer or not ArcadiaNexus.HasMultiplayer() then
     return
 end
 
-local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.MatchShell = {}
 local S = ArcadiaNexus.MatchShell
 
@@ -16,13 +16,18 @@ S._tabPass = false
 S._reparenting = false
 S.selectedGameId = nil
 
+-- So lange (Sekunden) wartet der Beitrittswunsch einer Revanche auf den Host (Audit 1.3.0, N-010 und N-011).
+local JOIN_WISH_TTL = 60
+
+local NETWORK_MODES = { host = true, join = true, rejoin = true }
+
 local function Loc(key)
     local tbl = ArcadiaNexus.GetLocaleTable("UI")
     return tbl and tbl[key] or key
 end
 
 local function GamesPanel()
-    return _G.ArcadiaNexusUI and ArcadiaNexusUI.GetGamesPanel and ArcadiaNexusUI.GetGamesPanel()
+    return ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel and ArcadiaNexus.UI.Hub.GetGamesPanel()
 end
 
 function S.HostableGames()
@@ -53,7 +58,8 @@ function S.LocalMpGame()
     local list = S.HostableGames()
     for i = 1, #list do
         local eng = S.Engine(list[i].id)
-        if eng and eng.mode and eng.mode ~= "hotseat"
+        -- Nur echte Netzpartien: Backgammon und SI:7 haben eigene Einzelspieler-Modi (Audit 1.3.0, N-014).
+        if eng and NETWORK_MODES[eng.mode]
             and eng.state and eng.state ~= "IDLE" then
             return list[i].id, eng
         end
@@ -155,15 +161,16 @@ function S.ShowEndRoundConfirm(onYes, parent)
     })
 end
 
-function S.ShouldDeferTab(id)
+--- gameId, groupId: optionales Sprungziel aus Tabs.SetActive, geht nach der Bestätigung mit.
+function S.ShouldDeferTab(id, gameId, groupId)
     if S._tabPass then return false end
-    if not NexusTabState or NexusTabState.activeTab ~= "MATCH" then return false end
+    if not ArcadiaNexus.UI.TabState or ArcadiaNexus.UI.TabState.activeTab ~= "MATCH" then return false end
     if id == "MATCH" then return false end
     if not S.IsLive() then return false end
     S.ShowLeaveConfirm(function()
         S.AbortSession()
         S._tabPass = true
-        NexusTabs.SetActive(id)
+        ArcadiaNexus.UI.Tabs.SetActive(id, gameId, groupId)
         S._tabPass = false
     end)
     return true
@@ -244,11 +251,18 @@ function S.PresentBoard(gameId)
     S.SetBoardWatermark(container, info and info.logo)
     local rnd = GR.GetRenderer(gameId)
     if rnd and rnd.Render then
-        pcall(rnd.Render, rnd)
+        ArcadiaNexus.SafeCall("MatchShell Render", rnd.Render, rnd)
     end
 end
 
+--- Trial-/Veteranen-Accounts können nichts senden: weder hosten noch beitreten (Hinweis in MatchBrowser_UI).
+function S.IsAccountRestricted()
+    local MT = ArcadiaNexus.MatchTransport
+    return (MT and MT.IsAccountRestricted and MT.IsAccountRestricted()) == true
+end
+
 function S.Host(gameId, opts)
+    if S.IsAccountRestricted() then return end
     S._pendingJoin = nil
     S.selectedGameId = gameId
     local eng = S.Engine(gameId)
@@ -263,7 +277,8 @@ function S.Host(gameId, opts)
     eng:StartGame({ mode = "host", policy = opts.policy, pin = opts.pin })
 end
 
-function S.Join(gameId, hostKey, opts)
+local function StartJoin(gameId, hostKey, opts)
+    if S.IsAccountRestricted() then return end
     S.selectedGameId = gameId
     local eng = S.Engine(gameId)
     if not eng or not eng.StartGame then return end
@@ -271,7 +286,37 @@ function S.Join(gameId, hostKey, opts)
     if opts.pin and opts.pin ~= "" then
         S._lastPin = opts.pin
     end
-    eng:StartGame({ mode = "join", joinTarget = hostKey or "", pin = opts.pin })
+    -- Der eigene Beitritt ist kein „anderes Spiel“, siehe OnSessionBegin.
+    S._joining = true
+    local ok, err = pcall(eng.StartGame, eng, { mode = "join", joinTarget = hostKey or "", pin = opts.pin })
+    S._joining = false
+    if not ok then error(err, 0) end
+end
+
+--- Beitritt per Klick: ein noch offener Wunsch nach einer Revanche ist damit überholt.
+function S.Join(gameId, hostKey, opts)
+    S._pendingJoin = nil
+    StartJoin(gameId, hostKey, opts)
+end
+
+--- Offener, nicht abgelaufener Beitrittswunsch oder nil.
+local function PendingJoin()
+    local p = S._pendingJoin
+    if p and ((GetTime and GetTime()) or 0) >= p.expires then
+        S._pendingJoin = nil
+        return nil
+    end
+    return p
+end
+
+function S.IsWaitingForHost(gameId)
+    local p = PendingJoin()
+    return p ~= nil and p.gameId == gameId
+end
+
+--- Jeder andere Spielstart löscht den Wunsch, sonst beendet der Beitritt später das laufende Spiel (N-011).
+function S.OnSessionBegin()
+    if not S._joining then S._pendingJoin = nil end
 end
 
 local function SamePlayer(a, b)
@@ -341,9 +386,12 @@ function S.Rematch(gameId)
         end
         return
     end
-    S._pendingJoin = { gameId = gameId, hostKey = last.hostKey, pin = pin }
+    S._pendingJoin = {
+        gameId = gameId, hostKey = last.hostKey, pin = pin,
+        expires = ((GetTime and GetTime()) or 0) + JOIN_WISH_TTL,
+    }
     S._pendingJoinAt = 0
-    S.Join(gameId, last.hostKey, { pin = pin })
+    StartJoin(gameId, last.hostKey, { pin = pin })
 end
 
 function S.OnJoinRejected(gameId, reason, fields)
@@ -352,17 +400,39 @@ function S.OnJoinRejected(gameId, reason, fields)
         MB.SetJoinNotice(reason, fields)
     end
     if not S._pendingJoin or S._pendingJoin.gameId ~= gameId then return end
-    -- PIN falsch: nicht pollen. INVITE darf retried werden, bis der Host einlädt.
-    if reason == "pin" then
-        S._pendingJoin = nil
-    end
-    if reason == "proto-low" or reason == "proto-high" or reason == "proto-mismatch" then
+    -- Weiter warten nur, wenn der Host noch nicht so weit ist: alte Partie noch offen oder Freigabe fehlt.
+    -- Voll, keine Antwort, falsche PIN oder Version: Der Wunsch ist erledigt.
+    if reason ~= "no-match" and reason ~= "invite" then
         S._pendingJoin = nil
     end
 end
 
+-- Chathinweis, wenn ein Gast geht oder verstummt (Core/Match/Runtime meldet MATCH_GUEST_GONE; PLAN_AUDIT_2026-11-22, M-03).
+local GUEST_GONE_TEXT = {
+    leave = "match_guest_left",
+    ["timeout-lobby"] = "match_guest_silent_lobby",
+    ["timeout-playing"] = "match_guest_silent_playing",
+}
+
+function S.OnGuestGone(data)
+    local key = data and GUEST_GONE_TEXT[data.reason]
+    if not key then return end
+    local name = tostring(data.playerKey or "?"):match("^[^-]+") or "?"
+    print("|cffffaa00[Arcadia]|r " .. string.format(Loc(key), name))
+end
+
+--- Chathinweis bei einer Kanalsperre des Clients (Core/Match/Transport_WoW, einmal je Sperre; Audit M-07).
+function S.OnChannelLocked()
+    print("|cffffaa00[Arcadia]|r " .. Loc("match_channel_locked"))
+end
+
+if ArcadiaNexus.EventBus and ArcadiaNexus.EventBus.On then
+    ArcadiaNexus.EventBus:On("MATCH_GUEST_GONE", S.OnGuestGone)
+    ArcadiaNexus.EventBus:On("MATCH_CHANNEL_LOCKED", S.OnChannelLocked)
+end
+
 function S.TryPendingJoin()
-    local p = S._pendingJoin
+    local p = PendingJoin()
     if not p then return end
     local eng = S.Engine(p.gameId)
     local node = eng and eng.match
@@ -382,7 +452,7 @@ function S.TryPendingJoin()
         local s = list[i]
         if s.gameId == p.gameId and SamePlayer(s.host, p.hostKey) and not s.localHost then
             S._pendingJoinAt = now
-            S.Join(p.gameId, s.host, { pin = p.pin })
+            StartJoin(p.gameId, s.host, { pin = p.pin })
             return
         end
     end
@@ -409,26 +479,26 @@ function S.OnGameView(gameId, view)
         S.RememberLive(gameId)
     end
     if view.state == "LOBBY" then
-        if S._pendingJoin and S._pendingJoin.gameId == gameId then
-            local eng = S.Engine(gameId)
-            if eng and eng.match and eng.match.seat then
-                S._pendingJoin = nil
-            end
+        local eng = S.Engine(gameId)
+        if eng and eng.match and eng.match.seat then
+            if S._pendingJoin and S._pendingJoin.gameId == gameId then S._pendingJoin = nil end
+            -- Sitzplatz da: Der Hinweis der vorigen Ablehnung gilt nicht mehr.
+            if MB and MB.SetJoinNotice then MB.SetJoinNotice(nil) end
         end
         S._boardFor = nil
         S.ReleaseBoard()
-        if NexusTabs and NexusTabs.GetActive and NexusTabs.GetActive() ~= "MATCH" then
+        if ArcadiaNexus.UI.Tabs and ArcadiaNexus.UI.Tabs.GetActive and ArcadiaNexus.UI.Tabs.GetActive() ~= "MATCH" then
             S._tabPass = true
-            NexusTabs.SetActive("MATCH")
+            ArcadiaNexus.UI.Tabs.SetActive("MATCH")
             S._tabPass = false
         end
         if MB and MB.ShowLobby then MB.ShowLobby(gameId) end
         return
     end
     if view.state == "PLAYING" then
-        if NexusTabs and NexusTabs.GetActive and NexusTabs.GetActive() ~= "MATCH" then
+        if ArcadiaNexus.UI.Tabs and ArcadiaNexus.UI.Tabs.GetActive and ArcadiaNexus.UI.Tabs.GetActive() ~= "MATCH" then
             S._tabPass = true
-            NexusTabs.SetActive("MATCH")
+            ArcadiaNexus.UI.Tabs.SetActive("MATCH")
             S._tabPass = false
         end
         local eng = S.Engine(gameId)
@@ -442,9 +512,9 @@ function S.OnGameView(gameId, view)
         return
     end
     if view.state == "FINISHED" then
-        if NexusTabs and NexusTabs.GetActive and NexusTabs.GetActive() ~= "MATCH" then
+        if ArcadiaNexus.UI.Tabs and ArcadiaNexus.UI.Tabs.GetActive and ArcadiaNexus.UI.Tabs.GetActive() ~= "MATCH" then
             S._tabPass = true
-            NexusTabs.SetActive("MATCH")
+            ArcadiaNexus.UI.Tabs.SetActive("MATCH")
             S._tabPass = false
         end
         if S._boardGameId ~= gameId then
@@ -458,4 +528,16 @@ function S.OnGameView(gameId, view)
     if view.notice and MB and MB.SetJoinNotice then
         MB.SetJoinNotice(view.notice)
     end
+end
+
+-- K-02 (PLAN_ARCHITEKTUR_PAKET9 Schritt 2): Core/Match meldet Spielansicht und Join-Ablehnung per Ereignis
+-- und fragt den Umhänge-Zustand über SetBoardProbe ab.
+local bus = ArcadiaNexus.EventBus
+if bus and bus.On then
+    bus:On("MATCH_GAME_VIEW", function(gameId, view) S.OnGameView(gameId, view) end)
+    bus:On("GAME_SESSION_BEGIN", S.OnSessionBegin)
+    bus:On("MATCH_JOIN_REJECTED", function(gameId, reason, fields) S.OnJoinRejected(gameId, reason, fields) end)
+end
+if ArcadiaNexus.Match and ArcadiaNexus.Match.SetBoardProbe then
+    ArcadiaNexus.Match.SetBoardProbe(function() return S._reparenting == true end)
 end

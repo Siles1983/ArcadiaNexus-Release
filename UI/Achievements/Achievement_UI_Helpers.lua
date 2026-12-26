@@ -20,7 +20,9 @@
         H.BuildShield(row, tier, isUnlocked, isPartial)
         H.BuildTitleBar(row, group, textX, textW, anyUnlocked, allUnlocked)
         H.BuildProgressBar(row, group, textX, textW, progress)
-        H.BuildExpandedTiers(row, group, textX, textW, unlocked, progress)
+        H.BuildTierShields(container, group, unlocked, progress, row)  – Wappenreihe (aufgeklappt)
+        H.ReleaseTierShields(container)
+        H.TierShieldInfo(group, tier, unlocked, progress)              – Tooltip-Daten eines Wappens
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -37,9 +39,11 @@ function H.DisplayGroup(group, unlocked)
     end
     local display={}
     for key,value in pairs(group) do display[key]=value end
-    display.title_de,display.title_en="Geheimer Erfolg","Secret Achievement"
-    display.desc_de="Die Bedingung wird nach der Freischaltung enthüllt."
-    display.desc_en="The condition is revealed after unlocking."
+    local text=ArcadiaNexus.LocaleText or function() return nil end
+    local title=text("UI","ach_secret_title") or "?"
+    local desc=text("UI","ach_secret_desc") or ""
+    display.title_de,display.title_en=title,title
+    display.desc_de,display.desc_en=desc,desc
     display.icon="Interface\\Icons\\INV_Misc_QuestionMark"
     display.tiers={}
     for i,tier in ipairs(group.tiers or {}) do
@@ -79,8 +83,17 @@ H.PAD            = 8
 H.ICON_FRAME_SZ  = 60
 H.SHIELD_SPACE   = 76    -- Platz für Shield rechts (inkl. Puffer)
 H.PROGRESS_H     = 8
-H.TIER_ROW_H     = 22    -- Höhe einer aufgeklappten Tier-Zeile
-H.TIER_PADDING   = 28   -- Abstand von Container-Top: überbrückt ProgressBar (20px+8px Höhe)
+-- Wappenreihe (PLAN_ERFOLGE_WAPPEN Schritt 3, Blizzard MiniAchievementTemplate)
+H.TIER_SHIELD_SZ   = 42  -- ACHIEVEMENTUI_PROGRESSIVEWIDTH
+H.TIER_SHIELD_GAP  = 4   -- Blizzard: nächstes Wappen TOPRIGHT +4
+H.TIER_ROW_TOP     = 56  -- Oberkante der Reihe unter Titel und Beschreibung
+H.TIER_ROW_EXTRA   = 50  -- ACHIEVEMENTUI_PROGRESSIVEHEIGHT: so viel wächst die Zeile beim Aufklappen
+H.TIER_COIN_SZ     = 14  -- Münze oben links als Stufenkennung (E-EW2)
+H.TIER_LOCKED_ALPHA = 0.45
+
+local TEX_PROG_BORDER = "Interface\\AchievementFrame\\UI-Achievement-Progressive-IconBorder"
+local TEX_PROG_SHIELD = "Interface\\AchievementFrame\\UI-Achievement-Progressive-Shield"
+local TEX_PROG_SHIELD_NOPOINTS = "Interface\\AchievementFrame\\UI-Achievement-Progressive-Shield-NoPoints"
 
 -- ============================================================
 -- Lokalisierung
@@ -311,8 +324,10 @@ function H.BuildProgressBar(row, textX, textW, nextTier, current)
     row._achProgressBorder:SetFrameLevel(row:GetFrameLevel() + 3)
 
     row._achProgressLbl:SetPoint("LEFT", row._achProgressBg, "RIGHT", 6, 0)
+    -- Kurzform wie im Tooltip der Wappen: „Klingende Münze“ rechnet mit Nachkommastellen und Zielen bis 1e15 (N-022)
+    local Fmt = ArcadiaNexus.Format
     row._achProgressLbl:SetText(
-        math.min(current, target) .. "/" .. target ..
+        Fmt.Compact(math.min(current, target)) .. "/" .. Fmt.Compact(target) ..
         "  |cff" ..
         string.format("%02x%02x%02x",
             math.floor(tc[1] * 255),
@@ -324,101 +339,156 @@ function H.BuildProgressBar(row, textX, textW, nextTier, current)
 end
 
 -- ============================================================
--- Aufgeklappter Bereich: Tier-Zeilen
--- Wird NACH row:SetSize aufgerufen wenn row bereits expanded ist.
+-- Aufgeklappter Bereich: Wappen nebeneinander (PLAN_ERFOLGE_WAPPEN Schritt 3)
+-- Vorlage Blizzard MiniAchievementTemplate (42×42): Symbol, Progressive-Rand, Schild mit Punkten.
+-- Zusätzlich die Münze oben links (E-EW2); nicht erreichte Stufen entsättigt und blass (E-EW3).
 -- ============================================================
 
-local function EnsureTierRowSkeleton(container, index)
-    container._achTierRows = container._achTierRows or {}
-    local row = container._achTierRows[index]
-    if row then return row end
+local _shieldPool = nil
 
-    row = {}
-    row.tierIcon = container:CreateTexture(nil, "ARTWORK", nil, 2)
-    row.tierIcon:SetSize(14, 14)
-    row.tierIcon:Hide()
-
-    row.tierLbl = container:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    row.tierDesc = container:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    row.tierDesc:SetWordWrap(false)
-
-    row.prgLbl = container:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    row.prgLbl:SetJustifyH("RIGHT")
-    row.prgLbl:Hide()
-
-    container._achTierRows[index] = row
-    return row
+local function ShieldTooltip(self)
+    local d = self._achShieldData
+    if not d then return end
+    if d.row and d.row._achHl then d.row._achHl:Show() end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddDoubleLine(d.name, d.date or "", 1, 0.82, 0, 0.5, 0.5, 0.5)
+    if d.desc and d.desc ~= "" then GameTooltip:AddLine(d.desc, 1, 1, 1, true) end
+    if d.progress then GameTooltip:AddLine(d.progress, 0.6, 0.6, 0.6) end
+    GameTooltip:Show()
 end
 
-function H.ResetExpandedTiers(container)
-    if not container or not container._achTierRows then return end
-    for _, row in ipairs(container._achTierRows) do
-        row.tierIcon:Hide()
-        row.tierLbl:Hide()
-        row.tierDesc:Hide()
-        row.prgLbl:Hide()
-        row.tierLbl:SetText("")
-        row.tierDesc:SetText("")
-        row.prgLbl:SetText("")
+local function ShieldLeave(self)
+    GameTooltip:Hide()
+    local d = self._achShieldData
+    if d and d.row and d.row._achHl then d.row._achHl:Hide() end
+end
+
+local function CreateShield(poolParent)
+    local S = H.TIER_SHIELD_SZ
+    -- Button mit OnClick: Ziel für den Gamepad-Fokus (Hover zeigt den Tooltip); der Klick tut nichts
+    -- und klappt die Zeile nicht zu.
+    local f = CreateFrame("Button", nil, poolParent)
+    f:SetSize(S, S)
+    f:SetScript("OnClick", function() end)
+    f:SetScript("OnEnter", ShieldTooltip)
+    f:SetScript("OnLeave", ShieldLeave)
+
+    f._icon = f:CreateTexture(nil, "BACKGROUND")
+    f._icon:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -8)
+    f._icon:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -8, 8)
+
+    f._border = f:CreateTexture(nil, "BORDER")
+    f._border:SetAllPoints(f)
+    f._border:SetTexture(TEX_PROG_BORDER)
+    f._border:SetTexCoord(0, 0.65625, 0, 0.65625)
+
+    f._shield = f:CreateTexture(nil, "ARTWORK")
+    f._shield:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -12)
+    f._shield:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 16, -16)
+    f._shield:SetTexCoord(0, 0.75, 0, 0.75)
+
+    f._points = f:CreateFontString(nil, "OVERLAY", "GameFontWhiteSmall")
+    f._points:SetSize(18, 18)
+    f._points:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 3)
+    f._points:SetJustifyV("BOTTOM")
+
+    f._coin = f:CreateTexture(nil, "OVERLAY", nil, 2)
+    f._coin:SetSize(H.TIER_COIN_SZ, H.TIER_COIN_SZ)
+    f._coin:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+    return f
+end
+
+local function GetShieldPool()
+    if not _shieldPool then
+        local poolParentRef
+        _shieldPool = ArcadiaNexus.UI.FramePool.New({
+            name = "Achievement.TierShields",
+            create = function(poolParent)
+                poolParentRef = poolParent
+                return CreateShield(poolParent)
+            end,
+            onRelease = function(f)
+                f:Hide()
+                f:ClearAllPoints()
+                f._achShieldData = nil
+                if poolParentRef then f:SetParent(poolParentRef) end
+            end,
+        })
+    end
+    return _shieldPool
+end
+
+H.GetShieldPool = GetShieldPool
+
+--- Gibt die Wappen eines Containers an den Pool zurück.
+function H.ReleaseTierShields(container)
+    local list = container and container._achShields
+    if not list then return end
+    local pool = GetShieldPool()
+    for i = #list, 1, -1 do
+        pool:Release(list[i])
+        list[i] = nil
     end
 end
 
-function H.BuildExpandedTiers(container, group, textX, unlocked, progress)
-    local tiers = group.tiers or {}
-    local prog  = progress[group.id]
+--- Text des Tooltips eines Wappens (E-EW4). Getrennt, damit Tests ihn prüfen können.
+function H.TierShieldInfo(group, tier, unlocked, progress)
+    local L = ArcadiaNexus.GetLocaleTable("UI")
+    local ts = unlocked[tier.id]
+    local isUL = ts ~= nil
+    local info = {
+        name = (H.loc(group.title_de, group.title_en) or "?") .. " – " .. H.TierLabel(tier.tierName),
+        desc = H.loc(tier.desc_de, tier.desc_en) or "",
+        unlocked = isUL,
+    }
+    if isUL then
+        if type(ts) == "number" and ts > 0 then info.date = ArcadiaNexus.Format.Date(ts) end
+    else
+        local prog = progress[group.id]
+        local current, target = (prog and prog.current) or 0, tier.target or 1
+        -- Nie %d: Ziele über 2^31 (z. B. 1e11 Marken) lösen im Client „integer overflow“ aus. Compact zeigt
+        -- unter 10 000 die volle Zahl, darüber die Kurzform.
+        local Fmt = ArcadiaNexus.Format
+        info.progress = string.format(L.ach_shield_progress, Fmt.Compact(math.min(current, target)), Fmt.Compact(target))
+    end
+    return info
+end
 
-    H.ResetExpandedTiers(container)
+--- Baut die Wappenreihe in `container` (zentriert, eine Reihe; nie mehr als 3 Stufen).
+function H.BuildTierShields(container, group, unlocked, progress, row)
+    H.ReleaseTierShields(container)
+    container._achShields = container._achShields or {}
+    local tiers = group.tiers or {}
+    local n = #tiers
+    local S, gap = H.TIER_SHIELD_SZ, H.TIER_SHIELD_GAP
+    local rowW = n * S + math.max(n - 1, 0) * gap
+    local pool = GetShieldPool()
 
     for i, tier in ipairs(tiers) do
-        local isUL = unlocked[tier.id] ~= nil
-        local tc   = H.TIER_COLOR[tier.tierName] or { 0.7, 0.7, 0.7 }
-        local yOff = -(H.TIER_PADDING + (i - 1) * H.TIER_ROW_H)
-        local row  = EnsureTierRowSkeleton(container, i)
+        local f = pool:Acquire({})
+        -- Sofort eintragen: Scheitert der Aufbau danach, gibt ReleaseTierShields auch dieses Wappen frei.
+        container._achShields[i] = f
+        f:SetParent(container)
+        f:SetFrameLevel(container:GetFrameLevel() + 2)
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", container, "TOP", -rowW / 2 + (i - 1) * (S + gap), 0)
 
-        row.tierIcon:ClearAllPoints()
-        row.tierIcon:SetPoint("TOPLEFT", container, "TOPLEFT", textX, yOff - 4)
-        row.tierIcon:SetTexture(H.TIER_ICON[tier.tierName] or "Interface\\Icons\\INV_Misc_QuestionMark")
-        row.tierIcon:SetDesaturated(not isUL)
-        row.tierIcon:SetAlpha(isUL and 1 or 0.45)
-        row.tierIcon:Show()
+        local info = H.TierShieldInfo(group, tier, unlocked, progress)
+        info.row = row
+        f._achShieldData = info
+        local isUL = info.unlocked
 
-        row.tierLbl:ClearAllPoints()
-        row.tierLbl:SetPoint("TOPLEFT", container, "TOPLEFT", textX + 18, yOff)
-        row.tierLbl:SetText(H.TierLabel(tier.tierName))
-        row.tierLbl:SetTextColor(tc[1], tc[2], tc[3])
-        row.tierLbl:Show()
-
-        local descStr = H.loc(tier.desc_de, tier.desc_en) or ""
-        row.tierDesc:ClearAllPoints()
-        row.tierDesc:SetPoint("TOPLEFT",  container, "TOPLEFT",  textX + 60, yOff)
-        row.tierDesc:SetPoint("TOPRIGHT", container, "TOPRIGHT", -(H.SHIELD_SPACE + 60), yOff)
-        row.tierDesc:SetText(descStr)
-        row.tierDesc:SetTextColor(
-            isUL and 1.00 or 0.45,
-            isUL and 1.00 or 0.42,
-            isUL and 1.00 or 0.35
-        )
-        row.tierDesc:Show()
-
-        if not isUL then
-            local current = (prog and prog.current) or 0
-            local target  = tier.target or 1
-            row.prgLbl:ClearAllPoints()
-            row.prgLbl:SetPoint("TOPRIGHT", container, "TOPRIGHT", -(H.SHIELD_SPACE + 2), yOff)
-            row.prgLbl:SetText(math.min(current, target) .. "/" .. target)
-            row.prgLbl:SetTextColor(0.55, 0.52, 0.45)
-            row.prgLbl:Show()
-        else
-            row.prgLbl:Hide()
-            row.prgLbl:SetText("")
-            if group.retired then
-                local timestamp=unlocked[tier.id]
-                if type(timestamp)=="number" and timestamp>0 then
-                    local d=date("*t",timestamp)
-                    row.prgLbl:SetText(string.format("%02d.%02d.%02d",d.day,d.month,d.year%100))
-                    row.prgLbl:Show()
-                end
-            end
-        end
+        H.ApplyAchievementIcon(f._icon, group.icon)
+        f._icon:SetDesaturated(not isUL)
+        f._border:SetDesaturated(not isUL)
+        local xp = tier.xp or 0
+        f._shield:SetTexture(xp > 0 and TEX_PROG_SHIELD or TEX_PROG_SHIELD_NOPOINTS)
+        f._shield:SetDesaturated(not isUL)
+        f._points:SetText(xp > 0 and tostring(xp) or "")
+        if isUL then f._points:SetTextColor(1, 1, 1) else f._points:SetTextColor(0.5, 0.5, 0.5) end
+        f._coin:SetTexture(H.TIER_ICON[tier.tierName] or "Interface\\Icons\\INV_Misc_QuestionMark")
+        f._coin:SetDesaturated(not isUL)
+        f:SetAlpha(isUL and 1 or H.TIER_LOCKED_ALPHA)
+        f:Show()
     end
 end

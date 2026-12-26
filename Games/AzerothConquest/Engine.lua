@@ -1,4 +1,5 @@
 -- Owned slots, stored answer timer and terminal receipts; UI remains a consumer.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 A.AC_Engine={state="IDLE",activeGame=nil,_sessionId=nil}
 local E=A.AC_Engine
@@ -10,7 +11,7 @@ local function sound(event)
     if not S:Get("soundEnabled") or not S:Get("soundOn"..(event=="WIN" and "Win" or event=="LOSS" and "Loss" or event=="HIT" and "Hit" or event=="MISS" and "Miss" or "Sunk")) then return end
     if event=="WIN" then PlaySound(888,"SFX")
     elseif event=="LOSS" then PlaySound(847,"SFX")
-    else PlaySoundFile(SND_BASE..(event=="HIT" and "hit.wav" or event=="MISS" and "miss.wav" or "sink.wav"),"SFX") end
+    else PlaySoundFile(SND_BASE..(event=="HIT" and "hit.ogg" or event=="MISS" and "miss.ogg" or "sink.ogg"),"SFX") end
 end
 function E:IsConfigLocked() return self.activeGame~=nil and self.state~="IDLE" and self.state~="GAMEOVER" end
 function E:_FreezeAnswer()

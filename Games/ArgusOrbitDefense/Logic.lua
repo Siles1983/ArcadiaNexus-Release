@@ -329,19 +329,8 @@ function Logic:NewState(difficulty, gameMode, savedProgress)
     if savedProgress and savedProgress.version==2 then
         return self:Restore(savedProgress)
     end
-    if savedProgress then
-        s.level    = savedProgress.level or 1
-        s.legacyScore = savedProgress.score or 0
-        s.score    = 0
-        s.legacyContinuation = true
-        s.lives    = savedProgress.lives or def.startLives
-        s.wave     = savedProgress.mode=="endless" and 1 or s.level
-        if savedProgress.mode=="endless" then s.level=1 end
-        s.difficulty = savedProgress.diff or difficulty
-        s.gameMode   = savedProgress.mode or mode
-        s.diffDef    = self.DIFFICULTY_DEFS[s.difficulty] or def
-        s.scoreFac   = s.diffDef.scoreFac
-    end
+    -- Altstände ohne version 2 (1.2.x) werden nicht mehr als Altfortsetzung geladen (Altformate Stufe B).
+    if savedProgress then return nil end
 
     s.ruleVersion=2; s.stageNo=0; s.meteorsKilled=0; s.huntersKilled=0
     s.clearedWave=0; s.clearedLevel=0; s.stagesCleared=0
@@ -391,6 +380,8 @@ function Logic:Restore(save)
     for _,key in ipairs({"x","y","vx","vy","angle","radius","invTimer","respawnTimer"}) do
         if not finite(save.ship[key]) then return nil end
     end
+    -- Ältere Saves: nach dem Respawn blieb ein Rundungsrest knapp unter 0 stehen (Schiff lebt bereits).
+    if save.ship.alive==true and save.ship.respawnTimer<0 and save.ship.respawnTimer>-1 then save.ship.respawnTimer=0 end
     if type(save.ship.alive)~="boolean" or save.ship.radius~=self.SHIP_RADIUS or save.ship.invTimer<0 or save.ship.respawnTimer<0 then return nil end
     for _,key in ipairs({"meteors","hunters","bullets","hunterBullets","powerDrops"}) do
         if type(save[key])~="table" then return nil end
@@ -491,26 +482,6 @@ function Logic:_SpawnMeteorAt(size, x, y, speedMul, state)
         rotAngle = math.random() * math.pi * 2,
         rotSpeed = RandBetween(0.5, 2.5) * (math.random(2) == 1 and 1 or -1),
         texType  = math.random(3),   -- 1/2/3 → meteo01/02/03
-    }
-    table.insert(state.meteors, m)
-end
-
--- Overload: SafeSpawnPos gibt x,y als zwei Rückgabewerte
-function Logic:_SpawnMeteorAtXY(size, x, y, speedMul, state)
-    local def  = self.METEOR_DEFS[size]
-    local spd  = RandBetween(def.speedMin, def.speedMax) * (speedMul or 1.0)
-    local ang  = math.random() * math.pi * 2
-    local m = {
-        x        = x,
-        y        = y,
-        vx       = math.cos(ang) * spd,
-        vy       = math.sin(ang) * spd,
-        radius     = def.radius,
-        wrapRadius = def.wrapRadius,
-        size     = size,
-        points   = def.points,
-        rotAngle = math.random() * math.pi * 2,
-        rotSpeed = RandBetween(0.5, 2.5) * (math.random(2) == 1 and 1 or -1),
     }
     table.insert(state.meteors, m)
 end
@@ -671,7 +642,8 @@ function Logic:_Step(state, dt)
         if ship.respawnTimer > 0 then
             ship.respawnTimer = ship.respawnTimer - dt
             if ship.respawnTimer <= 0 then
-                -- Respawn
+                -- Respawn. Timer exakt 0: sonst bleibt ein Rundungsrest < 0 und Restore lehnt den Save ab.
+                ship.respawnTimer = 0
                 ship.x        = W / 2
                 ship.y        = H / 2
                 ship.vx       = 0

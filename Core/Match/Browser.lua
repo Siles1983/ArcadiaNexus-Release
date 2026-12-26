@@ -58,25 +58,80 @@ function B.List()
     return out
 end
 
+-- Felder, die der Browser selbst auswertet. Alles Übrige aus announceFields landet unverändert in `extra`
+-- (nur Zeichenketten/Zahlen); das Spiel deutet es über RegisterGame{ lobby = { describe = … } } (M-01/M-02).
+local KNOWN_FIELDS = {
+    matchId = true, gameId = true, host = true, taken = true, max = true, maxSeats = true, policy = true,
+    locked = true, st = true, state = true, proto = true, gameProto = true, pin = true, lastSeen = true,
+    localHost = true, extra = true,
+}
+
+local function ExtraFields(fields)
+    local extra
+    for k, v in pairs(fields) do
+        if type(k) == "string" and not KNOWN_FIELDS[k] and k:sub(1, 1) ~= "_"
+            and (type(v) == "string" or type(v) == "number") then
+            extra = extra or {}
+            extra[k] = v
+        end
+    end
+    return extra
+end
+
+local POLICIES = { OPEN = true, PIN = true, INVITE = true }
+
+--- Ganze Zahl in Grenzen; NaN und Unlesbares ergeben den Ersatzwert.
+local function Bounded(value, low, high, fallback)
+    local n = tonumber(value)
+    if not n or n ~= n then return fallback end
+    return math.floor(math.max(low, math.min(high, n)))
+end
+
+local function SeatLimit(gameId)
+    local GR = ArcadiaNexus.GameRegistry
+    local info = GR and GR.GetById and GR.GetById(gameId)
+    local seats = info and tonumber(info.matchSeats)
+    return (seats and seats > 0) and seats or 4
+end
+
+--- Die Ankündigung kommt von einem fremden Client und wird angezeigt. Zahlen und Beitrittsart darum begrenzen: Riesige
+--- Zahlen brechen string.format("%d") ab, eine freie Beitrittsart stünde als beliebiger Text in der Liste (Audit P14).
 function B.Upsert(fields, fromKey)
-    if not fields or not fields.matchId then return end
+    -- Ohne gameId keine Zuordnung zu einem Spiel: Ankündigung ignorieren (Phase 2.8, früher Standard SI7).
+    if not fields or not fields.matchId or not fields.gameId then return end
     local id = fields.matchId
+    local limit = SeatLimit(fields.gameId)
+    local maxSeats = Bounded(fields.max or fields.maxSeats, 2, limit, limit)
+    local policy = POLICIES[fields.policy] and fields.policy or "OPEN"
     sessions[id] = {
         matchId = id,
-        gameId = fields.gameId or "SI7",
+        gameId = fields.gameId,
         host = fields.host or fromKey,
-        taken = tonumber(fields.taken) or 1,
-        maxSeats = tonumber(fields.max or fields.maxSeats) or 4,
-        policy = fields.policy or "OPEN",
-        locked = fields.locked == "1" or fields.policy == "PIN" or fields.policy == "INVITE",
+        taken = Bounded(fields.taken, 1, maxSeats, 1),
+        maxSeats = maxSeats,
+        policy = policy,
+        locked = fields.locked == "1" or policy ~= "OPEN",
         state = fields.st or fields.state or "LOBBY",
         proto = tonumber(fields.proto),
         gameProto = tonumber(fields.gameProto),
-        wordSet = fields.ws,
+        extra = ExtraFields(fields),
         lastSeen = Now(),
         localHost = fields._local == true,
     }
     if onChange then onChange() end
+end
+
+--- Passt die Version des Hosts? nil = ja (oder unbekannt), sonst "older"/"newer" aus Sicht des Hosts. Verglichen werden
+--- das Match-Protokoll und die Protokollnummer des Spiels (RegisterGame{ matchProto }); Audit 1.3.0, N-015.
+function B.VersionDiff(session)
+    if not session then return nil end
+    local P, GR = Proto(), ArcadiaNexus.GameRegistry
+    local info = GR and GR.GetById and GR.GetById(session.gameId)
+    local function Diff(theirs, mine)
+        if not theirs or not mine or theirs == mine then return nil end
+        return theirs < mine and "older" or "newer"
+    end
+    return Diff(session.proto, P and P.MATCH_PROTO) or Diff(session.gameProto, info and info.matchProto)
 end
 
 function B.Remove(matchId)
@@ -153,7 +208,7 @@ function B.AdvertiseFromNode(node)
     local P = Proto()
     advertise = {
         matchId = node.matchId,
-        gameId = node.gameId or "SI7",
+        gameId = node.gameId,  -- Runtime setzt sie immer (Spieloptionen, sonst Dummy)
         host = node.playerKey,
         taken = CountTaken(node.seats, node.maxSeats),
         maxSeats = node.maxSeats or 4,

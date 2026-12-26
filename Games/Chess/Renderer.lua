@@ -1,511 +1,853 @@
 --[[
     ArcadiaNexus
     Games/Chess/Renderer.lua
-    Version: 2.0.0
+    Kriegstisch in der Kartenstube (docs/GDD/AzerothGambit/01_GDD.md)
 
-    Layout-Strategie (Blueprint v2 — identisch zu 2048 v2.1):
-      - Panel-großer Lifecycle-Container mit zentriertem 600x498 Design-Canvas
-      - Alle Elemente per CENTER-Ankern positioniert
-      - Spielfeld oben-mittig, Controls unten in fester Leiste
-      - Border einmalig als OVERLAY-Textur über dem Spielfeld
-      - Logo via UI.CreateGameLogo
-      - Dropdown (links): Schwierigkeit (Classic/Pro/Insane)
-      - Start/Beenden-Button (mitte): Dual-Label
+    Aufbau von hinten nach vorn: Kartenstube (che_room), Felder und Markierungen, Feldknöpfe, Figuren, Effekte, Feldherr,
+    Rahmen, Kopfzeile. Speichermenü und Dialoge liegen darüber.
+
+    Die Engine meldet nur den neuen Stand. Der Renderer merkt sich das zuletzt gezeigte Brett (_shown) und bewegt nur, wenn
+    genau der letzte Zug (state.lastMove) den Unterschied erklärt. Alles andere zeichnet er sofort: Start, Fortsetzen, erster
+    Blick auf ein Match, Revanche.
+
+    Sitz 2 im Mehrspieler sieht das Brett gedreht: Zellen stehen in Bildschirmlage, _Turned rechnet in beide Richtungen um.
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.Chess_Renderer = {}
 local R = ArcadiaNexus.Chess_Renderer
 
--- ============================================================
--- CFG – alle Layout- und Brett-Konstanten zentral (Upvalue-Limit: max 60)
--- ============================================================
+local Animate, StopAnimation = ArcadiaNexus.GameLoop.Animate, ArcadiaNexus.GameLoop.StopAnimation
+local _dialogGuard = ArcadiaNexus.TimerGuard.New()
 
 local CFG = {
-    -- Spielfeld
-    field_w      = 400,
-    field_h      = 400,
-    field_ofs_x  = 0,
-    field_ofs_y  = 0,
-
-    -- Border
-    border_w     = 790,
-    border_h     = 550,
-    border_ofs_x = 0,
-    border_ofs_y = 18,
-
-    -- Hintergrund
-    bg_w         = 750,
-    bg_h         = 500,
-    bg_ofs_x     = 0,
-    bg_ofs_y     = 0,
-    bg_alpha     = 1.0,
-
-    -- Logo (IDLE)
-    logo_w       = 481,
-    logo_h       = 389,
-    logo_ofs_x   = 0,
-    logo_ofs_y   = 10,
-
-    -- HUD: Züge / Geschlagen (Canvas, unabhängig)
-    hud_moves_w      = 140,
-    hud_moves_h      = 28,
-    hud_moves_x      = -140,
-    hud_moves_y      = 221,
-    hud_moves_alpha  = 0.75,
-    hud_cap_w        = 140,
-    hud_cap_h        = 28,
-    hud_cap_x        = 140,
-    hud_cap_y        = 221,
-    hud_cap_alpha    = 0.75,
-
-    -- Controls-Widgets
+    -- Öffnung des Fensters auf der Leinwand, alle Lagen darunter gelten in der Öffnung
+    field_x      = 20,
+    field_y      = 36,
+    field_w      = 560,
+    field_h      = 436,
+    board_x      = 18,           -- linke obere Ecke des ersten Felds
+    board_y      = 20,
+    cell         = 66,
+    piece        = 60,
+    label_x      = 9,            -- Koordinaten auf dem Brettrand: Mitte der Zahlen und der Buchstaben
+    label_y      = 426,
+    label_font   = 12,
+    sign_x       = 496,          -- Schild „Zug“: Mitte
+    sign_y       = 30,
+    sign_w       = 116,
+    sign_h       = 40,
+    taken_x      = 436,          -- geschlagene Figuren auf der Leinenkarte
+    taken        = 24,
+    taken_step   = 19,
+    taken_row    = 23,
+    taken_cols   = 6,
+    taken_max    = 12,
+    taken_mine   = 63,           -- vom Spieler geschlagen
+    taken_lost   = 116,          -- vom Gegner geschlagen
+    general_x    = 494,          -- Feldherr: Mitte und Unterkante des Bilds
+    general_y    = 335,
+    general      = 130,
+    breath       = 0.02,
+    breath_time  = 3.2,
+    nod          = 0.04,         -- Schach: Der Feldherr richtet sich kurz auf
+    nod_time     = 0.35,
+    last_alpha   = 0.6,
+    pulse_time   = 1.4,
+    lift         = 2,            -- Maus über einer eigenen Figur
+    move_time    = 0.18,
+    ai_time      = 0.25,
+    hop          = 14,           -- Bogen des Springers
+    fall_time    = 0.15,
+    dust_time    = 0.25,
+    promote_time = 0.45,
+    topple_time  = 0.4,
+    topple_turn  = 1.4,
+    dialog_rest  = 0.35,         -- so lange bleibt das Schlussbild stehen, bevor der Dialog kommt
+    head_y       = 235,          -- Mitte der Kopfzeile, ab Mitte der Leinwand
+    logo         = 360,
+    frame_w      = 620,
+    frame_h      = 514,
     dd_w         = 120,
     btn_w        = 144,
     btn_h        = 32,
-
-    -- Brett
-    board_grid   = 6,
-    label_w      = 18,
-}
--- Abgeleitete Brett-Konstanten (benötigen CFG.board_grid / CFG.field_w)
-CFG.cell_size = math.floor(CFG.field_w / CFG.board_grid)   -- 50px
-CFG.board_px  = CFG.cell_size * CFG.board_grid
-
-local CHE_ASSETS = {
-    logo = "Interface\\AddOns\\ArcadiaNexus\\Games\\Chess\\assets\\logo\\logo_mini_chess",
 }
 
--- Brett-Farben (Tabellen bleiben file-level: je 1 Upvalue)
-local LIGHT_FIELD  = { 0.55, 0.50, 0.40, 1 }
-local DARK_FIELD   = { 0.20, 0.17, 0.13, 1 }
-local CLR_SELECTED = { 0.90, 0.75, 0.10, 1 }
-local CLR_LEGAL    = { 0.10, 0.65, 0.20, 1 }
-local CLR_LASTMOVE = { 0.20, 0.40, 0.80, 1 }
-local CLR_CHECK    = { 0.80, 0.10, 0.10, 1 }
-local TINT_WHITE   = { 0.55, 0.70, 1.00 }
-local TINT_BLACK   = { 1.00, 0.35, 0.35 }
+local ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Chess\\assets\\"
+local LOGO  = ASSET .. "che_logo"
+local FONT  = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
--- Icon-Tabelle (1 Upvalue)
-local ICONS = {
-    white = {
-        KING   = "Interface\\Icons\\INV_Helmet_01",
-        QUEEN  = "Interface\\Icons\\INV_Jewelry_Ring_05",
-        ROOK   = "Interface\\Icons\\Ability_Repair",
-        KNIGHT = "Interface\\Icons\\Ability_Mount_RidingHorse",
-        PAWN   = "Interface\\Icons\\INV_Shield_06",
-    },
-    black = {
-        KING   = "Interface\\Icons\\INV_Helmet_02",
-        QUEEN  = "Interface\\Icons\\INV_Jewelry_Ring_01",
-        ROOK   = "Interface\\Icons\\INV_Stone_15",
-        KNIGHT = "Interface\\Icons\\Ability_Mount_Raptor",
-        PAWN   = "Interface\\Icons\\INV_Shield_05",
-    },
+local ART = {
+    white = { KING = "che_king_w", QUEEN = "che_queen_w", ROOK = "che_rook_w", KNIGHT = "che_knight_w", PAWN = "che_pawn_w" },
+    black = { KING = "che_king_b", QUEEN = "che_queen_b", ROOK = "che_rook_b", KNIGHT = "che_knight_b", PAWN = "che_pawn_b" },
 }
+local NAME_KEYS  = { KING = "piece_king", QUEEN = "piece_queen", ROOK = "piece_rook", KNIGHT = "piece_knight", PAWN = "piece_pawn" }
+local NAME_COLOR = { white = "|cfff4e6c8", black = "|cffd9a468" }
+local MOODS      = { WIN = "happy", LOSS = "shock", DRAW = "think" }
 
-local function GetPieceNames()
-    local L = ArcadiaNexus.GetLocaleTable("CHESS")
-    return {
-        KING   = L["piece_king"],
-        QUEEN  = L["piece_queen"],
-        ROOK   = L["piece_rook"],
-        KNIGHT = L["piece_knight"],
-        PAWN   = L["piece_pawn"],
-    }
+R.frame          = nil
+R._canvas        = nil
+R._controlsFrame = nil
+R._fieldFrame    = nil
+R._borderFrame   = nil
+R._logoTex       = nil
+R._startBtn      = nil
+R.state          = "IDLE"
+R.selectedDiff   = "easy"
+R.cells          = {}            -- [Zeile][Spalte] in Bildschirmlage
+R.boardHolder    = nil
+R._fx            = {}            -- laufende Bewegungen
+R._shown         = nil           -- { pack =, board =, turned = } zuletzt gezeigtes Brett
+
+local function Text() return ArcadiaNexus.GetLocaleTable("CHESS") end
+
+local function SetArt(tex, name) tex:SetTexture(ASSET .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    if name then SetArt(tex, name) end
+    return tex
 end
 
--- ============================================================
--- STATE
--- ============================================================
+local function IsMatch()
+    local E = ArcadiaNexus.Chess_Engine
+    return E.mode ~= nil and E.mode ~= "hotseat"
+end
 
-R.frame         = nil
-R._canvas       = nil
-R._controlsFrame = nil
-R._fieldFrame   = nil
-R._borderFrame  = nil
-R._borderTex    = nil
-R._logoTex      = nil
-R.state         = "IDLE"
-R.selectedDiff  = "easy"
+local function MyColor(state) return state.localSeat == 2 and "black" or "white" end
 
-R.cells         = {}
-R.boardHolder   = nil
+--- Zugnummer wie im Schach. Gegen die KI zählt moveCount die Züge des Spielers, im Match jeden Halbzug.
+local function MoveNumber(moveCount, turn, over, match)
+    if match then return math.floor((over and math.max(0, moveCount - 1) or moveCount) / 2) + 1 end
+    return math.max(1, (turn == "white" and not over) and moveCount + 1 or moveCount)
+end
 
-R.moveFS        = nil
-R.captureFS     = nil
-R._moveBox      = nil
-R._captureBox   = nil
-R._startBtn     = nil
+--- Farbe des Königs, der gefallen ist (Matt oder Aufgabe).
+local function LoserOf(state)
+    if state.phase ~= "CHECKMATE" and state.phase ~= "RESIGNED" then return nil end
+    return state.result == "white_wins" and "black" or "white"
+end
+
+local function ResultOf(state)
+    if state.localResult then return state.localResult end
+    return state.result == "white_wins" and "WIN" or state.result == "black_wins" and "LOSS" or "DRAW"
+end
 
 -- ============================================================
 -- INIT
 -- ============================================================
-
 function R:Init()
-    -- Schwierigkeit aus Settings laden (vor _CreateControls!)
     local S = ArcadiaNexus.Chess_Settings
     self.selectedDiff = (S and S:Get("difficulty")) or "easy"
 
     self:_CreateMainFrame()
     self:_CreateFieldFrame()
-    self:_CreateBackground()
-    self:_CreateBorderTex()
-    self:_CreateLogo()
-    self:_CreateInfoBoxes()
     self:_CreateBoard()
+    self:_CreateTaken()
+    self:_CreateGeneral()
+    self:_CreateBorderFrame()
     self:_CreateControls()
     self:EnterIdleState()
 
     local Engine = ArcadiaNexus.Engine
-
-    Engine:On("CHE_GAME_STARTED", function(s)
-        R.state = "PLAYING"
-        R:OnGameStarted(s)
-        if R._fieldFrame and ArcadiaNexus.UI then
-            ArcadiaNexus.UI.HideResultDialog(R._fieldFrame)
-        end
-        if R._logoTex    then R._logoTex:Hide() end
-        if R._startBtn   then
-            R._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("CHESS")["btn_exit"])
-        end
-    end)
-
-    Engine:On("CHE_PIECE_SELECTED",   function(s)    R:OnPieceSelected(s)  end)
-    Engine:On("CHE_PIECE_DESELECTED", function(s)    R:OnBoardUpdated(s)   end)
-    Engine:On("CHE_MOVE_MADE",        function(s, r) R:OnMoveMade(s, r)    end)
-    Engine:On("CHE_AI_MOVE",          function(s, r) R:OnAIMove(s, r)      end)
-
-    Engine:On("CHE_GAME_OVER", function(s)
-        R:OnGameOver(s)
-    end)
-
-    Engine:On("CHE_GAME_STOPPED", function()
-        R:EnterIdleState()
-    end)
+    Engine:On("CHE_GAME_STARTED",     function(s) R:OnGameStarted(s) end)
+    Engine:On("CHE_PIECE_SELECTED",   function(s) R:_Show(s) end)
+    Engine:On("CHE_PIECE_DESELECTED", function(s) R:_Show(s) end)
+    Engine:On("CHE_MOVE_MADE",        function(s) R:_Show(s, CFG.move_time) end)
+    Engine:On("CHE_AI_MOVE",          function(s) R:_Show(s, CFG.ai_time) end)
+    Engine:On("CHE_GAME_OVER",        function(s) R:OnGameOver(s) end)
+    Engine:On("CHE_GAME_STOPPED",     function() R:EnterIdleState() end)
 end
-
--- ============================================================
--- FRAME-AUFBAU
--- ============================================================
 
 function R:_CreateMainFrame()
     if self.frame then return end
-    if _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel then
-        local gamesPanel = _G.ArcadiaNexusUI.GetGamesPanel()
-        local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
-            outerName = "ArcadiaNexus_CHE_Container",
-            designW   = 600,
-            designH   = 498,
-        })
-        local container = viewport.outer
-        container:Hide()
-        self.frame = container
-        self._canvas = viewport.canvas
-        if _G.ArcadiaNexus then
-            _G.ArcadiaNexus._cheContainer = container
-        end
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
+    if not gamesPanel then return end
+    local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
+        outerName = "ArcadiaNexus_CHE_Container",
+        designW   = 600,
+        designH   = 498,
+    })
+    local f = viewport.outer
+    f:Hide()
+    self.frame = f
+    self._canvas = viewport.canvas
+    _G.ArcadiaNexus._cheContainer = f
 
-        container:SetScript("OnHide", function()
-            if ArcadiaNexus.MatchShell and ArcadiaNexus.MatchShell._reparenting then
-                return
+    f:SetScript("OnHide", function()
+        if ArcadiaNexus.MatchShell and ArcadiaNexus.MatchShell._reparenting then return end
+        R:_OnHidden()
+        ArcadiaNexus.GameSession:HandleRendererHide("CHESS", ArcadiaNexus.Chess_Engine, function(eng)
+            if eng.mode ~= "hotseat" and (eng.state == "PLAYING" or eng.state == "LOBBY" or eng.state == "FINISHED") then
+                eng:HideView()
+            elseif eng.state ~= "IDLE" or eng.activeGame then
+                -- Partie gegen die KI bleibt als Spielstand erhalten (Roadmap 1.25, Schritt 5).
+                eng:SaveAndPause()
             end
-            ArcadiaNexus.GameSession:HandleRendererHide("CHESS", ArcadiaNexus.Chess_Engine, function(eng)
-                if eng.mode ~= "hotseat" and (eng.state == "PLAYING" or eng.state == "LOBBY" or eng.state == "FINISHED") then
-                    eng:HideView()
-                elseif eng.state ~= "IDLE" or eng.activeGame then
-                    eng:StopGame()
-                end
-            end)
         end)
-    end
+    end)
 end
 
+--- Ein Match läuft verborgen weiter: Sein wartender Ergebnisdialog erscheint darum jetzt und steht beim Zurückkommen da.
+function R:_OnHidden()
+    local waiting = self._waiting
+    self:_StopEffects()
+    if waiting and IsMatch() then self:_ShowResult(waiting) end
+end
+
+-- ============================================================
+-- KARTENSTUBE, LOGO, RAHMEN
+-- ============================================================
 function R:_CreateFieldFrame()
     if self._fieldFrame then return end
-    local canvas = self._canvas
-    local ff = CreateFrame("Frame", nil, canvas, "BackdropTemplate")
-    ff:SetSize(CFG.field_w, CFG.field_h)
-    ff:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    ff:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-    ff:SetBackdropColor(0, 0, 0, 0)
-    ff:SetBackdropBorderColor(0, 0, 0, 0)
-    self._fieldFrame = ff
-end
+    local field = CreateFrame("Frame", nil, self._canvas)
+    field:SetSize(CFG.field_w, CFG.field_h)
+    field:SetPoint("TOPLEFT", self._canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    self._fieldFrame = field
 
-function R:_CreateBackground()
-    local ff = self._fieldFrame
-    if not ff then return end
-    local tex = ff:CreateTexture(nil, "BACKGROUND", nil, -1)
-    tex:SetTexture("Interface\\AddOns\\ArcadiaNexus\\Games\\Chess\\assets\\background\\background_chess")
-    tex:SetSize(CFG.bg_w, CFG.bg_h)
-    tex:SetPoint("CENTER", ff, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    tex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = tex
-end
+    -- Vorab laden: Alle wechselnden Bilder liegen einmal verdeckt hinter der deckenden Kartenstube.
+    local function Preload(name)
+        local tex = Art(field, "BACKGROUND", name, -8)
+        tex:SetSize(64, 64)
+        tex:SetPoint("CENTER", field, "CENTER", 0, 0)
+    end
+    for _, army in pairs(ART) do
+        for _, name in pairs(army) do Preload(name) end
+    end
+    for _, mood in pairs(MOODS) do Preload("che_general_" .. mood) end
+    for _, name in ipairs({ "select", "move", "capture" }) do Preload("che_mark_" .. name) end
+    Art(field, "BACKGROUND", "che_room", 0):SetAllPoints(field)
 
-function R:_CreateBorderTex()
-    local ff = self._fieldFrame
-    local borderFrame = CreateFrame("Frame", nil, self._canvas)
-    borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    borderFrame:SetPoint("CENTER", ff, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    borderFrame:SetFrameLevel(ff:GetFrameLevel() + 10)
-
-    local tex = borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetTexture("Interface\\AddOns\\ArcadiaNexus\\Games\\Chess\\assets\\border\\border_mini_chess")
-    tex:SetAllPoints(borderFrame)
-
-    self._borderFrame = borderFrame
-    self._borderTex   = tex
-end
-
-function R:_CreateLogo()
-    local UI = ArcadiaNexus.UI
-    self._logoTex = UI.CreateGameLogo(
-        self._fieldFrame,
-        CHE_ASSETS.logo,
-        { w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_ofs_x, y = CFG.logo_ofs_y }
-    )
-end
-
-function R:_CreateInfoBoxes()
-    local canvas = self._canvas
-    local UI = ArcadiaNexus.UI
-    local L  = ArcadiaNexus.GetLocaleTable("CHESS")
-    if not canvas or not UI or not UI.CreateHudStatBox then return end
-
-    self._moveBox, self.moveFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_moves_w, h = CFG.hud_moves_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_moves_x, y = CFG.hud_moves_y,
-        alpha = CFG.hud_moves_alpha,
-        text = (L["box_moves"] or "Züge") .. ": 0",
-        shown = false,
+    local middle = CFG.cell * 3
+    self._logoTex = ArcadiaNexus.UI.CreateGameLogo(field, LOGO, {
+        w = CFG.logo, h = CFG.logo, x = CFG.board_x + middle - CFG.field_w / 2,
+        y = CFG.field_h / 2 - CFG.board_y - middle,
     })
-    self._captureBox, self.captureFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_cap_w, h = CFG.hud_cap_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_cap_x, y = CFG.hud_cap_y,
-        alpha = CFG.hud_cap_alpha,
-        text = (L["box_captured"] or "Geschlagen") .. ": 0",
-        shown = false,
-    })
+end
+
+--- Rahmen um das ganze Fenster: außerhalb der Öffnung deckend, die Kopfzeile steht im oberen Band.
+function R:_CreateBorderFrame()
+    if self._borderFrame then return end
+    local canvas = self._canvas
+    local bf = CreateFrame("Frame", nil, canvas)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+    bf:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 10)
+    self._borderFrame = bf
+    Art(bf, "ARTWORK", "che_frame"):SetAllPoints(bf)
+
+    self._headFS = bf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    self._headFS:SetPoint("CENTER", canvas, "CENTER", 0, CFG.head_y)
+    self._headFS:SetWidth(CFG.field_w)
+end
+
+-- ============================================================
+-- BRETT
+-- ============================================================
+--- Brettlage ↔ Bildschirmlage: für Sitz 2 um 180° gedreht, sonst gleich.
+function R:_Turned(r, c)
+    if self._isTurned then return 7 - r, 7 - c end
+    return r, c
+end
+
+function R:_CellAt(r, c)
+    r, c = self:_Turned(r, c)
+    return self.cells[r][c]
 end
 
 function R:_CreateBoard()
     if self.boardHolder then return end
-    local ff = self._fieldFrame
+    local field = self._fieldFrame
+    local base = field:GetFrameLevel()
+    local function Layer(level, parent)
+        local f = CreateFrame("Frame", nil, parent)
+        f:SetAllPoints(field)
+        f:SetFrameLevel(base + level)
+        return f
+    end
+    local board = Layer(1, field)
+    self.boardHolder = board
+    self._pieceFrame = Layer(3, board)
+    self._fxFrame = Layer(4, board)
 
-    -- boardHolder zentriert im _fieldFrame
-    local holder = CreateFrame("Frame", nil, ff)
-    holder:SetSize(CFG.label_w + CFG.board_px, CFG.board_px + CFG.label_w)
-    holder:SetPoint("CENTER", ff, "CENTER", 0, 0)
-    holder:SetFrameLevel(ff:GetFrameLevel() + 1)
-
-    -- Gold-Außenrahmen
-    local outerBG = holder:CreateTexture(nil, "BACKGROUND")
-    outerBG:SetTexture("Interface\\Buttons\\WHITE8X8")
-    outerBG:SetAllPoints(holder)
-    outerBG:SetVertexColor(0.70, 0.60, 0.35, 1)
-    self.boardHolder = holder
-
-    -- Spalten-Labels (a-f)
-    local colLabels = { "a","b","c","d","e","f" }
-    for c = 1, 6 do
-        local lbl = holder:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        lbl:SetSize(CFG.cell_size, CFG.label_w)
-        lbl:SetPoint("TOPLEFT", holder, "TOPLEFT",
-            CFG.label_w + (c-1)*CFG.cell_size + 1,
-            -(CFG.board_px + 1))
-        lbl:SetText(colLabels[c])
-        lbl:SetJustifyH("CENTER")
-        lbl:SetTextColor(0.80, 0.72, 0.50)
+    local function Label()
+        local fs = board:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        fs:SetFont(FONT, CFG.label_font, "")
+        fs:SetTextColor(0.910, 0.788, 0.541)
+        return fs
+    end
+    self._rowLabels, self._colLabels = {}, {}
+    for i = 1, 6 do
+        local middle = (i - 0.5) * CFG.cell
+        self._rowLabels[i] = Label()
+        self._rowLabels[i]:SetPoint("CENTER", field, "TOPLEFT", CFG.label_x, -(CFG.board_y + middle))
+        self._colLabels[i] = Label()
+        self._colLabels[i]:SetPoint("CENTER", field, "TOPLEFT", CFG.board_x + middle, -CFG.label_y)
     end
 
-    -- Zeilen-Labels (6-1)
-    for r = 1, 6 do
-        local lbl = holder:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        lbl:SetSize(CFG.label_w, CFG.cell_size)
-        lbl:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, -((r-1)*CFG.cell_size + 1))
-        lbl:SetText(tostring(7 - r))
-        lbl:SetJustifyH("CENTER")
-        lbl:SetJustifyV("MIDDLE")
-        lbl:SetTextColor(0.80, 0.72, 0.50)
-    end
-
-    -- 36 Felder
     for r = 1, 6 do
         self.cells[r] = {}
-        for c = 1, 6 do
-            local px = CFG.label_w + (c-1)*CFG.cell_size + 1
-            local py = (r-1)*CFG.cell_size + 1
+        for c = 1, 6 do self.cells[r][c] = self:_CreateCell(board, base + 2, r, c) end
+    end
 
-            local tf = CreateFrame("Button", nil, holder)
-            tf:SetSize(CFG.cell_size, CFG.cell_size)
-            tf:SetPoint("TOPLEFT", holder, "TOPLEFT", px, -py)
-            tf:EnableMouse(true)
-            tf:SetNormalTexture("Interface\\Buttons\\WHITE8X8")
+    local function Mark(name, sub, alpha)
+        local tex = Art(board, "BORDER", name, sub)
+        tex:SetSize(CFG.cell, CFG.cell)
+        tex:SetBlendMode("ADD")
+        tex:SetAlpha(alpha)
+        tex:Hide()
+        return tex
+    end
+    self._lastMarks = { Mark("che_mark_last", 0, CFG.last_alpha), Mark("che_mark_last", 0, CFG.last_alpha) }
+    self._checkMark = Mark("che_mark_check", 1, 1)
 
-            local bg = tf:GetNormalTexture()
-            local isLight = (r + c) % 2 == 0
-            local fc = isLight and LIGHT_FIELD or DARK_FIELD
-            bg:SetVertexColor(fc[1], fc[2], fc[3], 1)
+    -- Bewegte Bilder: gleitende Figur, fallende Figur, Staub, Schein der Umwandlung
+    local function Moving(layer, name, size)
+        local tex = Art(self._fxFrame, layer, name)
+        tex:SetSize(size, size)
+        tex:Hide()
+        return tex
+    end
+    self._fallen  = Moving("BORDER", nil, CFG.piece)
+    self._dust    = Moving("ARTWORK", "che_fx_dust", CFG.cell)
+    self._mover   = Moving("ARTWORK", nil, CFG.piece)
+    self._promote = Moving("OVERLAY", "che_fx_promote", CFG.cell)
+    self._promote:SetBlendMode("ADD")
+end
 
-            -- Highlight-Frame
-            local hlFrame = CreateFrame("Frame", nil, tf)
-            hlFrame:SetAllPoints(tf)
-            hlFrame:SetFrameLevel(tf:GetFrameLevel())
-            hlFrame:EnableMouse(false)
-            hlFrame:Hide()
-            local hlTex = hlFrame:CreateTexture(nil, "OVERLAY")
-            hlTex:SetTexture("Interface\\Buttons\\WHITE8X8")
-            hlTex:SetAllPoints(hlFrame)
-            hlTex:SetVertexColor(0, 0, 0, 0)
+function R:_CreateCell(board, level, r, c)
+    local cd = { r = r, c = c, x = CFG.board_x + (c - 0.5) * CFG.cell, y = -(CFG.board_y + (r - 0.5) * CFG.cell) }
+    -- Feldvariante fest je Feld, damit beim Neuzeichnen nichts springt
+    local variant = math.floor(((r - 1) * 5 + (c - 1) * 3 + (r - 1) * (c - 1)) / 2) % 2 + 1
+    local tile = Art(board, "BACKGROUND", ((r + c) % 2 == 0 and "che_tile_light_" or "che_tile_dark_") .. variant)
+    tile:SetSize(CFG.cell, CFG.cell)
+    tile:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", cd.x, cd.y)
+    cd.tile = tile
 
-            -- Figur-Icon
-            local iconFrame = CreateFrame("Frame", nil, tf)
-            iconFrame:SetPoint("CENTER", tf, "CENTER", 0, 0)
-            iconFrame:SetSize(CFG.cell_size - 8, CFG.cell_size - 8)
-            iconFrame:SetFrameLevel(tf:GetFrameLevel() + 2)
-            iconFrame:EnableMouse(false)
-            local iconTex = iconFrame:CreateTexture(nil, "ARTWORK")
-            iconTex:SetAllPoints(iconFrame)
-            iconTex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-            iconTex:Hide()
+    cd.mark = Art(board, "ARTWORK")
+    cd.mark:SetSize(CFG.cell, CFG.cell)
+    cd.mark:SetPoint("CENTER", tile, "CENTER", 0, 0)
+    cd.mark:Hide()
 
-            -- Click-Handler
-            local cr, cc = r, c
-            tf:SetScript("OnClick", function()
-                ArcadiaNexus.Chess_Engine:HandleCellClick(cr, cc)
-            end)
+    cd.piece = Art(self._pieceFrame, "ARTWORK")
+    cd.piece:SetSize(CFG.piece, CFG.piece)
+    cd.piece:Hide()
 
-            -- Tooltip
-            tf:SetScript("OnEnter", function()
-                if R.state == "PLAYING" then
-                    local gs = ArcadiaNexus.Chess_Engine.activeGame
-                        and ArcadiaNexus.Chess_Engine.activeGame:GetBoardState()
-                    if gs and gs.board and gs.board[cr][cc] then
-                        local piece = gs.board[cr][cc]
-                        GameTooltip:SetOwner(tf, "ANCHOR_RIGHT")
-                        GameTooltip:SetText(
-                            (piece.color == "white" and "|cff8888ff" or "|cffff4444") ..
-                            GetPieceNames()[piece.type] .. "|r"
-                        )
-                        GameTooltip:Show()
-                    end
-                end
-            end)
-            tf:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local btn = CreateFrame("Button", nil, board)
+    btn:SetSize(CFG.cell, CFG.cell)
+    btn:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", cd.x, cd.y)
+    btn:SetFrameLevel(level)
+    btn:EnableMouse(true)
+    btn:SetScript("OnClick", function() ArcadiaNexus.Chess_Engine:HandleCellClick(R:_Turned(r, c)) end)
+    btn:SetScript("OnEnter", function() R:_OnEnter(cd) end)
+    btn:SetScript("OnLeave", function()
+        R._hover = nil
+        R:_PlacePiece(cd)
+        GameTooltip:Hide()
+    end)
+    cd.frame = btn
+    return cd
+end
 
-            self.cells[r][c] = {
-                frame     = tf,
-                bg        = bg,
-                hlFrame   = hlFrame,
-                hlTex     = hlTex,
-                iconFrame = iconFrame,
-                iconTex   = iconTex,
-                isLight   = isLight,
-            }
+function R:_OnEnter(cd)
+    self._hover = cd
+    self:_PlacePiece(cd)
+    local r, c = self:_Turned(cd.r, cd.c)
+    local piece = self.state == "PLAYING" and self._view and self._view.board[r][c]
+    if not piece then return end
+    GameTooltip:SetOwner(cd.frame, "ANCHOR_RIGHT")
+    GameTooltip:SetText(NAME_COLOR[piece.color] .. Text()[NAME_KEYS[piece.type]] .. "|r")
+    GameTooltip:Show()
+end
+
+--- Lässt sich die Figur auf diesem Feld gerade anfassen?
+function R:_CanPick(cd)
+    local view = self._view
+    if self.state ~= "PLAYING" or not view or view.phase ~= "PLAYING" or view.turn ~= MyColor(view) then return false end
+    local r, c = self:_Turned(cd.r, cd.c)
+    local piece = view.board[r][c]
+    return piece ~= nil and piece.color == view.turn
+end
+
+--- Setzt eine Figur auf ihr Feld; angehoben unter der Maus, geneigt nach dem Fall (turn, im Uhrzeigersinn).
+local function PlaceAt(tex, field, cd, lift, turn)
+    tex:ClearAllPoints()
+    tex:SetPoint("CENTER", field, "TOPLEFT", cd.x + 10 * math.sin(turn), cd.y + lift - 10 * (1 - math.cos(turn)))
+    tex:SetRotation(-turn)
+end
+
+function R:_PlacePiece(cd)
+    PlaceAt(cd.piece, self._fieldFrame, cd, self._hover == cd and self:_CanPick(cd) and CFG.lift or 0, cd.turn or 0)
+end
+
+-- ============================================================
+-- GESCHLAGENE FIGUREN, SCHILD, FELDHERR
+-- ============================================================
+function R:_CreateTaken()
+    if self._taken then return end
+    local field = self._fieldFrame
+    local function Rows(y)
+        local list = {}
+        for i = 1, CFG.taken_max do
+            local col, row = (i - 1) % CFG.taken_cols, math.floor((i - 1) / CFG.taken_cols)
+            local tex = Art(self._pieceFrame, "ARTWORK", nil, col)
+            tex:SetSize(CFG.taken, CFG.taken)
+            tex:SetPoint("TOPLEFT", field, "TOPLEFT", CFG.taken_x + col * CFG.taken_step, -(y + row * CFG.taken_row))
+            tex:Hide()
+            list[i] = tex
         end
+        return list
+    end
+    self._taken = { mine = Rows(CFG.taken_mine), lost = Rows(CFG.taken_lost) }
+
+    self._moveBox, self._moveFS = ArcadiaNexus.UI.CreateHudStatBox(field, {
+        w = CFG.sign_w, h = CFG.sign_h, point = "CENTER", relativePoint = "TOPLEFT",
+        x = CFG.sign_x, y = -CFG.sign_y, alpha = 0.75, shown = false,
+    })
+end
+
+--- hold: Farbe, deren zuletzt geschlagene Figur noch auf dem Brett fällt.
+function R:_DrawTaken(hold)
+    local view = self._view
+    local white, black = view.capturedByWhite or {}, view.capturedByBlack or {}
+    local function Fill(list, pieces, held)
+        local count = #pieces - (held and 1 or 0)
+        for i, tex in ipairs(list) do
+            local p = i <= count and pieces[i]
+            if p then
+                SetArt(tex, ART[p.color][p.type])
+                tex:Show()
+            else
+                tex:Hide()
+            end
+        end
+    end
+    local seat2 = MyColor(view) == "black"
+    Fill(seat2 and self._taken.lost or self._taken.mine, white, hold == "black")
+    Fill(seat2 and self._taken.mine or self._taken.lost, black, hold == "white")
+end
+
+function R:_CreateGeneral()
+    if self._generalFrame then return end
+    local f = CreateFrame("Frame", nil, self._fieldFrame)
+    f:SetSize(CFG.general, CFG.general)
+    f:SetPoint("BOTTOM", self._fieldFrame, "TOPLEFT", CFG.general_x, -CFG.general_y)
+    f:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 5)
+    self._generalFrame = f
+    self._general = Art(f, "ARTWORK")
+    self._general:SetSize(CFG.general, CFG.general)
+    self._general:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
+end
+
+function R:_SetMood(mood)
+    if mood == self._mood then return end
+    self._mood = mood
+    SetArt(self._general, "che_general_" .. mood)
+end
+
+--- Atmen in der Startansicht: Das Bild hängt an der Unterkante, darum stehen die Stiefel fest auf den Dielen.
+function R:_SetBreath(on)
+    StopAnimation(self._generalFrame)
+    self._general:SetHeight(CFG.general)
+    if not on then return end
+    local t = 0
+    Animate(self._generalFrame, function(dt)
+        t = (t + dt) % CFG.breath_time
+        self._general:SetHeight(CFG.general * (1 + CFG.breath * (1 - math.cos(t / CFG.breath_time * 2 * math.pi)) / 2))
+    end)
+end
+
+-- ============================================================
+-- STEUERLEISTE, SPEICHERMENÜ
+-- ============================================================
+function R:_CreateControls()
+    local L, UI, S = Text(), ArcadiaNexus.UI, ArcadiaNexus.Chess_Settings
+    local bar = UI.CreateGameControlsBar(self.frame, "narrow")
+    self._controlsFrame = bar.frame
+
+    local anchor = CreateFrame("Frame", nil, bar.frame)
+    anchor:SetSize(CFG.dd_w, CFG.btn_h)
+    anchor:SetPoint("CENTER", bar.frame, "CENTER", bar.segX[1], bar.y.dropdownOfs)
+    self._diffAnchor = anchor
+    self._diffDropdown = UI.CreateSimpleDropdown(anchor, 0, 0, CFG.dd_w, "", {
+        { key = "easy", label = L.diff_easy }, { key = "normal", label = L.diff_normal }, { key = "hard", label = L.diff_hard },
+    }, function() return R._view and R._view.difficulty or S and S:Get("difficulty") or "easy" end, function(key)
+        R.selectedDiff = key
+        if S then S:Set("difficulty", key) end
+    end)
+
+    self._startBtn = UI.CreateArcadiaButton(bar.frame, L.btn_start, CFG.btn_w, CFG.btn_h)
+    self._startBtn:SetPoint("BOTTOM", bar.frame, "BOTTOM", bar.segX[2], bar.y.button)
+    self._startBtn:SetScript("OnClick", function() R:_OnStartButton() end)
+end
+
+function R:_OnStartButton()
+    local E = ArcadiaNexus.Chess_Engine
+    if self.state == "PLAYING" and IsMatch() then
+        local Shell = ArcadiaNexus.MatchShell
+        if Shell and Shell.ShowEndRoundConfirm then
+            Shell.ShowEndRoundConfirm(function()
+                ArcadiaNexus.UI.HideResultDialog(R._canvas)
+                E:StopGame()
+            end, self._canvas)
+            return
+        end
+    end
+    if self.state == "PLAYING" or self.state == "LOBBY" or self.state == "FINISHED" or self.state == "GAMEOVER" then
+        -- Beenden: eine laufende Partie gegen die KI wird gespeichert (Fortfahren im Slot-Menü).
+        if E.mode == "hotseat" and not E.match then E:SaveAndPause() else E:StopGame() end
+    elseif self.state == "SLOT_MENU" then
+        self:EnterIdleState()
+    else
+        self:ShowSlots()
     end
 end
 
-function R:_CreateControls()
-    local L  = ArcadiaNexus.GetLocaleTable("CHESS")
-    local UI = ArcadiaNexus.UI
-
-    local bar = UI.CreateGameControlsBar(self.frame, "narrow")
-    local cf = bar.frame
-    self._controlsFrame = cf
-
-    -- Schwierigkeits-Dropdown (linkes Segment)
-    local S = ArcadiaNexus.Chess_Settings
-    local ddOptions = {
-        { key = "easy",   label = L["diff_easy"]   },
-        { key = "normal", label = L["diff_normal"]  },
-        { key = "hard",   label = L["diff_hard"]    },
-    }
-
-    local ddAnchor = CreateFrame("Frame", nil, cf)
-    ddAnchor:SetSize(CFG.dd_w, CFG.btn_h)
-    ddAnchor:SetPoint("CENTER", cf, "CENTER", bar.segX[1], bar.y.dropdownOfs)
-    self._diffAnchor = ddAnchor
-
-    UI.CreateSimpleDropdown(
-        ddAnchor,
-        0, 0, CFG.dd_w,
-        "",
-        ddOptions,
-        function()
-            return S and S:Get("difficulty") or "easy"
-        end,
-        function(key)
-            R.selectedDiff = key
-            if S then S:Set("difficulty", key) end
-        end
-    )
-
-    -- Start / Beenden-Button (mittleres Segment)
-    local startBtn = UI.CreateArcadiaButton(cf, L["btn_start"], CFG.btn_w, CFG.btn_h)
-    startBtn:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[2], bar.y.button)
-    startBtn:SetScript("OnClick", function()
-        local E = ArcadiaNexus.Chess_Engine
-        if not E then return end
-        if R.state == "PLAYING" and E.mode and E.mode ~= "hotseat" then
-            local Shell = ArcadiaNexus.MatchShell
-            if Shell and Shell.ShowEndRoundConfirm then
-                Shell.ShowEndRoundConfirm(function()
-                    ArcadiaNexus.UI.HideResultDialog(R._fieldFrame)
-                    E:StopGame()
-                end, R._fieldFrame)
-                return
-            end
-        end
-        if R.state == "PLAYING" or R.state == "LOBBY" or R.state == "FINISHED" or R.state == "GAMEOVER" then
-            E:StopGame()
-        else
-            E:StartGame({ difficulty = R.selectedDiff, mode = "hotseat" })
-        end
-    end)
-    self._startBtn = startBtn
+--- Slot-Menü mit einem Slot (Roadmap 1.25, Schritt 5): Neues Spiel / Fortfahren / Löschen.
+function R:ShowSlots()
+    self:EnterIdleState()
+    self.state = "SLOT_MENU"
+    local A, S, E, L = ArcadiaNexus, ArcadiaNexus.Chess_Settings, ArcadiaNexus.Chess_Engine, Text()
+    self._startBtn:SetLabel(L.btn_exit)
+    self._logoTex:Hide()
+    self:_SetBreath(false)
+    self._generalFrame:Hide()
+    self._headFS:SetText("")
+    if not self._slotMenu then
+        self._slotMenu = A.UI.CreateSaveSlotMenu({
+            parent = self._canvas, maxSlots = S.MAX_SLOTS, L = L, title = L.menu_title,
+            loadSlot = function(slot) return S:LoadSlot(slot) end,
+            deleteSlot = function(slot) S:DeleteSlot(slot) end,
+            canContinue = function(save) return E:CanContinueSave(save) end,
+            formatInfo = function(save)
+                if not A.Chess_Game.ValidateSave(save) then return L.slot_invalid end
+                local info = string.format(L.slot_info, MoveNumber(save.moveCount, save.turn), L["diff_" .. save.difficulty])
+                return save.turn == "black" and info .. " · " .. L.slot_turn_ai or info
+            end,
+            isPaused = function() return true end,
+            onNewGame = function() E:StartGame({ mode = "hotseat", difficulty = R.selectedDiff, overwrite = true }) end,
+            onContinue = function() E:StartGame({ mode = "hotseat", resume = true }) end,
+        })
+    end
+    self._slotMenu:Show()
 end
 
 -- ============================================================
--- IDLE STATE
+-- STAND ZEIGEN
 -- ============================================================
+--- time: Dauer des Gleitens, wenn der neue Stand genau einen Zug weiter ist. Ohne time wird nur gezeichnet.
+function R:_Show(state, time)
+    local Logic = ArcadiaNexus.Chess_Logic
+    local old, pack = self._shown, Logic.PackBoard(state.board)
+    local turned = state.localSeat == 2
+    local live = time and old and old.turned == turned and self.frame:IsVisible()
+    self._view, self._isTurned = state, turned
+    self:_DrawMarks()
+    self:_DrawTexts()
 
-function R:EnterIdleState()
-    self.state = "IDLE"
-    local L = ArcadiaNexus.GetLocaleTable("CHESS")
+    if not old or old.pack ~= pack or old.turned ~= turned then
+        self:_FinishMotion()
+        self._shown = { pack = pack, board = state.board, turned = turned }
+        self._toppled = false
+        self:_DrawPieces()
+        self:_DrawTaken()
+        local m = state.lastMove
+        if live and m and old.board[m.fromR][m.fromC] and Logic.PackBoard(Logic:ApplyMove(old.board, m)) == pack then
+            self:_PlayMove(old.board, m, time)
+            if state.phase == "PLAYING" and state.inCheck then self:_PlayNod() end
+        end
+    elseif self._hover then
+        self:_PlacePiece(self._hover)
+    end
 
-    -- Brett leeren
+    local loser = LoserOf(state)
+    if loser and not self._toppled then
+        self._toppled = true
+        self:_Topple(self:_KingCell(loser), live)
+    end
+    self:_SetMood(state.phase == "PLAYING" and "think" or MOODS[ResultOf(state)])
+end
+
+function R:_KingCell(color)
     for r = 1, 6 do
         for c = 1, 6 do
-            local cd = self.cells[r] and self.cells[r][c]
-            if cd then
-                cd.iconTex:Hide()
-                cd.hlFrame:Hide()
-                local fc = cd.isLight and LIGHT_FIELD or DARK_FIELD
-                cd.bg:SetVertexColor(fc[1], fc[2], fc[3], 1)
+            local p = self._view.board[r][c]
+            if p and p.type == "KING" and p.color == color then return self:_CellAt(r, c) end
+        end
+    end
+end
+
+function R:_DrawPieces()
+    for r = 1, 6 do
+        for c = 1, 6 do
+            local cd, p = self:_CellAt(r, c), self._view.board[r][c]
+            cd.turn = 0
+            self:_PlacePiece(cd)
+            if p then
+                SetArt(cd.piece, ART[p.color][p.type])
+                cd.piece:Show()
+            else
+                cd.piece:Hide()
             end
         end
     end
-
-    if self.boardHolder    then self.boardHolder:Hide()                  end
-    if self._fieldFrame    then self._fieldFrame:SetBackdropColor(0,0,0,0) end
-    if self.moveFS         then self.moveFS:SetText("0")                 end
-    if self.captureFS      then self.captureFS:SetText("0")              end
-    if self._moveBox       then self._moveBox:Hide()                    end
-    if self._captureBox    then self._captureBox:Hide()                 end
-    if self._fieldFrame and ArcadiaNexus.UI then
-        ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    end
-    if self._logoTex       then self._logoTex:Show()                     end
-    if self._borderFrame   then self._borderFrame:Show()                 end
-    if self._startBtn      then self._startBtn:SetLabel(L["btn_start"])  end
-    if self._diffAnchor    then self._diffAnchor:Show()                 end
 end
 
+function R:_DrawMarks()
+    local view = self._view
+    for r = 1, 6 do
+        for c = 1, 6 do self.cells[r][c].mark:Hide() end
+    end
+    local function Mark(cd, name)
+        SetArt(cd.mark, "che_mark_" .. name)
+        cd.mark:SetAlpha(1)
+        cd.mark:Show()
+    end
+    for _, m in ipairs(view.selected and view.legalMoves or {}) do
+        Mark(self:_CellAt(m.toR, m.toC), view.board[m.toR][m.toC] and "capture" or "move")
+    end
+    self._selected = view.selected and self:_CellAt(view.selected.r, view.selected.c) or nil
+    if self._selected then Mark(self._selected, "select") end
+
+    local function Glow(tex, cd)
+        if not cd then tex:Hide() return end
+        tex:ClearAllPoints()
+        tex:SetPoint("CENTER", cd.tile, "CENTER", 0, 0)
+        tex:Show()
+    end
+    local m = view.lastMove
+    Glow(self._lastMarks[1], m and self:_CellAt(m.fromR, m.fromC))
+    Glow(self._lastMarks[2], m and self:_CellAt(m.toR, m.toC))
+
+    -- inCheck gilt für die Seite am Zug. Nach dem Ende steht dort der alte Wert, darum wird der Verlierer neu geprüft.
+    local loser = LoserOf(view)
+    local checked = view.phase == "PLAYING" and view.inCheck and view.turn
+        or loser and ArcadiaNexus.Chess_Logic:IsInCheck(view.board, loser) and loser or nil
+    Glow(self._checkMark, checked and self:_KingCell(checked))
+    self._checked = checked ~= nil
+    self:_Pulse()
+end
+
+--- Auswahlring und Schach-Schein atmen, solange einer davon zu sehen ist.
+function R:_Pulse()
+    if not self._selected and not self._checked then
+        self._pulsing = false
+        StopAnimation(self.boardHolder)
+        return
+    end
+    if self._pulsing then return end
+    self._pulsing = true
+    local t = 0
+    Animate(self.boardHolder, function(dt)
+        t = (t + dt) % CFG.pulse_time
+        local wave = (1 + math.cos(t / CFG.pulse_time * 2 * math.pi)) / 2
+        if self._selected then self._selected.mark:SetAlpha(0.75 + 0.25 * wave) end
+        self._checkMark:SetAlpha(0.55 + 0.45 * wave)
+    end)
+end
+
+function R:_OpponentName()
+    local E = ArcadiaNexus.Chess_Engine
+    local key = E.match and E.match.seats and E.match.seats[3 - (E.match.seat or 1)]
+    return key and key ~= "" and (key:match("^([^-]+)") or key) or Text().opponent
+end
+
+function R:_DrawTexts()
+    local view, L, match = self._view, Text(), IsMatch()
+    for i = 1, 6 do
+        local r, c = self:_Turned(i, i)
+        self._rowLabels[i]:SetText(tostring(7 - r))
+        self._colLabels[i]:SetText(("abcdef"):sub(c, c))
+    end
+    self._moveFS:SetText(string.format(L.status_move, MoveNumber(view.moveCount or 0, view.turn, view.phase ~= "PLAYING", match)))
+
+    local head
+    if view.phase == "STALEMATE" then head = L.status_stalemate
+    elseif view.phase == "MATERIAL" or view.phase == "REPETITION" or view.phase == "FIFTY" then head = L.status_material
+    elseif view.phase ~= "PLAYING" then head = self._checked and not view.resigned and L.status_checkmate or L.status_resigned
+    elseif view.turn ~= MyColor(view) then
+        head = match and string.format(L.status_opponent_turn, self:_OpponentName()) or L.status_ai_turn
+    elseif view.inCheck then head = L.status_check
+    else head = match and string.format(L.status_versus, self:_OpponentName()) or L.status_your_turn end
+    self._headFS:SetText(head)
+end
+
+-- ============================================================
+-- BEWEGUNG
+-- Ein Taktgeber (_fxFrame) für alles. done stellt immer den Endstand her, auch wenn die Bewegung abbricht.
+-- ============================================================
+function R:_AddFx(time, delay, draw, done)
+    self._fx[#self._fx + 1] = { t = -delay, time = time, draw = draw, done = done }
+    if self._running then return end
+    self._running = true
+    Animate(self._fxFrame, function(dt)
+        for i = #self._fx, 1, -1 do
+            local fx = self._fx[i]
+            fx.t = fx.t + dt
+            if fx.t >= fx.time then
+                table.remove(self._fx, i)
+                fx.done()
+            elseif fx.t >= 0 then
+                fx.draw(fx.t / fx.time)
+            end
+        end
+        if #self._fx == 0 then
+            self._running = false
+            return false
+        end
+    end)
+end
+
+function R:_FinishMotion()
+    StopAnimation(self._fxFrame)
+    self._running = false
+    local list = self._fx
+    self._fx = {}
+    for _, fx in ipairs(list) do fx.done() end
+end
+
+function R:_MotionLeft()
+    local left = 0
+    for _, fx in ipairs(self._fx) do left = math.max(left, fx.time - fx.t) end
+    return left
+end
+
+--- Bricht alles ab: Bewegungen und den verzögerten Dialog.
+function R:_StopEffects()
+    _dialogGuard:Cancel()
+    self._waiting = nil
+    self:_FinishMotion()
+end
+
+function R:_PlayMove(before, m, time)
+    local piece, victim = before[m.fromR][m.fromC], before[m.toR][m.toC]
+    local from, to = self:_CellAt(m.fromR, m.fromC), self:_CellAt(m.toR, m.toC)
+    local field, mover = self._fieldFrame, self._mover
+    local hop = piece.type == "KNIGHT" and CFG.hop or 0
+    local function Glide(u)
+        local e = u * u * (3 - 2 * u)
+        mover:ClearAllPoints()
+        mover:SetPoint("CENTER", field, "TOPLEFT", from.x + (to.x - from.x) * e,
+            from.y + (to.y - from.y) * e + hop * math.sin(u * math.pi))
+    end
+    SetArt(mover, ART[piece.color][piece.type])
+    Glide(0)
+    mover:Show()
+    to.piece:Hide()
+    self:_AddFx(time, 0, Glide, function()
+        mover:Hide()
+        to.piece:Show()
+    end)
+
+    if victim then self:_PlayFall(to, victim, math.max(0, time - 0.06)) end
+    if self._view.board[m.toR][m.toC].type ~= piece.type then self:_PlayPromote(to, time) end
+end
+
+--- Die geschlagene Figur steht noch, bis der Schläger da ist, kippt dann um und liegt danach auf der Leinenkarte.
+function R:_PlayFall(cd, victim, delay)
+    local fallen, dust = self._fallen, self._dust
+    SetArt(fallen, ART[victim.color][victim.type])
+    fallen:SetAlpha(1)
+    PlaceAt(fallen, self._fieldFrame, cd, 0, 0)
+    fallen:Show()
+    self:_DrawTaken(victim.color)
+    self:_AddFx(CFG.fall_time, delay, function(u)
+        PlaceAt(fallen, self._fieldFrame, cd, 0, u * CFG.topple_turn)
+        fallen:SetAlpha(1 - u * u)
+    end, function()
+        fallen:Hide()
+        self:_DrawTaken()
+    end)
+    dust:ClearAllPoints()
+    dust:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", cd.x, cd.y - 14)
+    self:_AddFx(CFG.dust_time, delay + 0.05, function(u)
+        dust:SetSize(CFG.cell * (0.6 + 0.5 * u), CFG.cell * (0.6 + 0.5 * u))
+        dust:SetAlpha(0.9 * (1 - u))
+        dust:Show()
+    end, function() dust:Hide() end)
+end
+
+function R:_PlayPromote(cd, delay)
+    local glow = self._promote
+    glow:ClearAllPoints()
+    glow:SetPoint("CENTER", cd.tile, "CENTER", 0, 0)
+    self:_AddFx(CFG.promote_time, delay, function(u)
+        glow:SetSize(CFG.cell * (0.8 + 0.6 * u), CFG.cell * (0.8 + 0.6 * u))
+        glow:SetAlpha(math.sin(u * math.pi))
+        glow:Show()
+    end, function() glow:Hide() end)
+end
+
+function R:_PlayNod()
+    self:_AddFx(CFG.nod_time, 0, function(u)
+        self._general:SetHeight(CFG.general * (1 + CFG.nod * math.sin(u * math.pi)))
+    end, function() self._general:SetHeight(CFG.general) end)
+end
+
+--- Der König des Verlierers fällt, sobald der letzte Zug steht, und bleibt liegen.
+function R:_Topple(cd, live)
+    if not cd then return end
+    local function Lie(turn)
+        cd.turn = turn
+        self:_PlacePiece(cd)
+    end
+    if not live then Lie(CFG.topple_turn) return end
+    self:_AddFx(CFG.topple_time, self:_MotionLeft(), function(u) Lie(CFG.topple_turn * u * u) end,
+        function() Lie(CFG.topple_turn) end)
+end
+
+-- ============================================================
+-- ANSICHTEN
+-- ============================================================
+--- Kartenstube ohne Partie: Startansicht und Match-Lobby.
+function R:_ShowRoom(head)
+    self:_StopEffects()
+    self._shown, self._view, self._selected, self._checked = nil, nil, nil, false
+    self:_Pulse()
+    self.boardHolder:Hide()
+    self._moveBox:Hide()
+    if self._slotMenu then self._slotMenu:Hide() end
+    ArcadiaNexus.UI.HideResultDialog(self._canvas)
+    self._logoTex:Show()
+    self:_SetMood("think")
+    self._generalFrame:Show()
+    self:_SetBreath(true)
+    self._headFS:SetText(head)
+end
+
+function R:EnterIdleState()
+    local L = Text()
+    self.state = "IDLE"
+    self:_ShowRoom(L.hint_start)
+    self._startBtn:SetLabel(L.btn_start)
+    self._diffAnchor:Show()
+    self:_LockDifficulty(false)
+end
+
+--- In der Partie und im Ergebnis ist die Auswahl grau und zeigt die gespielte Schwierigkeit.
+function R:_LockDifficulty(locked)
+    self._diffDropdown:SetEnabled(not locked)
+    self._diffDropdown:RefreshDisplay()
+end
+
+function R:OnGameStarted(state)
+    self:_StopEffects()
+    self.state = "PLAYING"
+    self._shown = nil
+    if self._slotMenu then self._slotMenu:Hide() end
+    ArcadiaNexus.UI.HideResultDialog(self._canvas)
+    self._logoTex:Hide()
+    self:_SetBreath(false)
+    self._generalFrame:Show()
+    self._startBtn:SetLabel(Text().btn_exit)
+    self.boardHolder:Show()
+    self._moveBox:Show()
+    self:_Show(state)
+    self:_LockDifficulty(true)
+end
+
+--- Mehrspieler: Die Engine ruft nach jeder Nachricht, auch wenn sich am Brett nichts geändert hat.
 function R:Render()
     local E = ArcadiaNexus.Chess_Engine
     if not E or E.mode == "hotseat" then return end
@@ -515,279 +857,86 @@ function R:Render()
         self:EnterIdleState()
         return
     end
-    local L = ArcadiaNexus.GetLocaleTable("CHESS")
-    if self._diffAnchor then self._diffAnchor:Hide() end
-    if self._startBtn then
-        self._startBtn:SetLabel(L["btn_exit"] or "Beenden")
-        self._startBtn:Show()
-    end
+    self._diffAnchor:Hide()
+    self._startBtn:SetLabel(Text().btn_exit)
+    self._startBtn:Show()
     if v.state == "LOBBY" then
-        self.state = "LOBBY"
-        if self._fieldFrame and ArcadiaNexus.UI then
-            ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
+        if self.state ~= "LOBBY" then
+            self.state = "LOBBY"
+            self:_ShowRoom("")
         end
-        if self.boardHolder then self.boardHolder:Hide() end
-        if self._moveBox then self._moveBox:Hide() end
-        if self._captureBox then self._captureBox:Hide() end
-        if self._logoTex then self._logoTex:Show() end
-        if self._borderFrame then self._borderFrame:Show() end
         return
     end
-    if v.state == "PLAYING" or v.state == "FINISHED" then
-        local board = E:GetBoardState()
-        if not board then return end
-        if self._logoTex then self._logoTex:Hide() end
-        if self._moveBox then self._moveBox:Show() end
-        if self._captureBox then self._captureBox:Show() end
-        if self.state ~= "PLAYING" and self.state ~= "GAMEOVER" and self.state ~= "FINISHED" then
-            self.state = "PLAYING"
-            self:OnGameStarted(board)
-        else
-            self:RenderBoard(board)
-            self:UpdateInfoBoxes(board)
-        end
-        if v.state == "FINISHED" then
-            self.state = "FINISHED"
-        end
-    end
-end
-
--- ============================================================
--- RENDERBOARD
--- ============================================================
-
-function R:RenderBoard(state)
-    if self._logoTex    then self._logoTex:Hide()   end
-    if self.boardHolder then self.boardHolder:Show() end
-    self._fieldFrame:SetBackdropColor(0.07, 0.07, 0.12, 1)
-
-    local board      = state.board
-    local selected   = state.selected
-    local legalMoves = state.legalMoves or {}
-    local lastMove   = state.lastMove
-    local inCheck    = state.inCheck
-
-    -- Legale Züge als Set
-    local legalSet = {}
-    for _, m in ipairs(legalMoves) do
-        legalSet[m.toR .. "_" .. m.toC] = true
-    end
-
-    -- König im Schach (Seite inCheck / checkColor)
-    local checkKingR, checkKingC
-    if inCheck then
-        local checkColor = state.checkColor or "white"
-        for r = 1, 6 do
-            for c = 1, 6 do
-                local p = board[r][c]
-                if p and p.type == "KING" and p.color == checkColor then
-                    checkKingR, checkKingC = r, c
-                end
-            end
-        end
-    end
-
-    for r = 1, 6 do
-        for c = 1, 6 do
-            local cd    = self.cells[r][c]
-            local piece = board[r][c]
-            local key   = r .. "_" .. c
-
-            -- Hintergrundfarbe
-            local bgCol
-            if selected and r == selected.r and c == selected.c then
-                bgCol = CLR_SELECTED
-            elseif legalSet[key] then
-                bgCol = CLR_LEGAL
-            elseif lastMove and
-                ((r == lastMove.fromR and c == lastMove.fromC) or
-                 (r == lastMove.toR   and c == lastMove.toC)) then
-                bgCol = CLR_LASTMOVE
-            elseif checkKingR and r == checkKingR and c == checkKingC then
-                bgCol = CLR_CHECK
-            else
-                bgCol = cd.isLight and LIGHT_FIELD or DARK_FIELD
-            end
-            cd.bg:SetVertexColor(bgCol[1], bgCol[2], bgCol[3], 1)
-
-            -- Highlight für legale Züge
-            if legalSet[key] then
-                cd.hlFrame:Show()
-                if piece then
-                    cd.hlTex:SetVertexColor(0.8, 0.2, 0.2, 0.5)
-                else
-                    cd.hlTex:SetVertexColor(0.1, 0.8, 0.2, 0.6)
-                end
-            else
-                cd.hlFrame:Hide()
-                cd.hlTex:SetVertexColor(0, 0, 0, 0)
-            end
-
-            -- Figur-Icon
-            if piece then
-                local iconPath = ICONS[piece.color] and ICONS[piece.color][piece.type]
-                if iconPath then
-                    cd.iconTex:SetTexture(iconPath)
-                    local tint = piece.color == "white" and TINT_WHITE or TINT_BLACK
-                    cd.iconTex:SetVertexColor(tint[1], tint[2], tint[3], 1)
-                    cd.iconTex:Show()
-                else
-                    cd.iconTex:Hide()
-                end
-            else
-                cd.iconTex:Hide()
-            end
-        end
-    end
-end
-
--- ============================================================
--- INFO-BOXEN AKTUALISIEREN
--- ============================================================
-
-function R:UpdateInfoBoxes(state)
-    local L = ArcadiaNexus.GetLocaleTable("CHESS")
-    if self.moveFS then
-        self.moveFS:SetText((L["box_moves"] or "Züge") .. ": " .. tostring(state.moveCount or 0))
-    end
-    if self.captureFS then
-        local count = #(state.capturedByWhite or {}) + #(state.capturedByBlack or {})
-        self.captureFS:SetText((L["box_captured"] or "Geschlagen") .. ": " .. tostring(count))
-    end
-end
-
--- ============================================================
--- EVENT-HANDLER
--- ============================================================
-
-function R:OnGameStarted(state)
-    if self._moveBox    then self._moveBox:Show()    end
-    if self._captureBox then self._captureBox:Show() end
-    self:RenderBoard(state)
-    self:UpdateInfoBoxes(state)
-end
-
-function R:OnPieceSelected(state)
-    self:RenderBoard(state)
-    local sel = state.selected
-    if sel then
-        local cd = self.cells[sel.r] and self.cells[sel.r][sel.c]
-        if cd then
-            cd.frame:SetAlpha(0.7)
-            UIFrameFadeIn(cd.frame, 0.15, 0.7, 1)
-        end
-    end
-end
-
-function R:OnBoardUpdated(state)
-    self:RenderBoard(state)
-end
-
-function R:OnMoveMade(state, result)
-    self:RenderBoard(state)
-    self:UpdateInfoBoxes(state)
-end
-
-function R:OnAIMove(state, result)
-    self:RenderBoard(state)
-    self:UpdateInfoBoxes(state)
-
-    if state.lastMove then
-        local m  = state.lastMove
-        local cd = self.cells[m.toR] and self.cells[m.toR][m.toC]
-        if cd then
-            cd.frame:SetAlpha(0.4)
-            UIFrameFadeIn(cd.frame, 0.3, 0.4, 1)
-        end
-    end
-end
-
-function R:OnGameOver(state)
-    self.state = "GAMEOVER"
-    if not state then return end
-    self:RenderBoard(state)
-    self:UpdateInfoBoxes(state)
-
-    if not self._fieldFrame then return end
-    local UI     = ArcadiaNexus.UI
-    local L      = ArcadiaNexus.GetLocaleTable("CHESS")
-    local parent = self._fieldFrame
-    local E      = ArcadiaNexus.Chess_Engine
-    local mp     = E and E.mode and E.mode ~= "hotseat"
-
-    local title, titleColor, subtitle, result
-    if mp then
-        result = state.localResult or "DRAW"
-        if result == "WIN" then
-            title      = L["result_mp_win"] or L["result_win"]
-            titleColor = {1, 0.84, 0}
-            subtitle   = (L["result_mp_win_sub"] or L["result_win_sub"]) .. (state.moveCount or 0)
-        elseif result == "LOSS" then
-            title      = L["result_mp_loss"] or L["result_loss"]
-            titleColor = {1, 0.3, 0.3}
-            subtitle   = (L["result_mp_loss_sub"] or L["result_loss_sub"]) .. (state.moveCount or 0)
-        else
-            title      = L["result_draw"]
-            titleColor = {0.8, 0.8, 0.8}
-            subtitle   = L["result_draw_sub"]
-            result     = "DRAW"
-        end
-    elseif state.result == "white_wins" then
-        title      = L["result_win"]
-        titleColor = {1, 0.84, 0}
-        subtitle   = L["result_win_sub"] .. (state.moveCount or 0)
-        result     = "WIN"
-    elseif state.result == "black_wins" then
-        title      = L["result_loss"]
-        titleColor = {1, 0.3, 0.3}
-        subtitle   = L["result_loss_sub"] .. (state.moveCount or 0)
-        result     = "LOSS"
+    if v.state ~= "PLAYING" and v.state ~= "FINISHED" then return end
+    local board = E:GetBoardState()
+    if not board then return end
+    local running = self.state == "PLAYING" or self.state == "GAMEOVER" or self.state == "FINISHED"
+    if not running or (board.phase == "PLAYING" and self.state ~= "PLAYING") then
+        self:OnGameStarted(board)
     else
-        title      = L["result_draw"]
-        titleColor = {0.8, 0.8, 0.8}
-        subtitle   = L["result_draw_sub"]
-        result     = "DRAW"
+        self:_Show(board, board.turn == MyColor(board) and CFG.ai_time or CFG.move_time)
+    end
+    if v.state == "FINISHED" then self.state = "FINISHED" end
+end
+
+--- Gebucht ist längst; der Dialog wartet nur, bis der letzte Zug und der fallende König zu Ende sind.
+function R:OnGameOver(state)
+    if not state then return end
+    if not self._shown then self:OnGameStarted(state) end
+    self.state = "GAMEOVER"
+    self:_Show(state, CFG.move_time)
+    _dialogGuard:Cancel()
+    local left = self:_MotionLeft()
+    if left <= 0 or not self.frame:IsVisible() then
+        self:_ShowResult(state)
+        return
+    end
+    self._waiting = state
+    _dialogGuard:After(left + CFG.dialog_rest, function() self:_ShowResult(state) end)
+end
+
+function R:_ShowResult(state)
+    self._waiting = nil
+    local A, L, mp = ArcadiaNexus, Text(), IsMatch()
+    local result, moves = ResultOf(state), state.ownMoves or state.moveCount or 0 -- im Match zählt moveCount beide Seiten
+    local title, color, subtitle = L.result_draw, { 0.8, 0.8, 0.8 }, L.result_draw_sub
+    if result == "WIN" then
+        title, color = mp and L.result_mp_win or L.result_win, { 1, 0.84, 0 }
+        subtitle = (mp and (state.resigned and L.result_mp_win_resign or L.result_mp_win_sub) or L.result_win_sub) .. moves
+    elseif result == "LOSS" then
+        title, color = mp and L.result_mp_loss or L.result_loss, { 1, 0.3, 0.3 }
+        subtitle = (mp and (state.resigned and L.result_mp_loss_resign or L.result_mp_loss_sub) or L.result_loss_sub) .. moves
+    elseif state.phase == "MATERIAL" then
+        title, subtitle = L.result_material, L.result_material_sub
+    elseif state.phase == "REPETITION" then
+        title, subtitle = L.result_material, L.result_repetition_sub
+    elseif state.phase == "FIFTY" then
+        title, subtitle = L.result_material, L.result_fifty_sub
     end
 
-    UI.ShowArcadeResult(parent, {
-        title      = title,
-        titleColor = titleColor,
-        subtitle   = subtitle,
-        gameId     = "CHESS",
-        difficulty = mp and "normal" or R.selectedDiff,
-        result     = result,
-        L          = L,
-        onRetry    = function()
-            if mp then
-                local Shell = ArcadiaNexus.MatchShell
-                if Shell and Shell.Rematch then Shell.Rematch("CHESS") end
-                return
+    local function Rematch()
+        local Shell = A.MatchShell
+        if Shell and Shell.Rematch then Shell.Rematch("CHESS") end
+    end
+    local function Exit() A.Chess_Engine:StopGame() end
+    local common = A.GetLocaleTable("UI") or {}
+    A.UI.ShowArcadeResult(self._canvas, {
+        title = title, titleColor = color, subtitle = subtitle, gameId = "CHESS",
+        difficulty = mp and "normal" or state.difficulty or self.selectedDiff, result = result, L = L,
+        onRetry = function()
+            if mp then return Rematch() end
+            -- Liegt noch ein Spielstand vor (Ergebnis nicht gesichert), entscheidet der Spieler im Slot-Menü.
+            if A.Chess_Engine:StartGame({ difficulty = state.difficulty or R.selectedDiff, mode = "hotseat" }) ~= true then
+                A.Chess_Engine:StopGame()
+                R:ShowSlots()
             end
-            ArcadiaNexus.Chess_Engine:StartGame({ difficulty = R.selectedDiff, mode = "hotseat" })
         end,
-        onExit     = function()
-            ArcadiaNexus.Chess_Engine:StopGame()
-        end,
+        onExit = Exit,
         buttons = mp and {
-            {
-                label = (ArcadiaNexus.GetLocaleTable("UI") or {}).btn_new_game or L["btn_new_game"],
-                onClick = function()
-                    local Shell = ArcadiaNexus.MatchShell
-                    if Shell and Shell.Rematch then Shell.Rematch("CHESS") end
-                end,
-            },
-            {
-                label = (ArcadiaNexus.GetLocaleTable("UI") or {}).btn_exit or L["btn_exit"],
-                onClick = function()
-                    ArcadiaNexus.Chess_Engine:StopGame()
-                end,
-            },
+            { label = common.btn_new_game or L.btn_new_game, onClick = Rematch },
+            { label = common.btn_exit or L.btn_exit, onClick = Exit },
         } or nil,
     })
-
-    if self._startBtn then
-        self._startBtn:SetLabel(L["btn_start"])
-    end
 end
 
 -- ============================================================
@@ -795,14 +944,20 @@ end
 -- ============================================================
 
 -- [GAMEHUB_REGISTERED]
-ArcadiaNexus.RegisterGame({
+-- Abschluss-Verhalten für Core/GameRegistry.lua (Phase 2.7).
+local LIFECYCLE = {
+    -- Partie gegen die KI wird beim Verlassen gespeichert; SaveAndPause beendet MATCH wie bisher StopGame.
+    leave = "SaveAndPause",
+}
+ArcadiaNexus.RegisterGame({ save = { slots = 1 }, lifecycle = LIFECYCLE,
     id        = "CHESS",
-    label     = (ArcadiaNexus.ActiveLocale == "deDE" and "Mini-Schach" or "Mini Chess"),
+    label     = "Azeroth Gambit",
     renderer  = "Chess_Renderer",
     engine    = "Chess_Engine",
     container = "_cheContainer",
     category  = "DENKSPIELE",
     matchSeats = 2,
-    logo      = CHE_ASSETS.logo,
+    matchProto = ArcadiaNexus.Chess_Logic.GAME_PROTO,
+    logo      = LOGO,
     xp        = 20,
 })

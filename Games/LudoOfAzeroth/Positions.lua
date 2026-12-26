@@ -1,124 +1,52 @@
 --[[
     Ludo of Azeroth – Positions.lua
-    Pixel-Koordinaten relativ zum fieldFrame (TOPLEFT, y nach unten positiv).
+    Lage der Felder im Fenster (Öffnung 560 × 436, TOPLEFT, y nach unten positiv): Raster 11 × 11 zu 38 px.
+    Alle Werte sind Feldmitten. Vorschau und Prüfung: docs/GDD/LudoOfAzeroth/bau_vorlagen.py
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.LOA_Positions = {}
 local P = ArcadiaNexus.LOA_Positions
 
-P.MAIN = {
-    [1] = { x = 332, y = 25 },
-    [2] = { x = 332, y = 50 },
-    [3] = { x = 332, y = 85 },
-    [4] = { x = 332, y = 115 },
-    [5] = { x = 352, y = 145 },
-    [6] = { x = 380, y = 173 },
-    [7] = { x = 410, y = 173 },
-    [8] = { x = 440, y = 173 },
-    [9] = { x = 475, y = 173 },
-    [10] = { x = 475, y = 200 },
-    [11] = { x = 475, y = 230 },
-    [12] = { x = 445, y = 230 },
-    [13] = { x = 413, y = 230 },
-    [14] = { x = 383, y = 230 },
-    [15] = { x = 353, y = 260 },
-    [16] = { x = 330, y = 290 },
-    [17] = { x = 330, y = 325 },
-    [18] = { x = 330, y = 355 },
-    [19] = { x = 330, y = 390 },
-    [20] = { x = 300, y = 390 },
-    [21] = { x = 265, y = 390 },
-    [22] = { x = 265, y = 355 },
-    [23] = { x = 265, y = 325 },
-    [24] = { x = 265, y = 290 },
-    [25] = { x = 245, y = 260 },
-    [26] = { x = 220, y = 230 },
-    [27] = { x = 187, y = 230 },
-    [28] = { x = 155, y = 230 },
-    [29] = { x = 127, y = 230 },
-    [30] = { x = 127, y = 200 },
-    [31] = { x = 127, y = 173 },
-    [32] = { x = 158, y = 173 },
-    [33] = { x = 188, y = 173 },
-    [34] = { x = 220, y = 173 },
-    [35] = { x = 247, y = 145 },
-    [36] = { x = 267, y = 115 },
-    [37] = { x = 267, y = 85 },
-    [38] = { x = 267, y = 50 },
-    [39] = { x = 267, y = 25 },
-    [40] = { x = 300, y = 25 },
-}
+P.CELL = 38
+local LEFT, TOP = 8, 9
 
+--- Mitte der Zelle in Spalte s und Zeile z, beide ab 1.
+function P:Cell(s, z)
+    return { x = LEFT + self.CELL * (s - 0.5), y = TOP + self.CELL * (z - 0.5) }
+end
+
+local function Cells(list)
+    local out = {}
+    for i, cell in ipairs(list) do out[i] = P:Cell(cell[1], cell[2]) end
+    return out
+end
+
+P.MAIN = Cells({
+    { 7, 1 }, { 7, 2 }, { 7, 3 }, { 7, 4 }, { 7, 5 }, { 8, 5 }, { 9, 5 }, { 10, 5 }, { 11, 5 }, { 11, 6 },
+    { 11, 7 }, { 10, 7 }, { 9, 7 }, { 8, 7 }, { 7, 7 }, { 7, 8 }, { 7, 9 }, { 7, 10 }, { 7, 11 }, { 6, 11 },
+    { 5, 11 }, { 5, 10 }, { 5, 9 }, { 5, 8 }, { 5, 7 }, { 4, 7 }, { 3, 7 }, { 2, 7 }, { 1, 7 }, { 1, 6 },
+    { 1, 5 }, { 2, 5 }, { 3, 5 }, { 4, 5 }, { 5, 5 }, { 5, 4 }, { 5, 3 }, { 5, 2 }, { 5, 1 }, { 6, 1 },
+})
+
+-- Reihenfolge der Völker: Stormwind, Orgrimmar, Thunder Bluff, Ironforge
 P.HOME = {
-    [1] = { -- Stormwind
-        [1] = { x = 160, y = 200 },
-        [2] = { x = 190, y = 200 },
-        [3] = { x = 222, y = 200 },
-        [4] = { x = 252, y = 200 },
-    },
-    [2] = { -- Orgrimmar
-        [1] = { x = 300, y = 50 },
-        [2] = { x = 300, y = 85 },
-        [3] = { x = 300, y = 115 },
-        [4] = { x = 300, y = 145 },
-    },
-    [3] = { -- Thunder Bluff
-        [1] = { x = 300, y = 355 },
-        [2] = { x = 300, y = 325 },
-        [3] = { x = 300, y = 290 },
-        [4] = { x = 300, y = 260 },
-    },
-    [4] = { -- Ironforge
-        [1] = { x = 445, y = 200 },
-        [2] = { x = 413, y = 200 },
-        [3] = { x = 383, y = 200 },
-        [4] = { x = 353, y = 200 },
-    },
+    Cells({ { 2, 6 }, { 3, 6 }, { 4, 6 }, { 5, 6 } }),
+    Cells({ { 6, 2 }, { 6, 3 }, { 6, 4 }, { 6, 5 } }),
+    Cells({ { 6, 10 }, { 6, 9 }, { 6, 8 }, { 6, 7 } }),
+    Cells({ { 10, 6 }, { 9, 6 }, { 8, 6 }, { 7, 6 } }),
 }
 
-P.BASE = {
-    [1] = {
-        [1] = { x = 120, y = 100 },
-        [2] = { x = 165, y = 100 },
-        [3] = { x = 120, y = 140 },
-        [4] = { x = 165, y = 140 },
-    },
-    [2] = {
-        [1] = { x = 440, y = 100 },
-        [2] = { x = 485, y = 100 },
-        [3] = { x = 440, y = 140 },
-        [4] = { x = 485, y = 140 },
-    },
-    [3] = {
-        [1] = { x = 115, y = 365 },
-        [2] = { x = 160, y = 365 },
-        [3] = { x = 115, y = 405 },
-        [4] = { x = 160, y = 405 },
-    },
-    [4] = {
-        [1] = { x = 440, y = 365 },
-        [2] = { x = 485, y = 365 },
-        [3] = { x = 440, y = 405 },
-        [4] = { x = 485, y = 405 },
-    },
-}
+P.BASE = {}
+for color, corner in ipairs({ { 2, 2 }, { 9, 2 }, { 2, 9 }, { 9, 9 } }) do
+    local s, z = corner[1], corner[2]
+    P.BASE[color] = Cells({ { s, z }, { s + 1, z }, { s, z + 1 }, { s + 1, z + 1 } })
+end
 
-P.DICE = { x = 300, y = 230 }
-
-P.COLOR_NAMES = {
-    [1] = "Stormwind",
-    [2] = "Orgrimmar",
-    [3] = "Thunder Bluff",
-    [4] = "Ironforge",
-}
+P.DICE = { x = 495, y = 198 }
 
 function P:GetMain(globalIdx)
     return self.MAIN[globalIdx]
-end
-
-function P:SetMain(globalIdx, pos)
-    self.MAIN[globalIdx] = pos
 end
 
 function P:GetHome(colorIdx, slot)
@@ -126,27 +54,13 @@ function P:GetHome(colorIdx, slot)
     return t and t[slot]
 end
 
-function P:SetHome(colorIdx, slot, pos)
-    if not self.HOME[colorIdx] then self.HOME[colorIdx] = {} end
-    self.HOME[colorIdx][slot] = pos
-end
-
 function P:GetBase(colorIdx, slot)
     local t = self.BASE[colorIdx]
     return t and t[slot]
 end
 
-function P:SetBase(colorIdx, slot, pos)
-    if not self.BASE[colorIdx] then self.BASE[colorIdx] = {} end
-    self.BASE[colorIdx][slot] = pos
-end
-
 function P:GetDice()
     return self.DICE
-end
-
-function P:SetDice(pos)
-    self.DICE = pos
 end
 
 function P:GetPixelPos(colorIdx, relPos, baseSlot)
@@ -167,47 +81,4 @@ function P:GetPixelPos(colorIdx, relPos, baseSlot)
     end
 
     return nil
-end
-
-function P:ExportLua()
-    local lines = { "-- LOA_Positions (exportiert ingame)" }
-
-    lines[#lines+1] = "P.MAIN = {"
-    for i = 1, 40 do
-        local pos = self.MAIN[i]
-        if pos then
-            lines[#lines+1] = string.format("    [%d] = { x = %d, y = %d },", i, pos.x, pos.y)
-        end
-    end
-    lines[#lines+1] = "}"
-
-    for c = 1, 4 do
-        lines[#lines+1] = string.format("P.HOME[%d] = {", c)
-        for s = 1, 4 do
-            local pos = self.HOME[c] and self.HOME[c][s]
-            if pos then
-                lines[#lines+1] = string.format("    [%d] = { x = %d, y = %d },", s, pos.x, pos.y)
-            end
-        end
-        lines[#lines+1] = "}"
-    end
-
-    for c = 1, 4 do
-        lines[#lines+1] = string.format("P.BASE[%d] = {", c)
-        for s = 1, 4 do
-            local pos = self.BASE[c] and self.BASE[c][s]
-            if pos then
-                lines[#lines+1] = string.format("    [%d] = { x = %d, y = %d },", s, pos.x, pos.y)
-            end
-        end
-        lines[#lines+1] = "}"
-    end
-
-    if self.DICE then
-        lines[#lines+1] = string.format(
-            "P.DICE = { x = %d, y = %d }",
-            self.DICE.x, self.DICE.y)
-    end
-
-    return table.concat(lines, "\n")
 end

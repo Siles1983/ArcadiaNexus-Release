@@ -12,6 +12,7 @@
         ArcadiaNexus.UI.UpdateBadge
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local function F() return ArcadiaNexus.UI.GetF() end
 
 local _L = nil
@@ -40,6 +41,11 @@ local function DisplayTitle(prof, level)
     return (XPM and XPM.GetTitle) and XPM:GetTitle(level or 1) or "Arcade Initiate"
 end
 
+-- Level-up-Meldung im Titelfeld: Solange sie steht, schreibt UpdateBadge den Titel nicht neu (PLAN_AUDIT_2026-11-22, U-03).
+-- Vorher überschrieb UpdateBadge sie sofort im selben Handler, beim nächsten XP_UPDATED und im 2-s-Takt (MainFrame).
+local LEVEL_UP_SHOW = 3.0
+local levelUpUntil, levelUpToken = 0, 0
+
 local function UpdateBadge()
     if not F().badgeFS then return end
 
@@ -63,7 +69,7 @@ local function UpdateBadge()
         F().badgeBar:SetStatusBarColor(0.00, 0.70, 0.10, 1)
     end
 
-    if F().titleFS then
+    if F().titleFS and GetTime() >= levelUpUntil then
         local prof = Profile()
         local displayTitle = DisplayTitle(prof, level)
         local visible = (prof.titleVisible ~= false)
@@ -142,21 +148,14 @@ ArcadiaNexus.Engine:On("ARCADE_LEVEL_UP", function(data)
             (L("HEADER_LEVEL_UP") or "Arcade Level %d erreicht!"), newLevel))
         F().titleFS:SetTextColor(0.20, 1.00, 0.20)
         F().titleFS:Show()
-        C_Timer.After(3.0, function()
-            if F().titleFS then
-                -- Nach Animation: aktiven Titel aus DB lesen
-                local prof = Profile()
-                local displayTitle = DisplayTitle(prof, newLevel)
-                local visible = (prof.titleVisible ~= false)
-                if visible then
-                    F().titleFS:SetText(displayTitle)
-                    F().titleFS:SetTextColor(1.00, 0.82, 0.00)
-                    F().titleFS:Show()
-                else
-                    F().titleFS:SetText("")
-                    F().titleFS:Hide()
-                end
-            end
+        levelUpToken = levelUpToken + 1
+        local token = levelUpToken
+        levelUpUntil = GetTime() + LEVEL_UP_SHOW
+        C_Timer.After(LEVEL_UP_SHOW, function()
+            -- Ein späterer Aufstieg verlängert die Anzeige; nur der letzte Timer stellt den Titel wieder her.
+            if token ~= levelUpToken then return end
+            levelUpUntil = 0
+            UpdateBadge()
         end)
     end
     UpdateBadge()

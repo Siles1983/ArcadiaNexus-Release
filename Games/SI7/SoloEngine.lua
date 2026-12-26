@@ -1,6 +1,9 @@
 -- Regular M6 solo AI. Private search stays internal; key only in the human spy view.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = ArcadiaNexus
 local E, L, AI = A.SI7_Engine, A.SI7_Logic, A.SI7_AI
+local Partner = A.SI7_PartnerAI
+local Fallback = A.SI7_SpyFallback
 local EnemyAI = A.SI7_RestraintAI
 local run, loop
 local nextRunId = 0
@@ -26,7 +29,16 @@ end
 local function Apply(r, action, seat)
     if run ~= r or E.state ~= "PLAYING" or not A.GameSession:IsSession(E, r.sid)
         or A.GameSession:GetStatus() ~= "PLAYING" then return false end
+    local clue = r.pub.clue
     if not L.Apply(r.pub, r.key, action, seat) then return false end
+    -- Meldung des Partners bleibt bis zum nächsten eigenen Tipp stehen (PLAN_SI7_KI, E-KI4).
+    if seat == r.seat and action.kind == "CLUE" then r.partnerNote = nil end
+    -- Die Begründung des Gegners gehört nur zu seinem eigenen Passen (Audit 1.3.0, N-074).
+    if seat == r.seat then r.reason = nil end
+    if r.pendingNote then
+        r.pendingNote.clue = clue
+        r.partnerNote, r.pendingNote = r.pendingNote, nil
+    end
     local team, spy = L.Role(seat)
     if team ~= r.humanTeam and spy and action.kind == "CLUE" then r.attempts = 0 end
     if team ~= r.humanTeam and not spy and action.kind == "GUESS" then r.attempts = r.attempts + 1 end
@@ -58,16 +70,29 @@ local function Tick(r, dt)
             if not r.job then Fail(r) return end
         end
         local done, clue = spyAI.StepSpy(r.job, 4)
-        if done == nil or (done and not clue) then Fail(r) return end
+        if done == nil then Fail(r) return end
+        if done and not clue then
+            -- Kein sicherer Tipp: Rückfall mit Zahl 1 statt Abbruch (PLAN_SI7_KI, E-KI6). Einmal je Job berechnen.
+            if r.job.fallback == nil then
+                r.job.fallback = Fallback.Clue(r.job, own and A.SI7_Knowledge or A.SI7_RestraintKnowledge) or false
+            end
+            clue = r.job.fallback or nil
+            if not clue then Fail(r) return end
+        end
         if not done or r.delay > 0 then return end
         action = clue
     else
         if r.delay > 0 then return end
-        local reason
-        if own then action, reason = AI.Agent(AI.Observe(r.pub, r.locale), "partner")
-        else action, reason = EnemyAI.Agent(AI.Observe(r.pub, r.locale), {attempts=r.attempts}, profile) end
+        local reason, tied
+        if own then action, reason, tied = Partner.Agent(AI.Observe(r.pub, r.locale))
+        else action, reason = EnemyAI.Agent(AI.Observe(r.pub, r.locale), {attempts=r.attempts}, profile, r.view) end
         if not action then Fail(r) return end
-        r.reason = action.kind == "PASS" and reason or nil
+        if own then
+            r.reason = nil
+            if action.kind == "PASS" then r.pendingNote = { reason=reason, tied=tied } end
+        else
+            r.reason = action.kind == "PASS" and reason or nil
+        end
     end
     local seat = (r.pub.turn == "R" and 1 or 3) + (r.pub.phase == "G" and 1 or 0)
     if not Apply(r, action, seat) then Fail(r) end
@@ -109,7 +134,9 @@ function E:StartGame(config)
     self.mode, self.state, self.viewSeat = "solo_ai", "PLAYING", humanSeat
     self.public, self.key, self._notice = nil, nil, nil
     nextRunId = nextRunId + 1
-    run = { id=nextRunId, pub=pub, key=table.concat(colors), locale=locale, profile=profile,
+    -- Eigene Deutung des Gegner-Agenten für diese Partie (PLAN_SI7_KI, E-KI5). Privat im Lauf, nie in GetView.
+    local view = EnemyAI.NewView(math.random(0, 2147483646), profile)
+    run = { id=nextRunId, pub=pub, key=table.concat(colors), locale=locale, profile=profile, view=view,
         sid=self._sessionId, delay=0.8, attempts=0, humanTeam=humanTeam, role=role, seat=humanSeat }
     local r = run
     loop = loop or A.GameLoop.Create("ArcadiaNexus_SI7_SoloLoop")
@@ -124,6 +151,15 @@ function E:StartGame(config)
     if rnd and rnd.HideOwnResultDialog then rnd:HideOwnResultDialog() end
     Render()
     return true
+end
+
+-- Öffentliche Begründung des Partners: Grund, Tipp und die gleichauf liegenden Wörter (nie Farben).
+local function PartnerNote(r)
+    local note = r.partnerNote
+    if not note then return nil end
+    local words = {}
+    for _, i in ipairs(note.tied or {}) do words[#words + 1] = L.Word(r.pub.ids[i], r.pub.wordSet, r.locale) end
+    return { reason=note.reason, clue=note.clue, words=words }
 end
 
 function E:GetView()
@@ -142,7 +178,8 @@ function E:GetView()
         canClue=active and run.role=="spy" and pub.turn==run.humanTeam and pub.phase=="C",
         canGuess=active and run.role=="agent" and pub.turn==run.humanTeam and pub.phase=="G",
         mp=false, ownedSeats={run.seat}, duo=false, locale=run.locale, profile=run.profile, role=run.role,
-        runId=run.id, notice=run.notice or (self.state == "PLAYING" and "solo_ai" or nil), aiReason=run.reason }
+        runId=run.id, notice=run.notice or (self.state == "PLAYING" and "solo_ai" or nil), aiReason=run.reason,
+        partnerNote=PartnerNote(run) }
 
 end
 

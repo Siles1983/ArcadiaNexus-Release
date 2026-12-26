@@ -2,6 +2,7 @@
 -- Eigenes Layout. Gleiche Logic/Engine; Collider unabhängig von Assets.
 -- Shooter-Lane bleibt rechts (bewährte Launch-Physik). Auge bei 140,76 bleibt frei.
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.DMP_TableRegistry.Register({
     id          = "darkmoon_carousel",
     displayName = "Darkmoon Carousel",

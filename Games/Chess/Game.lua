@@ -7,15 +7,19 @@
       "PLAYING"   – Spiel läuft
       "CHECKMATE" – Schachmatt
       "STALEMATE" – Patt
+      "MATERIAL"  – Remis, kein Matt mehr möglich
+      "REPETITION" – Remis, dreimal dieselbe Stellung
+      "FIFTY"     – Remis, 50 Züge je Seite ohne Schlagen und Bauernzug
       "RESIGNED"  – Spieler hat aufgegeben
 
-    Spieler = weiß (Allianz), zieht zuerst
-    KI      = schwarz (Horde)
+    Spieler = weiß (helles Heer), zieht zuerst
+    KI      = schwarz (dunkles Heer)
 
     API:
       Game:Init(config)
       Game:SelectPiece(r, c)    → "selected" | "deselected" | "invalid"
-      Game:MoveSelected(r, c)   → "moved" | "captured" | "invalid" | "check" | "checkmate"
+      Game:MoveSelected(r, c)   → "moved" | "captured" | "invalid" | "check" | "checkmate" | "stalemate" | "material"
+                                  | "repetition" | "fifty"
       Game:Resign()
       Game:GetBoardState()
 ]]
@@ -43,7 +47,7 @@ function ChessGame:Init(config)
     self.board       = self.logic:NewBoard()
     self.turn        = "white"   -- Weiß beginnt
     self.phase       = "PLAYING"
-    self.result      = nil       -- "white_wins" | "black_wins" | "stalemate"
+    self.result      = nil       -- "white_wins" | "black_wins" | "stalemate" | "material" | "repetition" | "fifty"
 
     self.selected    = nil       -- { r, c } aktuell ausgewählte Figur
     self.legalMoves  = {}        -- Züge für ausgewählte Figur
@@ -52,6 +56,14 @@ function ChessGame:Init(config)
     self.moveCount   = 0
     self.capturedByWhite = {}    -- geschlagene schwarze Figuren
     self.capturedByBlack = {}    -- geschlagene weiße Figuren
+    self.trail       = self.logic.ValidTrail(nil, self.board, self.turn) -- Stellungen seit dem letzten Schlagen oder Bauernzug
+end
+
+--- Nach Matt, totem Material und Patt: Remis durch Wiederholung oder 50 Züge?
+function ChessGame:_DrawByTrail(reason)
+    if not reason then return nil end
+    self.phase, self.result = string.upper(reason), reason
+    return reason
 end
 
 -- ============================================================
@@ -113,7 +125,9 @@ function ChessGame:MoveSelected(r, c)
 
     -- Zug ausführen
     local captured = self.board[r][c]
+    local before, drawn = self.board, nil
     self.board     = self.logic:ApplyMove(self.board, move)
+    self.trail, drawn = self.logic:ExtendTrail(self.trail, before, self.board, move)
     self.lastMove  = move
     self.selected  = nil
     self.legalMoves= {}
@@ -131,11 +145,18 @@ function ChessGame:MoveSelected(r, c)
         self.result = "white_wins"
         return "checkmate"
     end
+    if self.logic:IsDeadMaterial(self.board) then
+        self.phase  = "MATERIAL"
+        self.result = "material"
+        return "material"
+    end
     if self.logic:IsStalemate(self.board, "black") then
         self.phase  = "STALEMATE"
         self.result = "stalemate"
         return "stalemate"
     end
+
+    if self:_DrawByTrail(drawn) then return drawn end
 
     self.inCheck = self.logic:IsInCheck(self.board, "black")
     return captured and "captured" or (self.inCheck and "check" or "moved")
@@ -157,7 +178,9 @@ function ChessGame:DoAIMove()
     end
 
     local captured = self.board[move.toR][move.toC]
+    local before, drawn = self.board, nil
     self.board     = self.logic:ApplyMove(self.board, move)
+    self.trail, drawn = self.logic:ExtendTrail(self.trail, before, self.board, move)
     self.lastMove  = move
 
     if captured then
@@ -172,11 +195,18 @@ function ChessGame:DoAIMove()
         self.result = "black_wins"
         return "checkmate"
     end
+    if self.logic:IsDeadMaterial(self.board) then
+        self.phase  = "MATERIAL"
+        self.result = "material"
+        return "material"
+    end
     if self.logic:IsStalemate(self.board, "white") then
         self.phase  = "STALEMATE"
         self.result = "stalemate"
         return "stalemate"
     end
+
+    if self:_DrawByTrail(drawn) then return drawn end
 
     self.inCheck = self.logic:IsInCheck(self.board, "white")
     return captured and "captured" or (self.inCheck and "check" or "moved")
@@ -189,6 +219,86 @@ end
 function ChessGame:Resign()
     self.phase  = "RESIGNED"
     self.result = "black_wins"
+end
+
+-- ============================================================
+-- Spielstand (Roadmap 1.25, Schritt 5)
+-- ============================================================
+
+local SAVE_VERSION = 1
+local DIFFICULTIES = { easy = true, normal = true, hard = true }
+local PIECE_TYPES = { PAWN = true, ROOK = true, KNIGHT = true, QUEEN = true, KING = true }
+
+local function CopyTypes(list)
+    local out = {}
+    for i, p in ipairs(list or {}) do out[i] = p.type end
+    return out
+end
+
+--- Speicherbarer Stand einer laufenden Partie (nur während "PLAYING").
+function ChessGame:Snapshot()
+    if self.phase ~= "PLAYING" then return nil end
+    local lm = self.lastMove
+    return {
+        saveVersion = SAVE_VERSION,
+        board       = self.logic.PackBoard(self.board),
+        turn        = self.turn,
+        moveCount   = self.moveCount,
+        difficulty  = self.difficulty,
+        lastMove    = lm and { fromR = lm.fromR, fromC = lm.fromC, toR = lm.toR, toC = lm.toC } or nil,
+        capturedByWhite = CopyTypes(self.capturedByWhite),
+        capturedByBlack = CopyTypes(self.capturedByBlack),
+        trail       = self.trail,   -- SaveSlot kopiert
+    }
+end
+
+local function ValidCaptured(list, color)
+    if type(list) ~= "table" or #list > 16 then return nil end
+    local out = {}
+    for i = 1, #list do
+        if not PIECE_TYPES[list[i]] then return nil end
+        out[i] = { type = list[i], color = color }
+    end
+    return out
+end
+
+local function ValidCell(n) return type(n) == "number" and n >= 1 and n <= 6 and n % 1 == 0 end
+
+--- Prüft einen Spielstand ohne ihn zu verändern. Rückgabe: true/false.
+--- Eine fehlende oder unlesbare Spur macht ihn nicht ungültig, die Remis-Zählung beginnt dann neu (FromSave).
+function ChessGame.ValidateSave(save)
+    if type(save) ~= "table" or save.saveVersion ~= SAVE_VERSION then return false end
+    if type(save.board) ~= "string" or #save.board ~= 36 or save.board:find("[^%.PRNQKprnqk]") then return false end
+    local _, white = save.board:gsub("K", "")
+    local _, black = save.board:gsub("k", "")
+    if white ~= 1 or black ~= 1 then return false end
+    if save.turn ~= "white" and save.turn ~= "black" then return false end
+    if not DIFFICULTIES[save.difficulty] then return false end
+    if type(save.moveCount) ~= "number" or save.moveCount < 0 or save.moveCount % 1 ~= 0 then return false end
+    local lm = save.lastMove
+    if lm ~= nil and not (type(lm) == "table" and ValidCell(lm.fromR) and ValidCell(lm.fromC)
+        and ValidCell(lm.toR) and ValidCell(lm.toC)) then return false end
+    if not ValidCaptured(save.capturedByWhite, "black") or not ValidCaptured(save.capturedByBlack, "white") then
+        return false
+    end
+    return true
+end
+
+--- Neue Partie aus einem geprüften Spielstand; nil, wenn er ungültig ist.
+function ChessGame:FromSave(save)
+    if not ChessGame.ValidateSave(save) then return nil end
+    local game = self:New()
+    game:Init({ difficulty = save.difficulty })
+    game.board = game.logic.UnpackBoard(save.board)
+    game.turn = save.turn
+    game.moveCount = save.moveCount
+    local lm = save.lastMove
+    game.lastMove = lm and { fromR = lm.fromR, fromC = lm.fromC, toR = lm.toR, toC = lm.toC } or nil
+    game.capturedByWhite = ValidCaptured(save.capturedByWhite, "black")
+    game.capturedByBlack = ValidCaptured(save.capturedByBlack, "white")
+    game.trail = game.logic.ValidTrail(save.trail, game.board, game.turn)
+    game.inCheck = game.logic:IsInCheck(game.board, game.turn)  -- wie im Spiel: die Seite am Zug
+    return game
 end
 
 -- ============================================================

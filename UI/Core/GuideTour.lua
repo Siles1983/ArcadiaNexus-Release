@@ -1,36 +1,45 @@
 -- Erststart-Tour für Hub-Tabs, Profilboxen und Arcadia-Einstellungen.
 -- Weitere Hub- und Settings-Tabs werden aus den Registries übernommen.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 local Tour = {}
 A.GuideTour = Tour
 
-local VERSION = 1
-local descriptions = {
-    GAMES = {de="Wähle links eine Kategorie und ein Spiel. Optionen und Anleitungen der Spiele findest du unter Einstellungen.", en="Choose a category and game on the left. Game options and instructions are in Settings."},
-    MATCH = {de="Hier hostest du eine Sitzung oder trittst bei. Lobby und Spielfeld bleiben im Mehrspieler-Tab.", en="Host or join a session here. The lobby and board stay in the Multiplayer tab."},
-    SCOREBOARD = {de="Deine lokalen Bestwerte und Ergebnisse sind hier nach Spiel geordnet.", en="Your local records and results are grouped here by game."},
-    ACHIEVEMENTS = {de="Hier findest du freigeschaltete und noch offene Erfolge.", en="Find completed and open achievements here."},
-    PROFIL = {de="Dein Fortschritt, deine Partien, Challenges und Titel sind hier zusammengefasst.", en="Your progress, matches, challenges, and titles are summarized here."},
-    SETTINGS = {de="Hier verwaltest du Arcadia und die Optionen einzelner Spiele.", en="Manage Arcadia and individual game options here."},
-    GENERAL = {de="Skalierung, Fenster, Toast und Spiel des Tages werden hier eingestellt.", en="Set scaling, window, toasts, and Game of the Day here."},
-    DEVELOPER = {de="Entwickleroptionen erscheinen nur für dafür freigeschaltete Nutzer.", en="Developer options appear only for authorized users."},
-    HELP = {de="Das Kompendium durchsucht Anleitungen und Stichworte. Hier kannst du diese Tour erneut starten.", en="Search instructions and keywords in the compendium. You can restart this tour here."},
+-- Version 3 (1.2.9, PLAN_SETTINGSPANEL): Seiten der neuen Einstellungen, Verlauf im Profil.
+-- Wer noch Version 1 gesehen hat, bekommt die Tour einmal erneut; nach Version 2 nicht (E-SP7).
+local VERSION = 3
+local RESHOW_BELOW = 2
+-- Hub- und Settings-Reiter getrennt: beide kennen die ID GAMES (Befund 2026-11-21: der Settings-Reiter „Spiele“
+-- zeigte den Text des Hub-Reiters).
+local hubDescriptions = {
+    GAMES = "tour_hub_games",
+    MATCH = "tour_hub_match",
+    SCOREBOARD = "tour_hub_scoreboard",
+    ACHIEVEMENTS = "tour_hub_achievements",
+    PROFIL = "tour_hub_profil",
+    SETTINGS = "tour_hub_settings",
+}
+local settingsDescriptions = {
+    DISPLAY = "tour_settings_display",
+    NOTICES = "tour_settings_notices",
+    GAMES = "tour_settings_games",
+    PROFILES = "tour_settings_profiles",
+    DATA = "tour_settings_data",
+    GAMEPAD = "tour_settings_gamepad",
 }
 
-local function IsGerman()
-    return not GetLocale or GetLocale() == "deDE"
-end
-
-local function T(de, en)
-    return IsGerman() and de or en
+local function L(key)
+    return A.LocaleText("UI", key) or key
 end
 
 local function State()
-    if type(ArcadiaNexusDB) ~= "table" then return nil end
-    if type(ArcadiaNexusDB.guideTour) ~= "table" then
-        ArcadiaNexusDB.guideTour = {version=VERSION, status="unseen"}
-    end
-    return ArcadiaNexusDB.guideTour
+    local store = A.ClientSettingsStore
+    if not store or not store.GetGuideTour then return nil end
+    return store.GetGuideTour({version=VERSION, status="unseen"})
+end
+
+local function SaveState(state)
+    A.ClientSettingsStore.SetGuideTour(state)
 end
 
 local function TabLabel(tab)
@@ -39,20 +48,21 @@ local function TabLabel(tab)
 end
 
 local function BuildSteps()
-    local steps = {{kind="intro", title=T("Willkommen in Arcadia", "Welcome to Arcadia"), body=T("Diese kurze Tour zeigt dir die wichtigsten Bereiche. Du kannst sie jederzeit überspringen und später in den Einstellungen erneut starten.", "This short tour shows the main areas. You can skip it at any time and restart it later in Settings.")}}
+    local steps = {{kind="intro", title=L("tour_intro_title"), body=L("tour_intro_body")}}
     local TR = A.TabRegistry
     if TR then
         for _, tab in ipairs(TR.GetAll()) do
             if not tab.isVisible or tab.isVisible() then
-                local desc = descriptions[tab.id]
-                steps[#steps + 1] = {kind="hub", id=tab.id, title=TabLabel(tab), body=desc and T(desc.de, desc.en) or T("Dieser Bereich ist Teil des Arcadia-Hubs.", "This area is part of the Arcadia hub.")}
+                local desc = hubDescriptions[tab.id]
+                steps[#steps + 1] = {kind="hub", id=tab.id, title=TabLabel(tab), body=desc and L(desc) or L("tour_hub_fallback")}
                 if tab.id == "PROFIL" then
-                    local L = A.GetLocaleTable("UI")
+                    local UL = A.GetLocaleTable("UI")
                     local boxes = {
-                        {L.stats_header_profile, T("Level, XP, Tavern Gold und Login-Serie zeigen deinen persönlichen Fortschritt.", "Level, XP, Tavern Gold, and login streak show your personal progress.")},
-                        {L.stats_header_games, T("Partien, Siege und weitere Spielwerte fassen deine Aktivitäten zusammen.", "Matches, wins, and other game values summarize your activity.")},
-                        {L.stats_header_challenges, T("Tägliche und wöchentliche Aufgaben zeigen Fortschritt und Belohnungen.", "Daily and weekly tasks show progress and rewards.")},
-                        {L.stats_header_titles, T("Hier wählst du deinen aktiven Titel und seine Anzeige im Header.", "Choose your active title and whether it appears in the header.")},
+                        {UL.stats_header_profile, L("tour_profile_box1")},
+                        {UL.stats_header_games, L("tour_profile_box2")},
+                        {UL.stats_header_challenges, L("tour_profile_box3")},
+                        {UL.stats_header_titles, L("tour_profile_box4")},
+                        {UL.stats_view_history, L("tour_profile_history")},
                     }
                     for i, item in ipairs(boxes) do
                         steps[#steps + 1] = {kind="profile", id=i, title=item[1], body=item[2]}
@@ -63,14 +73,15 @@ local function BuildSteps()
     end
     local HSTR = A.HubSettingsTabRegistry
     if HSTR then
-        for _, tab in ipairs(HSTR.GetAll()) do
-            if not tab.isVisible or tab.isVisible() then
-                local desc = descriptions[tab.id]
-                steps[#steps + 1] = {kind="settings", id=tab.id, title=TabLabel(tab), body=desc and T(desc.de, desc.en) or T("Hier findest du weitere Arcadia-Einstellungen.", "Find more Arcadia settings here.")}
+        -- Reihenfolge der Leiste (Gruppen); Seiten ohne Eintrag (`nav = false`, Kompendium) haben keinen Schritt.
+        for _, group in ipairs(HSTR.GetGroups()) do
+            for _, tab in ipairs(group.tabs) do
+                local desc = settingsDescriptions[tab.id]
+                steps[#steps + 1] = {kind="settings", id=tab.id, title=TabLabel(tab), body=desc and L(desc) or tab.tooltip or L("tour_settings_fallback")}
             end
         end
     end
-    steps[#steps + 1] = {kind="end", title=T("Du bist startklar", "You're ready"), body=T("Für ausführliche Hilfe öffne Einstellungen > Hilfe. Dort findest du auch die Multiplayer-Anleitung und den Neustart dieser Tour.", "For detailed help, open Settings > Help. It includes the multiplayer guide and the option to restart this tour.")}
+    steps[#steps + 1] = {kind="end", title=L("tour_end_title"), body=L("tour_end_body")}
     return steps
 end
 
@@ -131,16 +142,16 @@ function Tour:_Build(main)
     body:SetTextColor(0.90, 0.84, 0.70)
     self._body = body
 
-    local back = A.UI.CreateButton(card, T("Zurück", "Back"), 85, 24)
+    local back = A.UI.CreateButton(card, L("tour_btn_back"), 85, 24)
     back:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 14, 12)
     back:SetScript("OnClick", function() Tour:Previous() end)
     self._back = back
 
-    local skip = A.UI.CreateButton(card, T("Überspringen", "Skip"), 110, 24)
+    local skip = A.UI.CreateButton(card, L("tour_btn_skip"), 110, 24)
     skip:SetPoint("BOTTOM", card, "BOTTOM", 0, 12)
     skip:SetScript("OnClick", function() Tour:Finish("skipped") end)
 
-    local nextBtn = A.UI.CreateButton(card, T("Weiter", "Next"), 95, 24)
+    local nextBtn = A.UI.CreateButton(card, L("tour_btn_next"), 95, 24)
     nextBtn:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -14, 12)
     nextBtn:SetScript("OnClick", function() Tour:Next() end)
     self._next = nextBtn
@@ -157,11 +168,13 @@ function Tour:_ShowStep()
     local step = self._steps and self._steps[self._index]
     if not step then return end
     if step.kind == "hub" then
-        NexusTabs.SetActive(step.id)
+        ArcadiaNexus.UI.Tabs.SetActive(step.id)
     elseif step.kind == "profile" then
-        NexusTabs.SetActive("PROFIL")
+        ArcadiaNexus.UI.Tabs.SetActive("PROFIL")
+        -- Die vier Boxen sind nur in der Übersicht zu sehen.
+        if A.StatsUI and A.StatsUI.SetView then A.StatsUI:SetView("overview") end
     elseif step.kind == "settings" then
-        NexusTabs.SetActive("SETTINGS")
+        ArcadiaNexus.UI.Tabs.SetActive("SETTINGS")
         local HS = A.HubSettings
         if HS then HS:SetActiveTab(step.id) end
     end
@@ -173,10 +186,11 @@ function Tour:_ShowStep()
     self._body:SetText(step.body or "")
     self._progress:SetText(self._index .. " / " .. #self._steps)
     self._back:SetEnabled(self._index > 1)
-    local label = self._index == #self._steps and T("Fertig", "Finish") or T("Weiter", "Next")
+    local label = self._index == #self._steps and L("tour_btn_finish") or L("tour_btn_next")
     self._next:SetLabel(label)
     self._card:ClearAllPoints()
-    if step.kind == "profile" and (step.id == 1 or step.id == 2) then
+    -- Ziele oben im Profil (obere Boxen, Umschalter „Verlauf“ im Kopf): Karte nach unten.
+    if step.kind == "profile" and (step.id == 1 or step.id == 2 or step.id == 5) then
         self._card:SetPoint("BOTTOM", main, "BOTTOM", 0, 55)
     elseif step.kind == "settings" then
         self._card:SetPoint("BOTTOM", main, "BOTTOM", 0, 55)
@@ -208,13 +222,20 @@ end
 
 function Tour:StartIfNeeded()
     local state = State()
-    if state and state.status == "unseen" then self:Start() end
+    if not state then return end
+    -- Sehr alte Tourversion: einmal erneut zeigen, auch wenn sie abgeschlossen/übersprungen wurde.
+    if (tonumber(state.version) or 0) < RESHOW_BELOW then
+        state.status, state.version = "unseen", VERSION
+        SaveState(state)
+    end
+    if state.status == "unseen" then self:Start() end
 end
 
 function Tour:Restart()
     local state = State()
     if not state then return end
     state.status = "unseen"
+    SaveState(state)
     if self._active then self:Finish(nil) end
     self:Start()
 end
@@ -222,7 +243,10 @@ end
 function Tour:Finish(status)
     if status then
         local state = State()
-        if state then state.status = status; state.version = VERSION end
+        if state then
+            state.status, state.version = status, VERSION
+            SaveState(state)
+        end
     end
     self._active = false
     if self._card then self._card:Hide() end

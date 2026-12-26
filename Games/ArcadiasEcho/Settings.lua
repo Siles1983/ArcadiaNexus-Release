@@ -1,6 +1,7 @@
 --[[
-    Gaming Hub – Simon Says
+    ArcadiaNexus – Arcadia's Echo
     Games/ArcadiasEcho/Settings.lua
+    runeTones: eigener Ton je Rune statt des Klickens (Siles, 2026-12-17). Den früheren Wert `theme` liest niemand mehr.
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -9,12 +10,12 @@ local S = ArcadiaNexus.AE_Settings
 
 S.Defaults = {
     difficulty      = "easy",
-    theme           = "runes",
     soundEnabled    = true,
     soundOnFlash    = true,
     soundOnInput    = true,
     soundOnWin      = true,
     soundOnLose     = true,
+    runeTones       = true,
 }
 
 local DB_KEY = "ARCADIASECHO"
@@ -36,7 +37,6 @@ function S:Set(key, value)
         if E and E.activeGame then return false end
         if not ArcadiaNexus.AE_Themes.DIFFICULTY[value] then return false end
     end
-    if key == "theme" and not ArcadiaNexus.AE_Themes.THEMES[value] then return false end
     P:SetGameSetting(DB_KEY, key, value)
     if ArcadiaNexus.AE_Renderer then ArcadiaNexus.AE_Renderer:RefreshConfiguration() end
     return true

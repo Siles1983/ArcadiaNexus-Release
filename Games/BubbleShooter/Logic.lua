@@ -3,7 +3,7 @@
     Games/BubbleShooter/Logic.lua
 
     Reine Spielregeln, kein UI, kein Timer.
-    Hex-Layout: odd-r (ungerade Reihen um eine halbe Zelle versetzt).
+    Hex-Layout: abwechselnd lange und kurze Reihen, siehe unten.
     y wächst nach unten; Schuss fliegt nach oben (vy < 0).
 ]]
 
@@ -11,32 +11,40 @@ local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.BS_Logic = {}
 local L = ArcadiaNexus.BS_Logic
 
--- Arena and grid are deliberately separate: the 8-column grid sits centered inside
--- a fixed play area.  The hex grid is deliberately narrower than the
--- collision bounds, leaving a visible bubble-radius safety lane at both walls.
+-- Raster von Wand zu Wand, abwechselnd lange Reihen (COLS Felder) und kurze (COLS - 1, halbe Kugel versetzt).
+-- Dadurch gibt es keinen Streifen ohne Felder an der Wand und jede Form lässt sich spiegeln
+-- (docs/GDD/BubbleShooter/03_LEVEL_UND_FLUGBAHN.md). state.parity: 0 = Reihe 1 ist lang, 1 = Reihe 1 ist kurz.
 L.CELL        = 30
 L.RADIUS      = L.CELL / 2
 L.PAD         = 6
--- Kreis-Kreis: Kontakt, wenn Zentren näher als 2*RADIUS (plus etwas Klebrigkeit).
-L.CONTACT_MUL = 2.02
+-- Kontaktabstand der Mittelpunkte in Kugelbreiten: Im Vorbeiflug dürfen sich Kugeln leicht überlappen.
+L.CONTACT     = 0.84
 L.HEX_W       = L.CELL
 L.HEX_H       = L.CELL * math.sqrt(3) / 2
-L.COLS        = 8
+L.COLS        = 11
 L.ROWS        = 12
 L.DANGER_ROW  = 11
 L.COLOR_COUNT = 6
+-- Sonderkugeln der Kampagne, ohne Farbe (AB12): Der Runenstein platzt nie, er fällt nur oder wird von einer Kraft getroffen.
+-- Der Energiekern explodiert, sobald direkt daneben etwas platzt, und reißt seine Nachbarn mit.
+L.STONE       = 7
+L.CORE        = 8
 L.POP_MIN     = 3
 L.SHOT_SPEED  = 840
 L.ARENA_W     = 335
 L.ARENA_H     = 462
-L.GRID_W      = L.COLS * L.HEX_W + L.HEX_W * 0.5
+L.GRID_W      = L.COLS * L.HEX_W
 L.FIELD_W     = L.ARENA_W
 L.GRID_LEFT   = (L.FIELD_W - L.GRID_W) * 0.5
 L.GRID_H      = (L.ROWS - 1) * L.HEX_H + L.CELL
 L.FIELD_H     = L.ARENA_H
 L.SHOOTER_X   = L.FIELD_W / 2
-L.SHOOTER_Y   = L.FIELD_H - L.PAD - L.RADIUS - 4
-L.SHOT_MAX_LIFE = 2.8
+L.SHOOTER_Y   = 421       -- Drehpunkt der Kanone, in der Schale ihres Sockels
+L.SHOT_MAX_LIFE = 3.2     -- Reserve: der flachste Schuss (AIM_MAX) braucht bis zur Decke rund 2,7 s
+-- Grenzen für Maus und Pad (Audit 1.3.0, N-068): Rohr, Ziellinie und Schuss haben denselben Winkel, und der Schuss
+-- erreicht immer die Decke.
+L.AIM_MIN     = -math.pi + 0.18
+L.AIM_MAX     = -0.18
 
 L.POP_POINTS  = 10
 L.DROP_POINTS = 25
@@ -60,11 +68,9 @@ L.AIM = {
     hard   = { length = 140, bounce = false },
 }
 
-local SQRT3_2 = math.sqrt(3) / 2
-
--- odd-r Nachbarn: {drow, dcol}  (1-index, ungerade Reihen versetzt)
-local N_EVEN = { { 0,  1 }, { -1,  0 }, { -1, -1 }, { 0, -1 }, { 1, -1 }, { 1,  0 } }
-local N_ODD  = { { 0,  1 }, { -1,  1 }, { -1,  0 }, { 0, -1 }, { 1,  0 }, { 1,  1 } }
+-- Nachbarn {Reihe, Spalte}: LONG für lange, SHORT für kurze (versetzte) Reihen
+local N_LONG  = { { 0, 1 }, { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 }, { 1, 0 } }
+local N_SHORT = { { 0, 1 }, { -1, 1 }, { -1,  0 }, { 0, -1 }, { 1,  0 }, { 1, 1 } }
 
 local function Shuffle(tbl)
     local AU = ArcadiaNexus.ArrayUtils
@@ -78,12 +84,6 @@ local function Shuffle(tbl)
     return tbl
 end
 
-local function Clamp(v, lo, hi)
-    if v < lo then return lo end
-    if v > hi then return hi end
-    return v
-end
-
 local function Dist2(ax, ay, bx, by)
     local dx, dy = ax - bx, ay - by
     return dx * dx + dy * dy
@@ -93,66 +93,39 @@ function L.ScoreKey(mode, difficulty)
     return (mode or "endless") .. "_" .. (difficulty or "easy")
 end
 
-function L:InBounds(row, col, cols, rows)
-    cols = cols or self.COLS
-    rows = rows or self.ROWS
-    return row >= 1 and row <= rows and col >= 1 and col <= cols
+function L:IsLongRow(row, parity)
+    return (row + (parity or 0)) % 2 == 1
 end
 
-function L:Neighbors(row, col, cols, rows)
-    cols = cols or self.COLS
-    rows = rows or self.ROWS
-    local dirs = (row % 2 == 1) and N_ODD or N_EVEN
+function L:RowCols(state, row)
+    return self:IsLongRow(row, state.parity) and state.cols or state.cols - 1
+end
+
+function L:InBounds(state, row, col)
+    return row >= 1 and row <= state.rows and col >= 1 and col <= self:RowCols(state, row)
+end
+
+function L:Neighbors(state, row, col)
+    local dirs = self:IsLongRow(row, state.parity) and N_LONG or N_SHORT
     local out = {}
     for i = 1, 6 do
         local nr, nc = row + dirs[i][1], col + dirs[i][2]
-        if self:InBounds(nr, nc, cols, rows) then
+        if self:InBounds(state, nr, nc) then
             out[#out + 1] = { nr, nc }
         end
     end
     return out
 end
 
-function L:ContactDist2()
-    local d = self.RADIUS * self.CONTACT_MUL
-    return d * d
-end
-
-function L:CirclesOverlap(ax, ay, bx, by)
-    return Dist2(ax, ay, bx, by) < self:ContactDist2()
-end
-
-function L:HexToPixel(row, col)
-    local x = self.GRID_LEFT + (col - 1) * self.HEX_W + ((row % 2 == 1) and (self.HEX_W * 0.5) or 0) + self.RADIUS
+function L:HexToPixel(row, col, parity)
+    local x = self.GRID_LEFT + (col - 1) * self.HEX_W + (self:IsLongRow(row, parity) and 0 or self.HEX_W * 0.5) + self.RADIUS
     local y = self.PAD + (row - 1) * self.HEX_H + self.RADIUS
     return x, y
 end
 
-function L:PixelToHex(x, y, cols, rows)
-    cols = cols or self.COLS
-    rows = rows or self.ROWS
-    local lx = x - self.GRID_LEFT
-    local ly = y - self.PAD
-    local approxRow = Clamp(math.floor((ly - self.RADIUS) / self.HEX_H + 0.5) + 1, 1, rows)
-    local bestR, bestC, bestD = 1, 1, 1e18
-    for r = math.max(1, approxRow - 1), math.min(rows, approxRow + 1) do
-        local colOff = (r % 2 == 1) and (self.HEX_W * 0.5) or 0
-        local approxCol = Clamp(math.floor((lx - self.RADIUS - colOff) / self.HEX_W + 0.5) + 1, 1, cols)
-        for c = math.max(1, approxCol - 1), math.min(cols, approxCol + 1) do
-            local px, py = self:HexToPixel(r, c)
-            local d = Dist2(x, y, px, py)
-            if d < bestD then
-                bestD, bestR, bestC = d, r, c
-            end
-        end
-    end
-    return bestR, bestC
-end
-
+-- Grenzen für den Mittelpunkt einer fliegenden Kugel: linke Wand, rechte Wand, Decke
 function L:CollisionBounds()
-    local radius = self.RADIUS
-    return self.PAD + radius, self.FIELD_W - self.PAD - radius,
-        self.PAD + radius, self.FIELD_H - radius
+    return self.GRID_LEFT + self.RADIUS, self.GRID_LEFT + self.GRID_W - self.RADIUS, self.PAD + self.RADIUS
 end
 
 function L:GetCell(state, row, col)
@@ -186,7 +159,7 @@ function L:ParseMap(map, cols, rows)
     local rowIdx = 1
     for line in string.gmatch(map, "[^\n]+") do
         if rowIdx > rows then break end
-        for c = 1, math.min(cols, #line) do
+        for c = 1, math.min(self:IsLongRow(rowIdx) and cols or cols - 1, #line) do
             local ch = line:sub(c, c)
             if ch >= "1" and ch <= "9" then
                 grid[rowIdx][c] = tonumber(ch)
@@ -267,7 +240,7 @@ function L:ColorsOnBoard(state)
     for r = 1, state.rows do
         for c = 1, state.cols do
             local v = self:GetCell(state, r, c)
-            if v > 0 and not seen[v] then
+            if v > 0 and v <= self.COLOR_COUNT and not seen[v] then
                 seen[v] = true
                 list[#list + 1] = v
             end
@@ -312,7 +285,7 @@ function L:FindGroup(state, row, col)
     while #stack > 0 do
         local cell = table.remove(stack)
         group[#group + 1] = cell
-        local neigh = self:Neighbors(cell[1], cell[2], state.cols, state.rows)
+        local neigh = self:Neighbors(state, cell[1], cell[2])
         for i = 1, #neigh do
             local nr, nc = neigh[i][1], neigh[i][2]
             local k = key(nr, nc)
@@ -339,7 +312,7 @@ function L:CeilingConnected(state)
     end
     while #stack > 0 do
         local cell = table.remove(stack)
-        local neigh = self:Neighbors(cell[1], cell[2], state.cols, state.rows)
+        local neigh = self:Neighbors(state, cell[1], cell[2])
         for i = 1, #neigh do
             local nr, nc = neigh[i][1], neigh[i][2]
             local k = key(nr, nc)
@@ -352,8 +325,9 @@ function L:CeilingConnected(state)
     return seen
 end
 
+-- Geschafft, sobald keine farbige Kugel mehr hängt; übrige Steine und Kerne lässt PopAndDrop dann fallen.
 function L:IsWin(state)
-    return self:CountOccupied(state) == 0
+    return #self:ColorsOnBoard(state) == 0
 end
 
 function L:IsLoss(state)
@@ -369,79 +343,21 @@ function L:IsLoss(state)
     return false
 end
 
-function L:SnapCell(state, x, y, hitRow, hitCol)
-    local candidates = {}
-    if hitRow and hitCol and self:GetCell(state, hitRow, hitCol) > 0 then
-        local neigh = self:Neighbors(hitRow, hitCol, state.cols, state.rows)
-        for i = 1, #neigh do
-            local nr, nc = neigh[i][1], neigh[i][2]
-            if self:GetCell(state, nr, nc) == 0 then
-                candidates[#candidates + 1] = { nr, nc }
-            end
-        end
-        -- A projectile can graze the inside of a tightly packed formation after
-        -- a wall bounce.  The immediate contact bubble may then have no empty
-        -- neighbor even though the formation still has a legal outer edge.
-        -- Search ring by ring from that contact instead of turning this into an
-        -- artificial instant loss (or snapping to an unrelated cell).
-        if #candidates == 0 then
-            local seen = { [hitRow * 100 + hitCol] = true }
-            local frontier = { { hitRow, hitCol } }
-            while #frontier > 0 and #candidates == 0 do
-                local nextFrontier = {}
-                for i = 1, #frontier do
-                    local around = self:Neighbors(frontier[i][1], frontier[i][2], state.cols, state.rows)
-                    for j = 1, #around do
-                        local nr, nc = around[j][1], around[j][2]
-                        local key = nr * 100 + nc
-                        if not seen[key] then
-                            seen[key] = true
-                            if self:GetCell(state, nr, nc) == 0 then
-                                candidates[#candidates + 1] = { nr, nc }
-                            else
-                                nextFrontier[#nextFrontier + 1] = { nr, nc }
-                            end
-                        end
-                    end
-                end
-                frontier = nextFrontier
-            end
-        end
-    else
-        for c = 1, state.cols do
-            if self:GetCell(state, 1, c) == 0 then
-                candidates[#candidates + 1] = { 1, c }
+-- Nächstes freies Feld. Der Kontaktabstand und das Raster ohne Randstreifen garantieren, dass es höchstens 17,3 px
+-- entfernt ist und an der berührten Kugel oder an der Decke liegt.
+function L:SnapCell(state, x, y)
+    local bestR, bestC, best = nil, nil, 1e18
+    for r = 1, state.rows do
+        for c = 1, self:RowCols(state, r) do
+            if self:GetCell(state, r, c) == 0 then
+                local px, py = self:HexToPixel(r, c, state.parity)
+                local d = Dist2(x, y, px, py)
+                -- Gleichstand: das erste Feld, damit Zielhilfe und Schuss trotz Rundung gleich entscheiden
+                if d < best - 1e-3 then bestR, bestC, best = r, c, d end
             end
         end
     end
-    if #candidates == 0 then
-        local r, c = self:PixelToHex(x, y, state.cols, state.rows)
-        if self:GetCell(state, r, c) == 0 then
-            return r, c
-        end
-        return nil, nil
-    end
-    local best, bestD, bestDot = candidates[1], 1e18, -1e18
-    local hitX, hitY
-    if hitRow and hitCol then
-        hitX, hitY = self:HexToPixel(hitRow, hitCol)
-    end
-    for i = 1, #candidates do
-        local px, py = self:HexToPixel(candidates[i][1], candidates[i][2])
-        local d = Dist2(x, y, px, py)
-        -- For a bubble contact, favor the open neighbor on the side from which
-        -- the projectile arrived.  This prevents a near-corner impact from
-        -- visibly jumping across the contacted bubble.
-        local dot = 0
-        if hitX then
-            dot = (px - hitX) * (x - hitX) + (py - hitY) * (y - hitY)
-        end
-        if dot > bestDot or (dot == bestDot and d < bestD) then
-            bestD, bestDot = d, dot
-            best = candidates[i]
-        end
-    end
-    return best[1], best[2]
+    return bestR, bestC
 end
 
 local function ClearCells(self, state, cells)
@@ -457,7 +373,22 @@ local function ClearCells(self, state, cells)
     return removed
 end
 
-function L:PopAndDrop(state, row, col)
+-- Energiekerne neben (oder unter) den geräumten Feldern zünden. cleared wächst dabei: Kerne können einander auslösen.
+local function Detonate(self, state, cleared)
+    local i = 1
+    while i <= #cleared do
+        local blast = cleared[i][3] == self.CORE
+        for _, n in ipairs(self:Neighbors(state, cleared[i][1], cleared[i][2])) do
+            if blast or self:GetCell(state, n[1], n[2]) == self.CORE then
+                cleared[#cleared + 1] = ClearCells(self, state, { n })[1]
+            end
+        end
+        i = i + 1
+    end
+end
+
+-- Platzen ab (row, col) oder nach einer Kraft (destroyed: schon geräumte Felder), dann fällt alles ohne Halt.
+function L:PopAndDrop(state, row, col, destroyed)
     local popped, dropped = {}, {}
     if row and col and self:GetCell(state, row, col) > 0 then
         local group = self:FindGroup(state, row, col)
@@ -465,8 +396,9 @@ function L:PopAndDrop(state, row, col)
             popped = ClearCells(self, state, group)
         end
     end
+    Detonate(self, state, destroyed or popped)
     do
-        local connected = self:CeilingConnected(state)
+        local connected = self:IsWin(state) and {} or self:CeilingConnected(state)
         local falling = {}
         for r = 1, state.rows do
             for c = 1, state.cols do
@@ -482,12 +414,12 @@ end
 
 function L:ApplyBomb(state, row, col)
     local cells = { { row, col } }
-    local neigh = self:Neighbors(row, col, state.cols, state.rows)
+    local neigh = self:Neighbors(state, row, col)
     for i = 1, #neigh do
         cells[#cells + 1] = neigh[i]
     end
     local destroyed = ClearCells(self, state, cells)
-    local _, dropped = self:PopAndDrop(state, nil, nil)
+    local _, dropped = self:PopAndDrop(state, nil, nil, destroyed)
     return destroyed, dropped
 end
 
@@ -496,7 +428,7 @@ function L:ApplyLightning(state, x, y, color)
     for r = 1, state.rows do
         for c = 1, state.cols do
             if self:GetCell(state, r, c) == color then
-                local px, py = self:HexToPixel(r, c)
+                local px, py = self:HexToPixel(r, c, state.parity)
                 targets[#targets + 1] = { r, c, Dist2(x, y, px, py) }
             end
         end
@@ -507,7 +439,7 @@ function L:ApplyLightning(state, x, y, color)
         pick[#pick + 1] = { targets[i][1], targets[i][2] }
     end
     local destroyed = ClearCells(self, state, pick)
-    local _, dropped = self:PopAndDrop(state, nil, nil)
+    local _, dropped = self:PopAndDrop(state, nil, nil, destroyed)
     return destroyed, dropped
 end
 
@@ -560,9 +492,11 @@ function L:SpawnRowFromTop(state)
             self:SetCell(state, r, c, self:GetCell(state, r - 1, c))
         end
     end
+    -- Alles rückt eine Reihe tiefer und behält seine Spalte: Lange und kurze Reihen tauschen die Plätze.
+    state.parity = 1 - (state.parity or 0)
     local fresh = self:GenerateRow(state, 0.78)
     for c = 1, state.cols do
-        self:SetCell(state, 1, c, fresh[c])
+        self:SetCell(state, 1, c, c <= self:RowCols(state, 1) and fresh[c] or 0)
     end
     state.rowsSpawned = (state.rowsSpawned or 0) + 1
     if self:IsLoss(state) then
@@ -595,49 +529,74 @@ function L:DropFanfare(dropCount)
     return nil
 end
 
--- The preview runs the same projectile/contact code on an isolated board.
--- Powers stop at first contact too; a normal snap marker is never promised for them.
-function L:AimPreview(state, angle, difficulty)
-    local spec = self.AIM[difficulty or "normal"] or self.AIM.normal
-    local work = self:NewState({mode=state.mode, difficulty=state.difficulty,
-        grid=state.grid, cols=state.cols, rows=state.rows, seed=state.rngS})
-    work.queue = {state.queue[1], state.queue[2]}
-    work.pendingPower = nil
-    self:Fire(work, angle) -- geometry to the first contact, including for dragonfire
-    local points, distance, bounced = {{self.SHOOTER_X,self.SHOOTER_Y}}, 0, false
-    local step = 8 / self.SHOT_SPEED
-    while distance < spec.length do
-        local ev = self:TickShot(work, math.min(step,(spec.length-distance)/self.SHOT_SPEED))
-        distance = distance + 8
-        points[#points+1] = {work.shot.x,work.shot.y}
-        if ev == "bounce" or ev == "bounce_landed" then
-            if not spec.bounce or bounced then break end
-            bounced = true
-        end
-        if ev == "landed" or ev == "bounce_landed" then
-            local snap
-            if difficulty == "easy" and not state.pendingPower then
-                local r,c = self:SnapCell(work,work.shot.x,work.shot.y,work.shot.hitRow,work.shot.hitCol)
-                if r then local x,y=self:HexToPixel(r,c); snap={x,y,row=r,col=c} end
+-- Erster Kontakt auf der Strecke (x, y) + t * (ux, uy), t <= reach: Entfernung, Art (wall, ceiling, bubble), Reihe, Spalte
+function L:Trace(state, x, y, ux, uy, reach)
+    local minX, maxX, minY = self:CollisionBounds()
+    local best, kind, hitRow, hitCol = reach, nil, nil, nil
+    local function Plane(t, name)
+        t = math.max(0, t)
+        if t <= best then best, kind = t, name end
+    end
+    if ux < 0 then Plane((minX - x) / ux, "wall") elseif ux > 0 then Plane((maxX - x) / ux, "wall") end
+    if uy < 0 then Plane((minY - y) / uy, "ceiling") end
+    local contact = (self.CELL * self.CONTACT) ^ 2
+    for r = 1, state.rows do
+        for c = 1, self:RowCols(state, r) do
+            if self:GetCell(state, r, c) > 0 then
+                local px, py = self:HexToPixel(r, c, state.parity)
+                local dx, dy = px - x, py - y
+                local along = dx * ux + dy * uy
+                local off = dx * dx + dy * dy - along * along
+                if along > 0 and off < contact then
+                    local t = math.max(0, along - math.sqrt(contact - off))
+                    if t < best then best, kind, hitRow, hitCol = t, "bubble", r, c end
+                end
             end
-            return points,bounced,snap
         end
     end
-    return points,bounced
+    return best, kind, hitRow, hitCol
 end
 
-local function NormalizeUp(vx, vy, speed)
-    local len = math.sqrt(vx * vx + vy * vy)
-    if len < 1e-6 then
-        return 0, -speed
+-- Die Vorschau rechnet mit derselben Bahn wie der Schuss (Trace), ohne das Feld zu verändern.
+-- Powers stop at first contact too; a normal snap marker is never promised for them.
+L.AIM_STEP = 8
+function L:AimPreview(state, angle, difficulty)
+    local spec = self.AIM[difficulty or "normal"] or self.AIM.normal
+    local ux, uy = self:Direction(angle)
+    local x, y, left, bounced = self.SHOOTER_X, self.SHOOTER_Y, spec.length, false
+    local points = { { x, y } }
+    while left > 1e-6 do
+        local dist, kind, hitRow, hitCol = self:Trace(state, x, y, ux, uy, left)
+        for d = self.AIM_STEP, dist - 1e-6, self.AIM_STEP do
+            points[#points + 1] = { x + ux * d, y + uy * d }
+        end
+        x, y, left = x + ux * dist, y + uy * dist, left - dist
+        points[#points + 1] = { x, y }
+        if kind == "wall" then
+            if not spec.bounce or bounced then break end
+            ux, bounced = -ux, true
+        elseif kind then
+            local snap
+            if difficulty == "easy" and not state.pendingPower then
+                local r, c = self:SnapCell(state, x, y)
+                if r then
+                    local sx, sy = self:HexToPixel(r, c, state.parity)
+                    snap = { sx, sy, row = r, col = c, hitRow = hitRow, hitCol = hitCol }
+                end
+            end
+            return points, bounced, snap
+        end
     end
-    vx, vy = vx / len, vy / len
-    if vy > -0.12 then
-        vy = -0.12
-        len = math.sqrt(vx * vx + vy * vy)
-        vx, vy = vx / len, vy / len
-    end
-    return vx * speed, vy * speed
+    return points, bounced
+end
+
+-- Einheitsrichtung zum Winkel; immer mindestens leicht nach oben
+function L:ClampAim(angle) return math.max(self.AIM_MIN, math.min(self.AIM_MAX, angle)) end
+
+function L:Direction(angle)
+    local ux, uy = math.cos(angle), math.min(math.sin(angle), -0.12)
+    local len = math.sqrt(ux * ux + uy * uy)
+    return ux / len, uy / len
 end
 
 function L:Fire(state, angle, power)
@@ -655,13 +614,13 @@ function L:Fire(state, angle, power)
         color = self:ConsumeQueue(state)
         power = nil
     end
-    local vx, vy = NormalizeUp(math.cos(angle), math.sin(angle), self.SHOT_SPEED)
+    local ux, uy = self:Direction(angle)
     state.shot = {
         active = true,
         x = self.SHOOTER_X,
         y = self.SHOOTER_Y,
-        vx = vx,
-        vy = vy,
+        vx = ux * self.SHOT_SPEED,
+        vy = uy * self.SHOT_SPEED,
         color = color,
         power = power,
         dragonHits = 0,
@@ -686,30 +645,6 @@ function L:SetJokerColor(state, color)
     return true
 end
 
-local function OverlapOccupied(self, state, x, y, skipSet)
-    local r, c = self:PixelToHex(x, y, state.cols, state.rows)
-    local thresh = self:ContactDist2()
-    local hitR, hitC
-    local best = thresh
-    for dr = -2, 2 do
-        for dc = -2, 2 do
-            local nr, nc = r + dr, c + dc
-            if self:InBounds(nr, nc, state.cols, state.rows) and self:GetCell(state, nr, nc) > 0 then
-                local k = nr * 100 + nc
-                if not (skipSet and skipSet[k]) then
-                    local px, py = self:HexToPixel(nr, nc)
-                    local d = Dist2(x, y, px, py)
-                    if d < best then
-                        best = d
-                        hitR, hitC = nr, nc
-                    end
-                end
-            end
-        end
-    end
-    return hitR, hitC
-end
-
 function L:_FinishShot(shot, kind, bounced)
     shot.active = false
     shot.landed = true
@@ -717,82 +652,33 @@ function L:_FinishShot(shot, kind, bounced)
     return bounced and "bounce_landed" or "landed"
 end
 
+-- Bewegt die Kugel um dt. Wand, Decke und Kugeln sind exakte Schnittpunkte: Das Ergebnis hängt nicht von der Bildrate ab.
 function L:TickShot(state, dt)
-    local shot=state.shot
-    if not shot or not shot.active then return "idle" end
-    -- Fixed bounded microsteps preserve contact/snap decisions across frame rates.
-    -- The remainder belongs to the projectile and is included in its snapshot.
-    local step=1/160
-    shot.simRemainder=(shot.simRemainder or 0)+math.max(0,math.min(dt,0.1))
-    local count=math.floor((shot.simRemainder+1e-9)/step)
-    shot.simRemainder=math.max(0,shot.simRemainder-count*step)
-    local bounced=false
-    for _=1,count do
-        local ev=self:_TickShotStep(state,step)
-        if ev=="bounce" or ev=="bounce_landed" then bounced=true end
-        if ev=="landed" or ev=="bounce_landed" then return bounced and "bounce_landed" or "landed" end
-    end
-    return bounced and "bounce" or "flying"
-end
-
-function L:_TickShotStep(state, dt)
     local shot = state.shot
     if not shot or not shot.active then return "idle" end
+    dt = math.max(0, math.min(dt, 0.1))
+    dt = math.min(dt, self.SHOT_MAX_LIFE - (shot.life or 0))
     shot.life = (shot.life or 0) + dt
-    local radius = self.RADIUS
-    local minX, maxX, minY, maxY = self:CollisionBounds()
-    if (shot.life or 0) >= self.SHOT_MAX_LIFE then
-        return self:_FinishShot(shot, shot.power == "dragonfire" and "dragonfire" or "miss_off", false)
-    end
     local speed = math.sqrt(shot.vx * shot.vx + shot.vy * shot.vy)
-    local dist = speed * dt
-    local step = math.max(4, radius * 0.35)
-    local bounced = false
-    local moved = 0
-    while moved < dist do
-        local s = math.min(step, dist - moved)
-        local span = math.sqrt(shot.vx * shot.vx + shot.vy * shot.vy)
-        if span < 1e-6 then break end
-        shot.x = shot.x + shot.vx / span * s
-        shot.y = shot.y + shot.vy / span * s
-        moved = moved + s
-
-        if shot.x <= minX then
-            shot.x = minX
-            shot.vx = math.abs(shot.vx)
-            bounced = true
-        elseif shot.x >= maxX then
-            shot.x = maxX
-            shot.vx = -math.abs(shot.vx)
-            bounced = true
-        end
-
-        if shot.power == "dragonfire" then
-            local hr, hc = OverlapOccupied(self, state, shot.x, shot.y)
-            if hr then
-                self:ApplyDragonDestroy(state, hr, hc)
-                if (shot.dragonHits or 0) >= 4 then
-                    return self:_FinishShot(shot, "dragonfire", bounced)
-                end
+    local left, bounced = speed * dt, false
+    while left > 1e-9 do
+        local ux, uy = shot.vx / speed, shot.vy / speed
+        local dist, kind, hitRow, hitCol = self:Trace(state, shot.x, shot.y, ux, uy, left)
+        shot.x, shot.y, left = shot.x + ux * dist, shot.y + uy * dist, left - dist
+        if kind == "wall" then
+            shot.vx, bounced = -shot.vx, true
+        elseif kind and shot.power == "dragonfire" then
+            if kind == "bubble" then self:ApplyDragonDestroy(state, hitRow, hitCol) end
+            if kind == "ceiling" or (shot.dragonHits or 0) >= 4 then
+                return self:_FinishShot(shot, "dragonfire", bounced)
             end
-        else
-            local hr, hc = OverlapOccupied(self, state, shot.x, shot.y)
-            if hr then
-                shot.hitRow, shot.hitCol = hr, hc
-                return self:_FinishShot(shot, "bubble", bounced)
-            end
-        end
-
-        if shot.vy < 0 and shot.y <= minY then
-            shot.y = minY
-            local kind = (shot.power == "dragonfire") and "dragonfire" or "ceiling"
+        elseif kind then
+            shot.hitRow, shot.hitCol = hitRow, hitCol
             return self:_FinishShot(shot, kind, bounced)
         end
-        if shot.vy > 0 and shot.y >= maxY then
-            shot.y = maxY
-            local kind = (shot.power == "dragonfire") and "dragonfire" or "miss_off"
-            return self:_FinishShot(shot, kind, bounced)
-        end
+    end
+    if shot.life >= self.SHOT_MAX_LIFE - 1e-9 then
+        return self:_FinishShot(shot, shot.power == "dragonfire" and "dragonfire" or "miss_off", bounced)
     end
     return bounced and "bounce" or "flying"
 end
@@ -848,7 +734,7 @@ function L:ResolveLanding(state)
 
     if shot.power == "dragonfire" or shot.landKind == "dragonfire" then
         destroyed = shot.dragonRemoved or {}
-        local _, gravDrop = self:PopAndDrop(state, nil, nil)
+        local _, gravDrop = self:PopAndDrop(state, nil, nil, destroyed)
         dropped = gravDrop
         if #destroyed == 0 and #dropped == 0 then
             result.miss = true
@@ -856,7 +742,7 @@ function L:ResolveLanding(state)
     elseif shot.landKind == "miss_off" then
         result.miss = true
     elseif power == "bomb" then
-        local sr, sc = self:SnapCell(state, shot.x, shot.y, shot.hitRow, shot.hitCol)
+        local sr, sc = self:SnapCell(state, shot.x, shot.y)
         if not sr then
             sr, sc = shot.hitRow, shot.hitCol
         end
@@ -867,7 +753,7 @@ function L:ResolveLanding(state)
     elseif power == "lightning" then
         destroyed, dropped = self:ApplyLightning(state, shot.x, shot.y, shot.color)
     else
-        local sr, sc = self:SnapCell(state, shot.x, shot.y, shot.hitRow, shot.hitCol)
+        local sr, sc = self:SnapCell(state, shot.x, shot.y)
         result.snapRow, result.snapCol = sr, sc
         if not sr then
             state.lost = true
@@ -1010,13 +896,15 @@ local function Copy(v)
     if type(v)~="table" then return v end
     local out={} for k,x in pairs(v) do out[k]=Copy(x) end return out
 end
-L.SNAPSHOT_VERSION=3
+L.SNAPSHOT_VERSION=4
+L.LAYOUT_VERSION=5      -- Raster und Kampagnenlevel; ältere Zwischenstände passen nicht mehr
 
 function L:Serialize(state)
     if not state then return nil end
     return {
         snapshotVersion = self.SNAPSHOT_VERSION,
-        layoutVersion = 3,
+        layoutVersion = self.LAYOUT_VERSION,
+        parity = state.parity,
         runId = state.runId,
         phase = state.shot and state.shot.active and "FLYING" or "AIMING",
         shot = Copy(state.shot),
@@ -1053,11 +941,12 @@ function L:Serialize(state)
 end
 
 function L:ApplySerialized(state, data)
-    if not data or data.snapshotVersion~=self.SNAPSHOT_VERSION or data.layoutVersion~=3 then return state end
+    if not data or data.snapshotVersion~=self.SNAPSHOT_VERSION or data.layoutVersion~=self.LAYOUT_VERSION then return state end
     state.runId = data.runId
     state.phase = data.phase
     state.shot = Copy(data.shot)
-    state.aimAngle = data.aimAngle
+    state.aimAngle = type(data.aimAngle) == "number" and self:ClampAim(data.aimAngle) or nil
+    state.parity         = data.parity or 0
     state.grid           = self:CloneGrid(data.grid)
     state.queue          = { data.queue and data.queue[1] or 1, data.queue and data.queue[2] or 1 }
     state.score          = data.score or 0
@@ -1091,7 +980,7 @@ local function SeedBoard(self, state, fillRows)
                     row[c] = v
                 end
             end
-            self:SetCell(state, r, c, row[c])
+            self:SetCell(state, r, c, c <= self:RowCols(state, r) and row[c] or 0)
         end
     end
 end
@@ -1106,6 +995,7 @@ function L:NewState(cfg)
         levelIndex     = cfg.levelIndex or 1,
         cols           = cols,
         rows           = rows,
+        parity         = cfg.parity or 0,
         colorCount     = cfg.colors or cfg.colorCount or self.COLOR_COUNT,
         shotLimit      = cfg.shotLimit,
         dangerRow      = cfg.dangerRow or self.DANGER_ROW,

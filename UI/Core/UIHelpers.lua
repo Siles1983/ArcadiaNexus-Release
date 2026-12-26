@@ -4,6 +4,7 @@
     Version: 1.0.0
 
     Stellt bereit:
+      ArcadiaNexus.UI.ClampNotice(x, y) / GetNoticePos(key)   Anker der Einblendungen, immer im Bild
       ArcadiaNexus.UI.CreateBox(parent, title, x, y, w, h)
       ArcadiaNexus.UI.StyleHudStatFrame(frame, alpha)
       ArcadiaNexus.UI.CreateHudStatBox(parent, config)
@@ -22,10 +23,156 @@
     lokale Duplikate zu pflegen.
 ]]
 
-ArcadiaNexus    = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.UI = ArcadiaNexus.UI or {}
 
 local UI = ArcadiaNexus.UI
+
+-- ============================================================
+-- EINBLENDUNGEN: ANKER IM BILD HALTEN (PLAN_HUB_FEINSCHLIFF Schritt 5)
+-- ============================================================
+-- Erfolgsmeldung und Box „Spiel des Tages“ sind gleich groß (AlertFrameSystems) und hängen mit TOP an UIParent TOP.
+UI.NOTICE_W, UI.NOTICE_H = 300, 101
+
+--- Position so begrenzen, dass die Einblendung ganz auf dem Bildschirm liegt.
+function UI.ClampNotice(x, y)
+    local uw, uh = UIParent:GetWidth() or 0, UIParent:GetHeight() or 0
+    if uw <= UI.NOTICE_W or uh <= UI.NOTICE_H then return x, y end
+    local maxX = (uw - UI.NOTICE_W) / 2
+    return math.max(-maxX, math.min(maxX, x)), math.max(UI.NOTICE_H - uh, math.min(0, y))
+end
+
+--- Gespeicherter Anker ("toastAnchor" | "gotdAnchor"), auf den aktuellen Bildschirm begrenzt. Der gespeicherte Wert bleibt.
+function UI.GetNoticePos(key)
+    local CS = ArcadiaNexus.ClientSettingsStore
+    local db = CS and CS.GetAnchor(key)
+    return UI.ClampNotice((db and db.x) or 0, (db and db.y) or -200)
+end
+
+-- ============================================================
+-- SCROLL-GESCHWINDIGKEIT (PLAN_BIBLIOTHEK_FEINSCHLIFF Schritt 4, E-BF6; accountweit)
+-- ============================================================
+-- Pixel je Mausrad-Schritt für alle Listen mit unserer Bildlaufleiste.
+UI.SCROLL_STEP = { KEY = "scrollStep", MIN = 20, MAX = 160, STEP = 10, DEFAULT = 70 }
+
+--- Auf Zehner gerundet und begrenzt; nil bei ungültiger Eingabe.
+local function NormalizeScrollStep(v)
+    local S = UI.SCROLL_STEP
+    v = tonumber(v)
+    if not v or v ~= v then return nil end
+    return math.max(S.MIN, math.min(S.MAX, math.floor(v / S.STEP + 0.5) * S.STEP))
+end
+
+function UI.GetScrollStep()
+    local S, CS = UI.SCROLL_STEP, ArcadiaNexus.ClientSettingsStore
+    return NormalizeScrollStep(CS and CS.GetNumber(S.KEY, S.DEFAULT)) or S.DEFAULT
+end
+
+--- Rückgabe: gespeicherter Wert oder nil bei ungültiger Eingabe. Wirkt ab dem nächsten Mausrad-Schritt.
+function UI.SetScrollStep(v)
+    local CS = ArcadiaNexus.ClientSettingsStore
+    v = NormalizeScrollStep(v)
+    if v and CS then CS.SetNumber(UI.SCROLL_STEP.KEY, v) end
+    return v
+end
+
+--- OnMouseWheel-Handler für ScrollFrames.
+function UI.ScrollByWheel(scrollFrame, delta)
+    local new = scrollFrame:GetVerticalScroll() - delta * UI.GetScrollStep()
+    scrollFrame:SetVerticalScroll(math.max(0, math.min(scrollFrame:GetVerticalScrollRange(), new)))
+end
+
+-- ============================================================
+-- TASTENWEITERGABE (SetPropagateKeyboardInput, kampfsicher)
+-- ============================================================
+-- SetPropagateKeyboardInput ist im Kampf gesperrt (ADDON_ACTION_BLOCKED, Befund 2026-11-16: Snake Renderer:402).
+-- Spiele rufen stattdessen UI.SetKeyPropagation(frame, an). Im Kampf passiert nichts; damit kein Rahmen die Tastatur
+-- verschluckt (Bewegung gesperrt), schalten beim Kampfbeginn (PLAYER_REGEN_DISABLED, dort noch erlaubt) alle bekannten
+-- Rahmen auf Weitergabe. Folge: Im Kampf erreichen Spieltasten auch WoW (z. B. Pfeiltasten bewegen den Charakter).
+UI._keyPropFrames = UI._keyPropFrames or setmetatable({}, { __mode = "k" })
+
+local function KeyPropWatcher()
+    if UI._keyPropWatch or not CreateFrame then return end
+    local ok, w = pcall(CreateFrame, "Frame")
+    if not (ok and w and w.RegisterEvent and w.SetScript) then return end
+    w:RegisterEvent("PLAYER_REGEN_DISABLED")
+    w:SetScript("OnEvent", function()
+        for f in pairs(UI._keyPropFrames) do pcall(f.SetPropagateKeyboardInput, f, true) end
+    end)
+    UI._keyPropWatch = w
+end
+
+--- @return boolean  true, wenn gesetzt (false im Kampf oder ohne Rahmen)
+function UI.SetKeyPropagation(frame, on)
+    if not (frame and frame.SetPropagateKeyboardInput) then return false end
+    UI._keyPropFrames[frame] = true
+    KeyPropWatcher()
+    if InCombatLockdown and InCombatLockdown() then return false end
+    frame:SetPropagateKeyboardInput(on and true or false)
+    return true
+end
+
+-- ============================================================
+-- EINGABE-OVERLAYS (Tastatursperre bei offenen Dialogen)
+-- ============================================================
+-- Dialoge melden ihren Rahmen an und ab. Spiele mit eigener Tastatursteuerung
+-- fragen UI.IsInputOverlayOpen() und geben die Taste dann weiter. Es zählen nur
+-- sichtbare Rahmen: ein verpasstes Abmelden sperrt die Tastatur nie dauerhaft.
+-- „Sichtbar“ heißt IsVisible, nicht IsShown: Ein Dialog im Fenster eines anderen Spiels bleibt nach dem Spielwechsel
+-- „gezeigt“, ist aber nicht zu sehen (Befund 2026-11-18: Gamepad blieb deshalb in der Fokus-Navigation).
+UI._inputOverlays = UI._inputOverlays or {}
+
+function UI.PushInputOverlay(frame)
+    if not frame then return end
+    local list = UI._inputOverlays
+    for i = 1, #list do if list[i] == frame then return end end
+    list[#list + 1] = frame
+end
+
+function UI.PopInputOverlay(frame)
+    local list = UI._inputOverlays
+    for i = #list, 1, -1 do
+        if list[i] == frame then table.remove(list, i); return end
+    end
+end
+
+function UI.IsInputOverlayOpen()
+    local list = UI._inputOverlays
+    for i = 1, #list do
+        local f = list[i]
+        local visible
+        if f.IsVisible then visible = f:IsVisible() else visible = f.IsShown and f:IsShown() end
+        if visible then return true end
+    end
+    return false
+end
+
+--- Für OnKeyDown von Spielen: true, wenn die Taste dem offenen Dialog gehört; sie ist dann schon weitergegeben.
+--- Eine Taste, die beim Schließen des Dialogs noch gehalten wird, wiederholt sich im Client. Sie gilt darum erst nach
+--- dem Loslassen wieder (Audit 1.3.0, N-059). Fehlt das Loslassen (Tastatur zwischendurch aus), genügt eine kurze Pause.
+local DIALOG_KEY_HOLD = 1
+function UI.DialogTakesKey(frame, key)
+    local held, now = frame._dialogKeys, GetTime()
+    if not UI.IsInputOverlayOpen() and not (held and held[key] and now - held[key] < DIALOG_KEY_HOLD) then return false end
+    if not held then
+        held = {}
+        frame._dialogKeys = held
+        frame:HookScript("OnKeyUp", function(_, released) held[released] = nil end)
+    end
+    held[key] = now
+    UI.SetKeyPropagation(frame, true)
+    return true
+end
+
+--- Zuletzt angemeldeter, sichtbarer Dialog (oder nil). Die Gamepad-Fokus-Navigation bedient nur dessen Buttons.
+function UI.TopInputOverlay()
+    local list = UI._inputOverlays
+    for i = #list, 1, -1 do
+        local f = list[i]
+        if f.IsVisible and f:IsVisible() then return f end
+    end
+    return nil
+end
 
 -- ============================================================
 -- NAMED-FRAME REUSE (WoW zerstört Frames nicht)
@@ -212,28 +359,6 @@ function UI.BindCheckboxToDB(checkbox, settings, key, onChanged)
 end
 
 -- ============================================================
--- BindCheckboxToDBRaw
--- ============================================================
--- Alternative für direkte DB-Tabellen (ohne Settings-Objekt).
--- dbTable: z.B. ClientSettingsStore.Get()
--- key:     z.B. "soundEnabled"
--- default: Fallback-Wert falls nil
-
-function UI.BindCheckboxToDBRaw(checkbox, dbTable, key, default)
-    if not checkbox or not dbTable or not key then return end
-
-    if dbTable[key] == nil then
-        dbTable[key] = default and true or false
-    end
-
-    checkbox:SetChecked(dbTable[key] and true or false)
-
-    checkbox:SetScript("OnClick", function(self)
-        dbTable[key] = self:GetChecked() and true or false
-    end)
-end
-
--- ============================================================
 -- CreateSimpleDropdown (Modern — DropdownButton / WowStyle1DropdownTemplate)
 -- ============================================================
 -- Erstellt ein Dropdown im modernen Midnight-Stil.
@@ -338,6 +463,18 @@ function UI.CreateSimpleDropdown(parent, x, y, w, label, options, getCurrent, on
     RefreshDisplay()
     dd.RefreshDisplay = RefreshDisplay
 
+    -- Gamepad-Fokus (Roadmap 1.5, 6.6.3): Wert ohne Menü um step Einträge weiterschalten (mit Umlauf).
+    function dd:_padCycle(step)
+        if self.IsEnabled and not self:IsEnabled() then return end
+        local n = #options
+        if n == 0 then return end
+        local cur, idx = getCurrent(), 1
+        for i, opt in ipairs(options) do if opt.key == cur then idx = i end end
+        local opt = options[(idx - 1 + step) % n + 1]
+        if opt.key ~= cur then onChange(opt.key) end
+        RefreshDisplay()
+    end
+
     function dd:SetEnabled(on)
         if on then
             if self.Enable then self:Enable() end
@@ -353,8 +490,8 @@ function UI.CreateSimpleDropdown(parent, x, y, w, label, options, getCurrent, on
     if not tipTitle and not tipText then
         for _, opt in ipairs(options) do
             if opt.tooltip and opt.tooltip ~= "" then
-                tipTitle = (label and label ~= "") and label or "Auswahl"
-                tipText = "Die Eintraege im Menue erklaeren jede Option."
+                tipTitle = (label and label ~= "") and label or (ArcadiaNexus.LocaleText and ArcadiaNexus.LocaleText("UI", "dropdown_tip_title") or "")
+                tipText = ArcadiaNexus.LocaleText and ArcadiaNexus.LocaleText("UI", "dropdown_tip_text") or ""
                 break
             end
         end
@@ -401,9 +538,10 @@ end
 -- ============================================================
 -- Standard-Reset unten rechts. Beschriftung fest "Reset" (DE/EN).
 
-function UI.CreateResetButton(parent, _label, onReset)
-    local btn = UI.CreateArcadiaButton(parent, "Reset", 140, 30)
-    if btn.SetLabel then btn:SetLabel("Reset") end
+function UI.CreateResetButton(parent, label, onReset)
+    label = (type(label) == "string" and label ~= "") and label or "Reset"
+    local btn = UI.CreateArcadiaButton(parent, label, 140, 30)
+    if btn.SetLabel then btn:SetLabel(label) end
     btn:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -UI.BOX_PAD, UI.BOX_PAD)
     btn:SetScript("OnClick", function()
         if onReset then onReset() end
@@ -433,6 +571,7 @@ end
 --
 -- Rückgabe: btn
 --   btn:SetLabel(text)  – Text dynamisch ändern
+--   btn:FitLabel(minW, maxW) – Breite an den aktuellen Text anpassen (nach SetLabel aufrufen)
 --   btn:Enable()        – aktivieren
 --   btn:Disable()       – deaktivieren
 
@@ -441,13 +580,17 @@ local ARCADIA_BTN_FRAME   = "Interface/AddOns/ArcadiaNexus/UI/Assets/Buttons/but
 local ARCADIA_BTN_W       = 140
 local ARCADIA_BTN_H       = 30
 local ARCADIA_BTN_FONT    = "Fonts\\FRIZQT__.TTF"
+local ARCADIA_BTN_FONT_SIZE, ARCADIA_BTN_FONT_MIN = 13, 10
+local ARCADIA_BTN_PAD     = 32   -- Platz links und rechts vom Text zusammen (btn:FitLabel)
 
-function UI.CreateArcadiaButton(parent, label, width, height)
+--   template – Frame-Vorlage (optional, z. B. "SecureActionButtonTemplate" für den Neuladen-Knopf)
+--   name     – Frame-Name (optional, nur mit Präfix ArcadiaNexus_)
+function UI.CreateArcadiaButton(parent, label, width, height, template, name)
 
     width  = width  or ARCADIA_BTN_W
     height = height or ARCADIA_BTN_H
 
-    local btn = CreateFrame("Button", nil, parent)
+    local btn = CreateFrame("Button", name, parent, template)
     btn:SetSize(width, height)
 
     -- Rahmen (statisch, bewegt sich nie)
@@ -475,7 +618,7 @@ function UI.CreateArcadiaButton(parent, label, width, height)
 
     -- Text
     btn.text = btn.content:CreateFontString(nil, "OVERLAY")
-    btn.text:SetFont(ARCADIA_BTN_FONT, 13, "OUTLINE")
+    btn.text:SetFont(ARCADIA_BTN_FONT, ARCADIA_BTN_FONT_SIZE, "OUTLINE")
     btn.text:SetPoint("CENTER")
     btn.text:SetJustifyH("CENTER")
     btn.text:SetJustifyV("MIDDLE")
@@ -513,6 +656,7 @@ btn:SetScript("OnMouseDown", function(self)
     self.text:SetShadowOffset(0, -2)
 end)
 
+btn._padPressVisual = true -- OnMouseUp ist nur Optik, kein Gamepad-Fokusziel ohne OnClick
 btn:SetScript("OnMouseUp", function(self)
 
     self.content:SetPoint("CENTER", 0, 0)
@@ -541,11 +685,55 @@ end)
         self.text:SetText(text)
     end
 
+    --- Breite an den Text anpassen (wechselnde Namen): minW bis maxW, darüber wird die Schrift kleiner.
+    function btn:FitLabel(minW, maxW)
+        local size = ARCADIA_BTN_FONT_SIZE
+        self.text:SetFont(ARCADIA_BTN_FONT, size, "OUTLINE")
+        local textW = math.ceil(self.text:GetStringWidth() or 0)
+        while textW + ARCADIA_BTN_PAD > maxW and size > ARCADIA_BTN_FONT_MIN do
+            size = size - 1
+            self.text:SetFont(ARCADIA_BTN_FONT, size, "OUTLINE")
+            textW = math.ceil(self.text:GetStringWidth() or 0)
+        end
+        local w = math.min(maxW, math.max(minW, textW + ARCADIA_BTN_PAD))
+        self:SetWidth(w)
+        self.content:SetWidth(w)
+    end
+
     return btn
 end
 
 -- Alias: einheitliche API (intern → CreateArcadiaButton, kein UIPanelButtonTemplate)
 UI.CreateButton = UI.CreateArcadiaButton
+
+-- ============================================================
+-- CreatePanelButton (PLAN_SETTINGSPANEL Schritt 2, Befund B-2)
+-- ============================================================
+-- Flacher WoW-Knopf (`UIPanelButtonTemplate`) für das SettingsPanel, wo der Arcadia-Knopf zu groß ist.
+-- Gleiche Schnittstelle wie CreateArcadiaButton: SetLabel, Enable/Disable, optional template/name.
+--   width  – feste Breite; ohne Angabe folgt sie dem Text (mindestens 80 px)
+--   height – Standard 22 (wie „Standardeinstellungen“ in den WoW-Einstellungen)
+local PANEL_BTN_H     = 22
+local PANEL_BTN_MIN_W = 80
+local PANEL_BTN_PAD   = 24
+
+function UI.CreatePanelButton(parent, label, width, height, template, name)
+    local tpl = template and (template .. ", UIPanelButtonTemplate") or "UIPanelButtonTemplate"
+    local btn = CreateFrame("Button", name, parent, tpl)
+    btn._fixedWidth = width
+    btn:SetSize(width or PANEL_BTN_MIN_W, height or PANEL_BTN_H)
+
+    function btn:SetLabel(text)
+        self:SetText(text or "")
+        if not self._fixedWidth then
+            local fs = self.GetFontString and self:GetFontString()
+            local w = fs and fs.GetStringWidth and fs:GetStringWidth() or 0
+            self:SetWidth(math.max(PANEL_BTN_MIN_W, math.ceil(w) + PANEL_BTN_PAD))
+        end
+    end
+    btn:SetLabel(label)
+    return btn
+end
 
 -- ============================================================
 -- ============================================================
@@ -555,7 +743,6 @@ UI.CreateButton = UI.CreateArcadiaButton
 -- Nutzt Blizzard's SearchBoxTemplate (EditBox + eingebauter x-Button).
 --
 -- Fixes:
---   - Background-Frame für Lesbarkeit
 --   - Clear-Button triggert Filter-Reset (userInput-unabhängig)
 --   - Scrollbar-TOPRIGHT um SearchBar-Höhe versetzt
 --   - Auto-Clear beim Verstecken des Panels (Tab-Wechsel)
@@ -564,8 +751,10 @@ UI.CreateButton = UI.CreateArcadiaButton
 --   parent    -- Kategorie-Panel (cp)
 --   sf        -- ScrollFrame des Panels
 --   onChanged -- function(query)
+--   rightInset -- optional, zusätzlicher Platz rechts in px (Umschalter Liste/Raster im Spiele-Reiter,
+--                 PLAN_BIBLIOTHEK_UMSCHALTER Schritt 2); Standard 0
 --
--- Rückgabe: EditBox (SearchBoxTemplate)
+-- Rückgabe: EditBox (SearchBoxTemplate); der unsichtbare Anker liegt in parent._sidebarSearchBg
 
 local SB_INSET     = 10   -- je Seite 12px mehr = ~24px schmaler gesamt, optisch zentriert
 local SB_TOP_Y     = -7
@@ -573,24 +762,17 @@ local SB_H         = 22
 local SB_SHIFT     = SB_H + 6    -- 28px: SearchBox-Höhe + Gap
 local DEBOUNCE_SEC = 0.05
 
-function UI.CreateSidebarSearchBox(parent, sf, onChanged)
+function UI.CreateSidebarSearchBox(parent, sf, onChanged, rightInset)
     if parent._sidebarSearchBox then
         return parent._sidebarSearchBox
     end
 
-    -- Background-Frame
-    local bg = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    -- Nur Anker und Maß (Umschalter hängt daran): Den Rahmen bringt SearchBoxTemplate selbst mit
+    local bg = CreateFrame("Frame", nil, parent)
     bg:SetPoint("TOPLEFT",  parent, "TOPLEFT",   SB_INSET,  SB_TOP_Y)
-    bg:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -SB_INSET,  SB_TOP_Y)
+    bg:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -(SB_INSET + (rightInset or 0)),  SB_TOP_Y)
+    parent._sidebarSearchBg = bg
     bg:SetHeight(SB_H)
-    bg:SetBackdrop({
-        bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileEdge = true, tileSize = 16, edgeSize = 10,
-        insets = { left = 2, right = 2, top = 2, bottom = 2 },
-    })
-    bg:SetBackdropColor(0.05, 0.05, 0.08, 0.92)
-    bg:SetBackdropBorderColor(0.90, 0.75, 0.30, 1)
 
     -- SearchBox (Blizzard SearchBoxTemplate) – Kind des bg-Frames
     local sb = CreateFrame("EditBox", nil, bg, "SearchBoxTemplate")
@@ -602,7 +784,7 @@ function UI.CreateSidebarSearchBox(parent, sf, onChanged)
     sf:SetPoint("TOPLEFT", parent, "TOPLEFT", SB_INSET, -(math.abs(SB_TOP_Y) + SB_SHIFT))
 
     -- Scrollbar-TOPRIGHT nach unten verschieben
-    -- CreateNexusScrollbar setzt TOPRIGHT(parent, -10, -18)
+    -- ArcadiaNexus.UI.CreateNexusScrollbar setzt TOPRIGHT(parent, -10, -18)
     -- Mit SearchBar muss der Start um SB_SHIFT nach unten
     C_Timer.After(0, function()
         if sf.ScrollBar then
@@ -648,9 +830,10 @@ function UI.CreateSidebarSearchBox(parent, sf, onChanged)
     -- Auto-Clear bei Tab-Wechsel (Panel OnHide)
     parent:HookScript("OnHide", function()
         if timer then timer:Cancel(); timer = nil end
+        local hadText = (sb:GetText() or "") ~= ""
         sb:SetText("")
-        ArcadiaNexus._filterState.query = ""
-        -- kein Relayout noetig – Panel ist gerade versteckt
+        -- Nach einer Suche gleich neu ordnen, damit die Leiste beim nächsten Öffnen wieder alle Spiele zeigt (N-083)
+        if hadText then FireFilter("") else ArcadiaNexus._filterState.query = "" end
     end)
 
     parent._sidebarSearchBox = sb
@@ -658,29 +841,68 @@ function UI.CreateSidebarSearchBox(parent, sf, onChanged)
 end
 
 -- ============================================================
--- CreateSlider  (OptionsSliderTemplate)
+-- CreateSlider  (MinimalSliderTemplate)
 -- ============================================================
--- Erstellt einen nativen WoW-Slider.
+-- Regler im Stil der WoW-Einstellungen. Einzige Stelle, an der das Addon Regler baut; `OptionsSliderTemplate` ist bei
+-- Blizzard abgekündigt (Blizzard_Deprecated, PLAN_HUB_FEINSCHLIFF N-2).
 -- Live-Skalierung: onValueChanged feuert bei jeder Wertänderung.
 --
 -- Parameter:
 --   parent, labelText, minValue, maxValue, step, defaultValue
 --   onValueChanged – function(value)
+--   steppers – true: Pfeile links und rechts wie in den WoW-Einstellungen, je Klick ein Schritt (frame._steppers)
+--   applyOnRelease – true: Beim Ziehen läuft nur die Zahl mit, onValueChanged kommt erst beim Loslassen der Maus. Für
+--              Werte, die den Regler selbst bewegen (UI-Skalierung, N-027). Die Pfeile wirken weiter sofort.
 --
 -- Rückgabe: frame
 --   frame:GetValue()   – aktuellen Wert lesen
 --   frame:SetValue(v)  – Wert setzen (kein Callback)
 
-function UI.CreateSlider(parent, labelText, minValue, maxValue, step, defaultValue, onValueChanged)
-    local slider = CreateFrame("Slider", nil, parent, "OptionsSliderTemplate")
+-- Maße wie in MinimalSliderWithSteppersTemplate: Abstand 4 px, Pfeile 11 und 9 px breit
+local STEPPER_LEFT, STEPPER_RIGHT = 4 + 11, 4 + 9
+
+local function AddSteppers(slider, step)
+    local function Button(atlas, w, h, dir)
+        local b = CreateFrame("Button", nil, slider)
+        b:SetSize(w, h)
+        local tex = b:CreateTexture(nil, "BACKGROUND")
+        tex:SetAtlas(atlas, true)
+        tex:SetPoint("CENTER", b, "CENTER", 0, 0)
+        b:SetMotionScriptsWhileDisabled(true) -- Tooltip auch am Anschlag
+        -- SetValue der Vorlage: Anders als slider:SetValue meldet es die Änderung, wie beim Ziehen.
+        b:SetScript("OnClick", function()
+            slider._stepping = true
+            getmetatable(slider).__index.SetValue(slider, slider:GetValue() + dir * step)
+            slider._stepping = nil
+        end)
+        return b
+    end
+    local back    = Button("Minimal_SliderBar_Button_Left", 11, 19, -1)
+    local forward = Button("Minimal_SliderBar_Button_Right", 9, 18, 1)
+    back:SetPoint("RIGHT", slider, "LEFT", -4, 0)
+    forward:SetPoint("LEFT", slider, "RIGHT", 4, 0)
+
+    local function SetOn(b, on)
+        if on then b:Enable() else b:Disable() end
+        b:SetAlpha(on and 1 or 0.5)
+    end
+    local function Update()
+        local v, minV, maxV = slider:GetValue(), slider:GetMinMaxValues()
+        SetOn(back, v > minV + step * 0.5)
+        SetOn(forward, v < maxV - step * 0.5)
+    end
+    slider:HookScript("OnValueChanged", Update)
+    Update()
+    slider._steppers = { back, forward }
+    -- Platz neben dem Regler; Kit.Page:Row zieht ihn von der Breite ab
+    slider._rowInset, slider._rowOutset = STEPPER_LEFT, STEPPER_RIGHT
+end
+
+function UI.CreateSlider(parent, labelText, minValue, maxValue, step, defaultValue, onValueChanged, steppers, applyOnRelease)
+    local slider = CreateFrame("Slider", nil, parent, "MinimalSliderTemplate")
     slider:SetMinMaxValues(minValue, maxValue)
     slider:SetValueStep(step)
     slider:SetObeyStepOnDrag(true)
-
-    -- OptionsSliderTemplate-Labels ausblenden
-    if slider.Low  then slider.Low:SetText("")  end
-    if slider.High then slider.High:SetText("") end
-    if slider.Text then slider.Text:SetText("") end
 
     -- Label + Wertanzeige
     local lbl = slider:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -688,6 +910,7 @@ function UI.CreateSlider(parent, labelText, minValue, maxValue, step, defaultVal
     lbl:SetText(labelText or "")
     lbl:SetTextColor(0.90, 0.85, 0.70)
     slider._label = lbl
+    if slider.SetNarrationLabelRegion then slider:SetNarrationLabelRegion(lbl) end -- Vorlesefunktion von WoW
 
     local valFS = slider:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     valFS:SetPoint("BOTTOMRIGHT", slider, "TOPRIGHT", 0, 4)
@@ -703,10 +926,27 @@ function UI.CreateSlider(parent, labelText, minValue, maxValue, step, defaultVal
     -- _silent: verhindert Callback bei programmatischem SetValue
     local _silent = false
 
+    local pending   -- beim Ziehen zurückgehaltener Wert (applyOnRelease)
+
     slider:SetScript("OnValueChanged", function(self, v)
         valFS:SetText(FormatVal(v))
-        if not _silent and onValueChanged then onValueChanged(v) end
+        if _silent or not onValueChanged then return end
+        if applyOnRelease and not self._stepping and IsMouseButtonDown("LeftButton") then
+            pending = v
+            return
+        end
+        pending = nil
+        onValueChanged(v)
     end)
+    if applyOnRelease then
+        local function Release()
+            local v = pending
+            pending = nil
+            if v and onValueChanged then onValueChanged(v) end
+        end
+        slider:HookScript("OnMouseUp", Release)
+        slider:HookScript("OnHide", Release)   -- Seite oder Hub mitten im Ziehen geschlossen
+    end
 
     -- Startwert setzen (ohne Callback)
     _silent = true
@@ -722,6 +962,7 @@ function UI.CreateSlider(parent, labelText, minValue, maxValue, step, defaultVal
         _silent = false
     end
 
+    if steppers then AddSteppers(slider, step) end
     return slider
 end
 
@@ -742,7 +983,6 @@ end
 --                   alpha  (0.0–1.0,   default 1.0)
 --
 -- Rückgabe: logoTex (Texture-Objekt)
---   logoTex._anLogoPath – gesetzter Asset-Pfad (für GameRegistry.GetLogo)
 --   logoTex:Show()  → in EnterIdleState aufrufen
 --   logoTex:Hide()  → in OnGameStarted aufrufen
 --
@@ -875,7 +1115,6 @@ function UI.CreateGameLogo(fieldFrame, assetPath, config)
     logo:SetSize(w, h)
     logo:SetPoint("CENTER", fieldFrame, "CENTER", x, y)
     logo:SetAlpha(alpha)
-    logo._anLogoPath = assetPath
     logo:Hide()
     return logo
 end
@@ -1068,7 +1307,6 @@ end
 --                 Pfeile links/rechts vom sichtbaren Textbutton (Schließen)
 
 UI._choicePopups = UI._choicePopups or {}
-local CHOICE_POPUP_VER = 3
 
 local function CreateChoicePageArrow(parent, direction)
     local btn = CreateFrame("Button", nil, parent)
@@ -1146,20 +1384,9 @@ end
 
 local function EnsureChoicePopup(parent)
     local popup = UI._choicePopups[parent]
-    if popup and popup._ver ~= CHOICE_POPUP_VER then
-        popup:Hide()
-        local poolRoot = ArcadiaNexus.UI.FramePool and ArcadiaNexus.UI.FramePool.GetRoot
-            and ArcadiaNexus.UI.FramePool.GetRoot()
-        if poolRoot then
-            popup:SetParent(poolRoot)
-        end
-        UI._choicePopups[parent] = nil
-        popup = nil
-    end
     if popup then return popup end
 
     popup = CreateFrame("Frame", nil, parent, "BackdropTemplate")
-    popup._ver = CHOICE_POPUP_VER
     popup:SetFrameStrata("DIALOG")
     popup:SetToplevel(true)
     popup:EnableMouse(true)
@@ -1190,6 +1417,8 @@ local function EnsureChoicePopup(parent)
     popup.nextBtn = CreateChoicePageArrow(popup, "next")
 
     popup:Hide()
+    -- Die Rückfrage hängt am Hub und wäre im Fokusmodus sonst unsichtbar und für die Maus gesperrt.
+    if UI.FocusMode then UI.FocusMode.Exempt(popup) end
     UI._choicePopups[parent] = popup
     return popup
 end
@@ -1251,69 +1480,18 @@ function UI.ShowChoicePopup(config)
 
     if config.owner then popup._anOwner = config.owner end
     local already = popup.IsShown and popup:IsShown()
-    local previous = already and popup._choiceConfig or nil
     popup:Show()
     popup:Raise()
-
-    local list = popup._overlayButtons
-    if not list then
-        list = {}
-        popup._overlayButtons = list
-    end
-    for i = #list, 1, -1 do list[i] = nil end
-    if config.pageNav and popup.prevBtn and popup.prevBtn:IsShown() then
-        list[#list + 1] = popup.prevBtn
-    end
-    if popup.btn1 and (not popup.btn1.IsShown or popup.btn1:IsShown()) then
-        list[#list + 1] = popup.btn1
-    end
-    if popup.btn2 and (not popup.btn2.IsShown or popup.btn2:IsShown()) then
-        list[#list + 1] = popup.btn2
-    end
-    if config.pageNav and popup.nextBtn and popup.nextBtn:IsShown() then
-        list[#list + 1] = popup.nextBtn
-    end
+    -- config.cover: über diesen Frame heben und ihn abschirmen (UI/Core/ChoiceCover.lua, M-09).
+    if UI.ApplyChoiceCover then UI.ApplyChoiceCover(popup, config.cover) end
 
     if config._restoreOnly then
         popup._choiceConfig = config
         return popup
     end
 
-    local GI = ArcadiaNexus.GameInput
-    local opts = { onCancel = config.onCancel }
-    local enabled = GI and GI.IsEnabled and GI.IsEnabled()
-    if not enabled then
-        if not already and GI and GI.OnUiOverlay then
-            pcall(GI.OnUiOverlay, list, opts)
-            popup._overlayLive = true
-        end
-        popup._choiceConfig = config
-        return popup
-    end
-    local synced = true
-    if already and GI.SyncOverlay then
-        local ran, ok = pcall(GI.SyncOverlay, list, opts)
-        synced = ran and ok == true
-    elseif GI.OnUiOverlay then
-        local ran, ok = pcall(GI.OnUiOverlay, list, opts)
-        synced = ran and ok == true
-        if synced then popup._overlayLive = true end
-        if not synced and ran and GI.OnUiOverlayClosed then
-            pcall(GI.OnUiOverlayClosed, list)
-        end
-    end
-    if not synced then
-        if previous then
-            previous._restoreOnly = true
-            UI.ShowChoicePopup(previous)
-            previous._restoreOnly = nil
-        else
-            popup:Hide()
-        end
-        return nil
-    end
+    if not already then UI.PushInputOverlay(popup) end
     popup._choiceConfig = config
-    if already then popup._overlayLive = true end
     return popup
 end
 
@@ -1322,16 +1500,29 @@ function UI.ChoicePopupOwner(parent)
     return popup and popup._anOwner or nil
 end
 
+-- K-02 (PLAN_ARCHITEKTUR_PAKET9 Schritt 2): GameRegistry fragt die Verlassen-Bestätigung über diese Anmeldung ab,
+-- statt UI._choicePopups selbst zu lesen. Gilt nur für den Dialog genau dieses Spiels und dieser Sitzung.
+local function ConfirmOwnedBy(parent, gameId, sessionId)
+    local owner = UI.ChoicePopupOwner(parent)
+    return owner ~= nil and owner.gameId == gameId and owner.sessionId == sessionId
+end
+if ArcadiaNexus.GameRegistry and ArcadiaNexus.GameRegistry.SetConfirmView then
+    ArcadiaNexus.GameRegistry.SetConfirmView({
+        isOpen = function(parent, gameId, sessionId)
+            local popup = UI._choicePopups and UI._choicePopups[parent]
+            return popup ~= nil and popup:IsShown() and ConfirmOwnedBy(parent, gameId, sessionId)
+        end,
+        hide = function(parent, gameId, sessionId)
+            if ConfirmOwnedBy(parent, gameId, sessionId) then UI.HideChoicePopup(parent) end
+        end,
+    })
+end
+
 function UI.HideChoicePopup(parent)
     if not parent then return end
     local popup = UI._choicePopups and UI._choicePopups[parent]
-    local wasShown = popup and popup.IsShown and popup:IsShown()
-    if popup then popup:Hide() end
-    if wasShown and popup._overlayLive and popup._overlayButtons then
-        local GI = ArcadiaNexus.GameInput
-        if GI and GI.OnUiOverlayClosed then
-            pcall(GI.OnUiOverlayClosed, popup._overlayButtons)
-        end
+    if popup then
+        popup:Hide()
+        UI.PopInputOverlay(popup)
     end
-    if popup then popup._overlayLive = nil end
 end

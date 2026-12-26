@@ -1,4 +1,5 @@
 -- Independent bilingual phrase catalogue. Stable IDs, no game rules.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = ArcadiaNexus
 A.GWX_Words = {}
 local W = A.GWX_Words

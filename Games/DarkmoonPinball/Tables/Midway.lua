@@ -1,6 +1,7 @@
 -- Darkmoon Pinball – erster Tisch (geometrischer Prototyp).
 -- Kein UI. Collider unabhängig von Assets.
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.DMP_TableRegistry.Register({
     id          = "darkmoon_midway",
     displayName = "Darkmoon Midway",

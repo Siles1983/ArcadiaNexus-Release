@@ -3,6 +3,7 @@
 --  Kommentar-Sets pro Pet-Art (in ATG_PetData, deDE/enUS)
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local P = ArcadiaNexus.ATG_PetData
 if not P then return end
 

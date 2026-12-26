@@ -12,11 +12,6 @@ function Match.HasMp()
     return ArcadiaNexus.HasMultiplayer and ArcadiaNexus.HasMultiplayer() == true
 end
 
-function Match.GroupKeys()
-    local MT = Match.Transport
-    return (MT and MT.GroupMemberKeys and MT.GroupMemberKeys()) or {}
-end
-
 function Match.EnsureGameClient(engine, matchOptsFn)
     if not Match.HasMp() then return nil end
     if engine.match then
@@ -69,10 +64,9 @@ end
 
 function Match.HandleGameReject(engine, gameId, fields)
     engine._notice = (fields and fields.reason) or "reject"
-    local Shell = ArcadiaNexus.MatchShell
-    if Shell and Shell.OnJoinRejected then
-        Shell.OnJoinRejected(gameId, fields and fields.reason, fields)
-    end
+    -- K-02: Ereignis statt MatchShell-Aufruf (Empfänger UI/Match/MatchShell.lua), ungepuffert wie PresentGameView.
+    local bus = ArcadiaNexus.EventBus
+    if bus then bus:Emit("MATCH_JOIN_REJECTED", gameId, fields and fields.reason, fields) end
 end
 
 function Match.SetEngineReady(engine, ready)
@@ -109,6 +103,8 @@ function Match.ReleaseSettledClient(engine, node)
     if not engine or engine.match ~= node or not Match.ClientSettled(node) then return false end
     local resultId = node.processedResultId
     if engine.match ~= node or node.processedResultId ~= resultId or node._resultBusy then return false end
+    -- Die Partie ist gebucht und aufgegeben: Ohne Ticket führt kein Ladebildschirm mehr zu ihr zurück (Audit 1.3.0, N-012).
+    Match.ClearTicketFor(node)
     node:Dispose({ keepTerminal = true })
     if engine.match == node then engine.match = nil end
     return true
@@ -196,27 +192,22 @@ function Match.BeginNetworkedGame(engine, gameId, config, notify, matchOptsFn, h
     end
     if mode == "join" or mode == "rejoin" then
         local target = config.joinTarget
-        local targets = {}
-        if target and target ~= "" then
-            local MT = Match.Transport
-            targets[1] = MT.NormalizeSender and MT.NormalizeSender(target) or target
-        else
-            targets = Match.GroupKeys()
-        end
-        if #targets == 0 then
+        if not target or target == "" then
             Match.EndGameClient(engine, gameId)
             engine._notice = "joinhint"
             notify()
             return true
         end
-    if mode == "rejoin" then
+        local MT = Match.Transport
+        target = MT.NormalizeSender and MT.NormalizeSender(target) or target
+        if mode == "rejoin" then
             if not config.matchId or not node.Rejoin then
                 Match.EndGameClient(engine, gameId)
                 engine._notice = "joinhint"
                 notify()
                 return true
             end
-            node:Rejoin(targets[1], config.matchId)
+            node:Rejoin(target, config.matchId)
             if node:GetState() == "IDLE" then
                 engine.state = "LOBBY"
                 engine._notice = "rejoin"
@@ -224,9 +215,7 @@ function Match.BeginNetworkedGame(engine, gameId, config, notify, matchOptsFn, h
             notify()
             return true
         end
-        for i = 1, #targets do
-            node:Join(targets[i], config.pin)
-        end
+        node:Join(target, config.pin)
         local state = node:GetState()
         engine.state = state == "ABORTED" and "IDLE" or (state == "IDLE" and "LOBBY" or state)
         notify()

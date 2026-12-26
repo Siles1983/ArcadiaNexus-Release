@@ -12,6 +12,7 @@
         UI/Core/UIHelpers.lua → ArcadiaNexus.UI.AcquireNamedFrame
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local Layout = ArcadiaNexus.Layout
 local CAT_W = Layout.sidebar.width
 

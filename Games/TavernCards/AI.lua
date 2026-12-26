@@ -91,10 +91,6 @@ function AI:PickCard(hand, gs)
     return self:EasyPick(hand, gs)
 end
 
-function AI:ShouldCallUno()
-    return true
-end
-
 function AI:ShouldCatchUno(gs)
     if not gs.rules.unoCallRule then return false end
     return math.random() < 0.7

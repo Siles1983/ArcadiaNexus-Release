@@ -3,16 +3,17 @@
     Games/Chess/Language.lua
     Version: 1.0.0
 
-    Alle lokalisierbaren Strings fuer Mini-Schach.
+    Alle lokalisierbaren Strings für Azeroth Gambit.
     Zugriff: local L = ArcadiaNexus.GetLocaleTable("CHESS")
 ]]
 
 -- ============================================================
 -- DEUTSCH (deDE)
 -- ============================================================
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RegisterLocale("CHESS", "deDE", {
 
-    -- Figurennamen (Renderer: Tooltip + CaptureBar + SettingsPanel)
+    -- Figurennamen (Renderer: Tooltip, SettingsPanel)
     piece_king      = "König",
     piece_queen     = "Dame",
     piece_rook      = "Turm",
@@ -29,35 +30,43 @@ ArcadiaNexus.RegisterLocale("CHESS", "deDE", {
     btn_new_game    = "Neues Spiel",
     btn_start       = "Spiel starten",
 
-    -- Info-Boxen (Renderer)
-    box_moves       = "Züge",
-    box_captured    = "Geschlagen",
+    -- Spielstand (Slot-Menü, Roadmap 1.25)
+    menu_title      = "Azeroth Gambit",
+    slot_info       = "Zug %d · %s",
+    slot_turn_ai    = "KI am Zug",
+    slot_invalid    = "Ungültiger Spielstand",
 
-    -- Status-Texte (Renderer)
-    status_checkmate = "|cffff4444Schachmatt!|r",
-    status_stalemate = "|cffaaaaaa Patt!|r",
-    status_check     = "|cffffff00Schach!|r",
-    status_ai_turn   = "|cffaaaaaa KI denkt...|r",
-    status_move      = "|cffaaaaaa Zug:|r %d",
-
-    -- Hint (Renderer)
-    hint_start      = "|cffaaaaaa Wähle eine Schwierigkeit um zu starten.|r",
-
-    -- Capture Bars (Renderer)
-    capture_taken   = "|cffffff00Geschlagen:|r",
-    capture_lost    = "|cffff4444Verloren:|r",
+    -- Schild und Kopfzeile (Renderer)
+    status_move          = "Zug %d",
+    status_your_turn     = "Du bist am Zug",
+    status_ai_turn       = "Der Feldherr denkt …",
+    status_check         = "|cffff6a4aSchach!|r Du bist am Zug",
+    status_checkmate     = "|cffff6a4aSchachmatt!|r",
+    status_stalemate     = "Patt",
+    status_material      = "Remis",
+    status_resigned      = "Die Partie ist aufgegeben",
+    status_versus        = "Gegen %s: Du bist am Zug",
+    status_opponent_turn = "%s ist am Zug",
+    opponent             = "Dein Gegner",
+    hint_start           = "Schwierigkeit wählen und starten",
 
     -- Game Over Overlay (Renderer)
     result_win      = "|cffffd700Sieg!|r",
-    result_win_sub  = "Du hast den Horde-König geschlagen!\nZüge: ",
+    result_win_sub  = "Der dunkle König fällt!\nZüge: ",
     result_loss     = "Niederlage!",
-    result_loss_sub = "Der Horde-König hat gewonnen.\nZüge: ",
+    result_loss_sub = "Dein König ist gefallen.\nZüge: ",
     result_draw     = "|cffaaaaaa Patt!|r",
     result_draw_sub = "Unentschieden – kein legaler Zug möglich.",
+    result_material     = "|cffaaaaaaRemis!|r",
+    result_material_sub = "Unentschieden – mit diesen Figuren ist kein Matt mehr möglich.",
+    result_repetition_sub = "Dreimal dieselbe Stellung.",
+    result_fifty_sub    = "50 Züge ohne Schlagen und Bauernzug.",
     result_mp_win      = "|cffffd700Sieg!|r",
     result_mp_win_sub  = "Schachmatt – dein Gegner ist besiegt.\nZüge: ",
+    result_mp_win_resign = "Dein Gegner hat aufgegeben.\nZüge: ",
     result_mp_loss     = "Niederlage!",
     result_mp_loss_sub = "Schachmatt – dein König ist gefallen.\nZüge: ",
+    result_mp_loss_resign = "Du hast aufgegeben.\nZüge: ",
 
     -- Settings-Panel: Box-Titel
     box_legend      = "Figuren-Übersicht",
@@ -92,14 +101,12 @@ ArcadiaNexus.RegisterLocale("CHESS", "deDE", {
     sound_loss           = "Spiel verloren",
 
     -- Settings-Panel: Anleitung
-    guide_1 = "Du spielst die Allianz (unten). Die KI spielt die Horde (oben).",
-    guide_2 = "Klicke eine eigene Figur an, danach ein grünes Feld zum Ziehen.",
-    guide_3 = "Schlagen: ziehe auf ein Feld mit einer gegnerischen Figur.",
-    guide_4 = "Schachmatt gewinnt. Patt endet unentschieden. Aufgabe zählt als Niederlage.",
-    guide_5 = "Im Mehrspieler-Tab spielst du gegen einen Menschen: Sitz 1 Allianz (unten), Sitz 2 Horde (oben). Keine KI.",
+    guide_1 = "Du führst das helle Heer (unten). Der Feldherr führt das dunkle Heer (oben).",
+    guide_2 = "Klicke eine eigene Figur an, danach ein Feld mit Messingknopf zum Ziehen.",
+    guide_3 = "Schlagen: ziehe auf eine gegnerische Figur mit roten Ecken.",
+    guide_4 = "Schachmatt gewinnt. Patt endet unentschieden, ebenso wenn nur noch die Könige und höchstens ein Springer übrig sind. Auch dreimal dieselbe Stellung oder 50 Züge ohne Schlagen und Bauernzug sind Remis.",
+    guide_5 = "Im Mehrspieler-Tab spielst du gegen einen Menschen: Sitz 1 führt das helle Heer und beginnt, Sitz 2 das dunkle. Dein Heer steht immer unten. Keine KI.",
 
-    -- Reset
-    btn_reset       = "Reset",
 })
 
 -- ============================================================
@@ -124,35 +131,43 @@ ArcadiaNexus.RegisterLocale("CHESS", "enUS", {
     btn_new_game    = "New Game",
     btn_start       = "Start Game",
 
-    -- Info boxes (Renderer)
-    box_moves       = "Moves",
-    box_captured    = "Captured",
+    -- Save slot (slot menu, roadmap 1.25)
+    menu_title      = "Azeroth Gambit",
+    slot_info       = "Move %d · %s",
+    slot_turn_ai    = "AI to move",
+    slot_invalid    = "Invalid save",
 
-    -- Status texts
-    status_checkmate = "|cffff4444Checkmate!|r",
-    status_stalemate = "|cffaaaaaa Stalemate!|r",
-    status_check     = "|cffffff00Check!|r",
-    status_ai_turn   = "|cffaaaaaa AI thinking...|r",
-    status_move      = "|cffaaaaaa Move:|r %d",
-
-    -- Hint
-    hint_start      = "|cffaaaaaa Choose a difficulty to start.|r",
-
-    -- Capture bars
-    capture_taken   = "|cffffff00Captured:|r",
-    capture_lost    = "|cffff4444Lost:|r",
+    -- Sign and header (Renderer)
+    status_move          = "Move %d",
+    status_your_turn     = "Your move",
+    status_ai_turn       = "The general is thinking …",
+    status_check         = "|cffff6a4aCheck!|r Your move",
+    status_checkmate     = "|cffff6a4aCheckmate!|r",
+    status_stalemate     = "Stalemate",
+    status_material      = "Draw",
+    status_resigned      = "The game was resigned",
+    status_versus        = "Against %s: your move",
+    status_opponent_turn = "%s to move",
+    opponent             = "Your opponent",
+    hint_start           = "Choose a difficulty and start",
 
     -- Game Over
     result_win      = "|cffffd700Victory!|r",
-    result_win_sub  = "You defeated the Horde King!\nMoves: ",
+    result_win_sub  = "The dark king falls!\nMoves: ",
     result_loss     = "Defeat!",
-    result_loss_sub = "The Horde King has won.\nMoves: ",
+    result_loss_sub = "Your king has fallen.\nMoves: ",
     result_draw     = "|cffaaaaaa Draw!|r",
     result_draw_sub = "Stalemate – no legal move possible.",
+    result_material     = "|cffaaaaaaDraw!|r",
+    result_material_sub = "Neither side has enough pieces left for checkmate.",
+    result_repetition_sub = "The same position occurred three times.",
+    result_fifty_sub    = "50 moves without a capture or pawn move.",
     result_mp_win      = "|cffffd700Victory!|r",
     result_mp_win_sub  = "Checkmate – your opponent is defeated.\nMoves: ",
+    result_mp_win_resign = "Your opponent resigned.\nMoves: ",
     result_mp_loss     = "Defeat!",
     result_mp_loss_sub = "Checkmate – your king has fallen.\nMoves: ",
+    result_mp_loss_resign = "You resigned.\nMoves: ",
 
     -- Settings boxes
     box_legend      = "Piece Overview",
@@ -187,12 +202,10 @@ ArcadiaNexus.RegisterLocale("CHESS", "enUS", {
     sound_loss           = "Game lost",
 
     -- Guide
-    guide_1 = "You play Alliance (bottom). The AI plays Horde (top).",
-    guide_2 = "Click one of your pieces, then a highlighted square to move.",
-    guide_3 = "Captures: move onto a square occupied by an enemy piece.",
-    guide_4 = "Checkmate wins. Stalemate is a draw. Resigning counts as a loss.",
-    guide_5 = "On the Multiplayer tab you face another player: seat 1 Alliance (bottom), seat 2 Horde (top). No AI.",
+    guide_1 = "You lead the light army (bottom). The general leads the dark army (top).",
+    guide_2 = "Click one of your pieces, then a square with a brass knob to move.",
+    guide_3 = "Captures: move onto an enemy piece with red corners.",
+    guide_4 = "Checkmate wins. Stalemate is a draw, and so is a board with only the kings and at most one knight left. The same position three times or 50 moves without a capture or pawn move is a draw as well.",
+    guide_5 = "On the Multiplayer tab you face another player: seat 1 leads the light army and moves first, seat 2 leads the dark one. Your army is always at the bottom. No AI.",
 
-    -- Reset
-    btn_reset       = "Reset",
 })

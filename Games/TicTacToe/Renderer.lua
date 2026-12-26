@@ -1,32 +1,27 @@
 -- ============================================================
 --  ArcadiaNexus
 --  Games/TicTacToe/Renderer.lua
---  Version: 3.0.0  (gemeinsames Blueprint-v2-Layout)
+--  Version: 4.0.0  (Wirtshaustisch, docs/GDD/TicTacToe/01_GDD.md)
 --
 --  Layout-Strategie:
 --    - self.frame bleibt der panelgroße Lifecycle-Container
 --    - Alle Layout-Elemente sitzen auf einem zentrierten 600x498-Canvas
---    - CENTER-Ankern für Spielfeld, Border, Logo
---    - HUD (Zug-Anzeige) über dem Spielfeld
+--    - Tischplatte (560x436) mit eingemalter Brettplatte, darauf Feldmulden und Steine
+--    - Seitenstreifen neben dem Brett: links eigener Stein, rechts der Gegner, darunter je zwei Siegel (Serie)
+--    - Rahmen 620x514 über allem, Zuganzeige und Remis in seiner Kopfzeile
 --    - Controls-Leiste am BOTTOM des Canvas
---      Links:  Dropdown Grid-Größe
---      Mitte:  Start / Beenden Button (togglend)
---      Rechts: Dropdown Schwierigkeit
---    - Border als eigener Frame (FrameLevel +10 über _fieldFrame)
 --    - Logo via UI.CreateGameLogo (IDLE-Zustand)
 --
 --  Spielstart:
 --    Auswahl über Dropdowns (Grid-Größe + Schwierigkeit),
 --    dann explizit über Start-Button. Kein Auto-Start mehr.
---
---  Unverändert übernommen:
---    ApplySymbol, RenderBoard, UpdateBoard,
---    HighlightWinningLine, ShowGameOver
 -- ============================================================
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.TTT_Renderer = {}
 local R = ArcadiaNexus.TTT_Renderer
+
+local ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\TicTacToe\\assets\\"
 
 local function CreateCellPool()
     local poolParentRef = nil
@@ -34,39 +29,42 @@ local function CreateCellPool()
         name = "TicTacToe.Cells",
         create = function(poolParent)
             poolParentRef = poolParent
-            local btn = CreateFrame("Button", nil, poolParent, "BackdropTemplate")
-            btn:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-            local text = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-            text:SetPoint("CENTER")
-            btn.text = text
-            local atlTex = btn:CreateTexture(nil, "ARTWORK")
-            atlTex:Hide()
-            btn.atlTex = atlTex
+            local btn = CreateFrame("Button", nil, poolParent)
+            local cell = btn:CreateTexture(nil, "BACKGROUND")
+            cell:SetTexture(ASSET .. "ttt_cell", "CLAMP", "CLAMP", "TRILINEAR")
+            cell:SetAllPoints(btn)
+            -- Schein in der Mulde (letzter Zug, Gewinnreihe), deckungsgleich mit ttt_cell
+            local tint = btn:CreateTexture(nil, "BORDER")
+            tint:SetTexture(ASSET .. "ttt_fx_glow", "CLAMP", "CLAMP", "TRILINEAR")
+            tint:SetAllPoints(btn)
+            tint:Hide()
+            btn.tint = tint
+            local dust = btn:CreateTexture(nil, "BORDER", nil, 1)
+            dust:SetTexture(ASSET .. "ttt_fx_dust", "CLAMP", "CLAMP", "TRILINEAR")
+            dust:SetPoint("CENTER")
+            dust:Hide()
+            btn.dust = dust
+            local stone = btn:CreateTexture(nil, "ARTWORK")
+            stone:SetPoint("CENTER")
+            stone:Hide()
+            btn.stone = stone
             return btn
         end,
         onRelease = function(btn)
+            ArcadiaNexus.GameLoop.StopAnimation(btn)
             btn:Hide()
             btn:ClearAllPoints()
             btn:Enable()
             btn:SetScript("OnClick", nil)
             btn:SetScript("OnEnter", nil)
             btn:SetScript("OnLeave", nil)
-            btn:SetBackdropColor(0.15, 0.15, 0.15, 1)
-            btn:SetAlpha(1)
-            btn:SetScale(1)
-            if btn._popAnim then
-                btn._popAnim:Stop()
-            end
             btn._gridX = nil
             btn._gridY = nil
             btn._hovering = nil
-            if btn.text then btn.text:SetText("") end
-            if btn.atlTex then
-                btn.atlTex:Hide()
-                btn.atlTex:SetTexture(nil)
-                btn.atlTex:SetTexCoord(0, 1, 0, 1)
-                btn.atlTex:SetVertexColor(1, 1, 1, 1)
-            end
+            btn.tint:Hide()
+            btn.dust:Hide()
+            btn.stone:Hide()
+            btn.stone:SetAlpha(1)
             if poolParentRef then btn:SetParent(poolParentRef) end
         end,
     })
@@ -76,32 +74,34 @@ end
 -- CFG – alle Layout-Konstanten zentral (Upvalue-Limit: max 60)
 -- ============================================================
 local CFG = {
-    board_size   = 430,
+    board_size   = 420,          -- Brettplatte im Tischbild: x 70-490, y 8-428
     field_ofs_x  = 0,
-    field_ofs_y  = 15,
-    bg_w         = 750,
-    bg_h         = 500,
-    bg_ofs_x     = 0,
-    bg_ofs_y     = 0,
-    bg_alpha     = 1.0,
-    border_w     = 795,
-    border_h     = 545,
-    border_ofs_x = 0,
-    border_ofs_y = 0,
-    logo_w       = 321,
-    logo_h       = 333,
+    field_ofs_y  = -5,
+    table_w      = 560,
+    table_h      = 436,
+    stone_fill   = 0.86,         -- Anteil des Steins am Feld
+    drop_time    = 0.18,
+    drop_scale   = 1.30,
+    dust_time    = 0.35,
+    win_step     = 0.12,         -- Abstand, in dem die Steine der Gewinnreihe aufleuchten
+    beam_h       = 30,
+    frame_w      = 620,          -- Rahmen um das ganze Fenster, Öffnung = Tisch
+    frame_h      = 514,
+    -- Seitenstreifen, Lage im Tisch
+    side_you_x   = 32,
+    side_foe_x   = 528,
+    side_y       = 170,
+    seal_y       = 225,
+    seal_dx      = 16,
+    seal_size    = 30,
+    own_size     = 56,
+    foe_size     = 60,
+    logo_w       = 300,
+    logo_h       = 300,
     logo_ofs_x   = 0,
-    logo_ofs_y   = 15,
-    hud_turn_w     = 200,
-    hud_turn_h     = 26,
-    hud_turn_x     = -150,
-    hud_turn_y     = 228,
-    hud_turn_alpha = 0.75,
-    hud_series_w     = 180,
-    hud_series_h     = 26,
-    hud_series_x     = 196,
-    hud_series_y     = 228,
-    hud_series_alpha = 0.75,
+    logo_ofs_y   = 0,
+    hud_y        = 235,          -- Mitte der Kopfzeile des Rahmens
+    hud_draws_x  = 240,
     dd_w         = 110,
     btn_w        = 144,
     btn_h        = 32,
@@ -109,23 +109,17 @@ local CFG = {
     sound_draw   = 8959,
     sound_loss   = 847,
     sound_place  = 856,
-    text_symbol_fill = 0.70,
+    ghost_alpha  = 0.38,
+    tint_last    = { 1, 0.75, 0.25, 0.80 },
+    tint_win     = { 1, 0.82, 0.35, 1 },
+    tint_loss    = { 1, 0.22, 0.15, 1 },
+    beam_win     = { 1, 0.85, 0.40 },
+    beam_loss    = { 1, 0.30, 0.20 },
+    dust_color   = { 0.85, 0.72, 0.55 },
 }
 
--- ============================================================
--- ASSET-PFADE
--- ============================================================
-local TTT_ASSETS = {
-    bg     = "Interface\\AddOns\\ArcadiaNexus\\Games\\TicTacToe\\assets\\background\\background_tictactoe",
-    logo   = "Interface\\AddOns\\ArcadiaNexus\\Games\\TicTacToe\\assets\\logo\\logo_tictactoe",
-    border = "Interface\\AddOns\\ArcadiaNexus\\Games\\TicTacToe\\assets\\border\\border_tictactoe",
-}
-
--- ============================================================
--- LAYOUT-KONSTANTEN
--- ============================================================
-
-
+local LOGO = ASSET .. "ttt_logo"
+local FOE = { easy = "ttt_foe_kobold", normal = "ttt_foe_goblin", hard = "ttt_foe_mage" }
 
 -- ============================================================
 -- SOUNDS
@@ -146,9 +140,7 @@ end
 R.frame         = nil
 R._canvas       = nil
 R._fieldFrame   = nil
-R._bgTex        = nil
-R._borderFrame  = nil
-R._borderTex    = nil
+R._tableFrame   = nil
 R._logoTex      = nil
 R.state         = "IDLE"
 
@@ -158,14 +150,17 @@ R.boardSize       = 3
 R.boardPixelSize  = 0
 R.boardStartX     = 0
 R.boardStartY     = 0
-R.winLineFrame    = nil
-R.winLineTexture  = nil
+R._winFrame       = nil
+R._beam           = nil
+R._winKey         = nil
+R._lit            = {}
 R.lastResult      = nil
 
 -- Controls
 R._startBtn       = nil
-R._hintFS         = nil
 R._hudFS          = nil
+R._drawsFS        = nil
+R._side           = nil
 
 -- Dropdown-State (persistiert zwischen Runden)
 R._lastGridSize   = 3
@@ -174,44 +169,31 @@ R._lastDifficulty = "easy"
 R._lastStarter    = "you"
 
 -- ============================================================
--- SYMBOL-HELPER (unverändert)
+-- STEINE
 -- ============================================================
-local function ApplySymbol(btn, symbolDef, alpha)
-    alpha = alpha or 1
-    if not symbolDef then
-        btn.text:SetText("")
-        btn.atlTex:Hide()
+local function ApplySymbol(btn, symbol, alpha)
+    local stone = btn.stone
+    if not symbol then
+        stone:Hide()
         return
     end
-    if symbolDef.mode == "TEXT" then
-        btn.atlTex:Hide()
-        local h = btn:GetHeight() or 40
-        local size = math.floor(h * (CFG.text_symbol_fill or 0.70))
-        if size < 22 then size = 22 end
-        local path = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
-        btn.text:SetFont(path, size, "OUTLINE")
-        btn.text:SetText(symbolDef.text or "")
-        btn.text:SetTextColor(symbolDef.r or 1, symbolDef.g or 1, symbolDef.b or 1, alpha)
-    elseif symbolDef.mode == "SPRITE" then
-        btn.text:SetText("")
-        btn.atlTex:SetTexture(symbolDef.path)
-        btn.atlTex:SetTexCoord(symbolDef.left, symbolDef.right, symbolDef.top, symbolDef.bottom)
-        btn.atlTex:SetVertexColor(1, 1, 1, alpha)
-        btn.atlTex:Show()
-    else
-        btn.text:SetText("")
-        btn.atlTex:Hide()
-    end
+    stone:SetTexture(symbol.path, "CLAMP", "CLAMP", "TRILINEAR")
+    stone:SetTexCoord(symbol.left or 0, symbol.right or 1, symbol.top or 0, symbol.bottom or 1)
+    stone:SetAlpha(alpha or 1)
+    stone:Show()
 end
 
-local function ResolveSymbols()
-    if ArcadiaNexus.TicTacToeSymbolResolver then
-        return ArcadiaNexus.TicTacToeSymbolResolver:Resolve()
+local function ResolveSymbols(board)
+    return ArcadiaNexus.TicTacToeSymbolResolver:Resolve(board and board.localSeat)
+end
+
+local function SetTint(btn, color)
+    if color then
+        btn.tint:SetVertexColor(color[1], color[2], color[3], color[4])
+        btn.tint:Show()
+    else
+        btn.tint:Hide()
     end
-    return {
-        player1 = { mode = "TEXT", text = "X", r = 0.20, g = 0.60, b = 1.00 },
-        player2 = { mode = "TEXT", text = "O", r = 1.00, g = 0.25, b = 0.25 },
-    }
 end
 
 local function CellCanPlay(board, x, y)
@@ -226,7 +208,7 @@ local function CellCanPlay(board, x, y)
 end
 
 local function HoverSymbol(board)
-    local symbols = ResolveSymbols()
+    local symbols = ResolveSymbols(board)
     local seat = board and board.localSeat or 1
     if seat == 2 then
         return symbols.player2
@@ -234,21 +216,29 @@ local function HoverSymbol(board)
     return symbols.player1
 end
 
-local function PlayCellPop(btn)
-    if not btn then return end
-    if btn._popAnim then
-        btn._popAnim:Stop()
-    else
-        local ag = btn:CreateAnimationGroup()
-        local fade = ag:CreateAnimation("Alpha")
-        fade:SetFromAlpha(0.45)
-        fade:SetToAlpha(1)
-        fade:SetDuration(0.18)
-        fade:SetSmoothing("OUT")
-        btn._popAnim = ag
-    end
-    btn:SetAlpha(1)
-    btn._popAnim:Play()
+--- Der Stein fällt aufs Brett (drop_scale auf normale Größe, am Ende schneller), danach staubt es kurz.
+--- Solange liegt das Feld über seinen Nachbarn, damit Stein und Staub nicht abgeschnitten werden.
+local function PlayDrop(btn)
+    local stone, dust, size, elapsed = btn.stone, btn.dust, btn._stoneSize, 0
+    local level = btn:GetParent():GetFrameLevel() + 1
+    local c = CFG.dust_color
+    dust:Hide()
+    btn:SetFrameLevel(level + 3)
+    stone:SetSize(size * CFG.drop_scale, size * CFG.drop_scale)
+    ArcadiaNexus.GameLoop.Animate(btn, function(dt)
+        elapsed = elapsed + dt
+        local p = math.min(1, elapsed / CFG.drop_time)
+        local s = size * (CFG.drop_scale - (CFG.drop_scale - 1) * p * p)
+        stone:SetSize(s, s)
+        if p < 1 then return true end
+        local q = math.min(1, (elapsed - CFG.drop_time) / CFG.dust_time)
+        local d = size * (1.05 + 0.60 * q)
+        dust:SetSize(d, d)
+        dust:SetVertexColor(c[1], c[2], c[3], 0.85 * (1 - q))
+        dust:SetShown(q < 1)
+        if q >= 1 then btn:SetFrameLevel(level) end
+        return q < 1
+    end)
 end
 
 -- ============================================================
@@ -257,33 +247,32 @@ end
 function R:Init()
     self:_CreateMainFrame()
     self:_CreateFieldFrame()
-    self:_CreateBackground()
-    self:_CreateBorderFrame()
     self:_CreateLogo()
+    self:_CreateSides()
     self:_CreateHUD()
     self:_CreateControls()
     self:EnterIdleState()
 
     local Engine = ArcadiaNexus.Engine
 
-    Engine:On("GAME_STARTED", function(board)
+    Engine:On("TTT_GAME_STARTED", function(board)
         R.state = "PLAYING"
         R:OnGameStarted(board)
     end)
 
-    Engine:On("BOARD_UPDATED", function()
+    Engine:On("TTT_BOARD_UPDATED", function()
         R:UpdateBoard()
     end)
 
-    Engine:On("GAME_OVER", function(result)
+    Engine:On("TTT_GAME_OVER", function(result)
         R:ShowGameOver(result)
     end)
 
-    Engine:On("WIN_LINE", function(line)
+    Engine:On("TTT_WIN_LINE", function(line)
         R:HighlightWinningLine(line)
     end)
 
-    Engine:On("GAME_STOPPED", function()
+    Engine:On("TTT_GAME_STOPPED", function()
         R:EnterIdleState()
     end)
 end
@@ -293,8 +282,8 @@ end
 -- ============================================================
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
 
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
@@ -325,135 +314,176 @@ end
 function R:_CreateFieldFrame()
     if self._fieldFrame then return end
     local canvas = self._canvas
-    local ff = CreateFrame("Frame", nil, canvas, "BackdropTemplate")
+
+    local tableFrame = CreateFrame("Frame", nil, canvas)
+    tableFrame:SetSize(CFG.table_w, CFG.table_h)
+    tableFrame:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
+    local tex = tableFrame:CreateTexture(nil, "BACKGROUND")
+    tex:SetTexture(ASSET .. "ttt_table", "CLAMP", "CLAMP", "TRILINEAR")   -- quadratische Datei, hier auf 560x436 gezogen
+    tex:SetAllPoints(tableFrame)
+    self._tableFrame = tableFrame
+
+    local ff = CreateFrame("Frame", nil, canvas)
     ff:SetSize(CFG.board_size, CFG.board_size)
-    ff:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    ff:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-    ff:SetBackdropColor(0.10, 0.10, 0.14, 0)
-    ff:SetBackdropBorderColor(0, 0, 0, 0)
+    ff:SetPoint("CENTER", tableFrame, "CENTER", 0, 0)
+    ff:SetFrameLevel(tableFrame:GetFrameLevel() + 1)
     self._fieldFrame = ff
-end
 
-function R:_CreateBackground()
-    local ff  = self._fieldFrame
-    local tex = ff:CreateTexture(nil, "BACKGROUND", nil, -1)
-    tex:SetTexture(TTT_ASSETS.bg)
-    tex:SetSize(CFG.bg_w, CFG.bg_h)
-    tex:SetPoint("CENTER", ff, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    tex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = tex
-end
-
-function R:_CreateBorderFrame()
-    local ff          = self._fieldFrame
-    local borderFrame = CreateFrame("Frame", nil, self._canvas)
-    borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    borderFrame:SetPoint("CENTER", ff, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    borderFrame:SetFrameLevel(ff:GetFrameLevel() + 10)
-
-    local tex = borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetTexture(TTT_ASSETS.border)
-    tex:SetAllPoints(borderFrame)
-
-    self._borderFrame = borderFrame
-    self._borderTex   = tex
-
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateGoldGridFrame then
-        self._goldGrid = UI.CreateGoldGridFrame(self._canvas, ff)
-    end
+    -- Rahmen über dem Tisch, die Anzeigen liegen in seiner Kopfzeile
+    local border = CreateFrame("Frame", nil, canvas)
+    border:SetSize(CFG.frame_w, CFG.frame_h)
+    border:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+    border:SetFrameLevel(tableFrame:GetFrameLevel() + 15)
+    local borderTex = border:CreateTexture(nil, "ARTWORK")
+    borderTex:SetTexture(ASSET .. "ttt_frame", "CLAMP", "CLAMP", "TRILINEAR")
+    borderTex:SetAllPoints(border)
+    self._borderFrame = border
 end
 
 function R:_CreateLogo()
     local UI = ArcadiaNexus.UI
     self._logoTex = UI.CreateGameLogo(
         self._fieldFrame,
-        TTT_ASSETS.logo,
+        LOGO,
         { w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_ofs_x, y = CFG.logo_ofs_y }
     )
 end
 
 -- ============================================================
--- HUD (Zug-Anzeige)
+-- SEITENSTREIFEN (eigener Stein, Gegner, Siegel der Serie)
 -- ============================================================
-function R:_CreateHUD()
-    if self._turnBox then return end
-    local UI = ArcadiaNexus.UI
-    local canvas = self._canvas
-    local L = ArcadiaNexus.GetLocaleTable("TICTACTOE")
+function R:_CreateSides()
+    if self._side then return end
+    local side = CreateFrame("Frame", nil, self._canvas)
+    side:SetAllPoints(self._tableFrame)
+    side:SetFrameLevel(self._tableFrame:GetFrameLevel() + 1)
+    self._side = side
 
-    local hintFS = canvas:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hintFS:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    hintFS:SetTextColor(0.80, 0.80, 0.70)
-    hintFS:SetJustifyH("CENTER")
-    hintFS:SetText("")
-    self._hintFS = hintFS
-
-    if not UI or not UI.CreateHudStatBox then return end
-    self._turnBox, self._hudFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_turn_w, h = CFG.hud_turn_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_turn_x, y = CFG.hud_turn_y,
-        alpha = CFG.hud_turn_alpha,
-        text = L["lbl_your_turn"] or "Du bist dran",
-        shown = false,
-    })
-    self._seriesBox, self._seriesFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_series_w, h = CFG.hud_series_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_series_x, y = CFG.hud_series_y,
-        alpha = CFG.hud_series_alpha,
-        text = "0 : 0",
-        shown = false,
-    })
+    local function Image(size, x, y)
+        local tex = side:CreateTexture(nil, "ARTWORK")
+        tex:SetSize(size, size)
+        tex:SetPoint("CENTER", side, "TOPLEFT", x, -y)
+        return tex
+    end
+    self._ownStone = Image(CFG.own_size, CFG.side_you_x, CFG.side_y)
+    self._foe = Image(CFG.foe_size, CFG.side_foe_x, CFG.side_y)
+    self._seals = { you = {}, opp = {} }
+    for who, x in pairs({ you = CFG.side_you_x, opp = CFG.side_foe_x }) do
+        for i = 1, 2 do
+            self._seals[who][i] = Image(CFG.seal_size, x + (i * 2 - 3) * CFG.seal_dx, CFG.seal_y)
+        end
+    end
+    self._foeAnim = CreateFrame("Frame", nil, side)
 end
 
-function R:_SetHudVisible(visible)
-    if self._turnBox then
-        if visible then self._turnBox:Show() else self._turnBox:Hide() end
-    end
+--- Neu gewonnenes Siegel: kurz groß, dann auf normale Größe.
+function R:_PopSeal(tex)
+    local elapsed = 0
+    ArcadiaNexus.GameLoop.Animate(self._side, function(dt)
+        elapsed = elapsed + dt
+        local p = math.min(1, elapsed / 0.3)
+        local s = CFG.seal_size * (1.9 - 0.9 * p)
+        tex:SetSize(s, s)
+        return p < 1
+    end)
+end
+
+--- Im Spiel gegen die KI sitzt rechts die Figur der Schwierigkeit, im Mehrspieler liegt dort der Stein des Gegners.
+function R:_RefreshSides(board)
     local E = ArcadiaNexus.TTT_Engine
-    local mp = E and E.mode and E.mode ~= "hotseat"
-    if self._seriesBox then
-        if visible and not mp then self._seriesBox:Show() else self._seriesBox:Hide() end
+    local mp = E.mode ~= "hotseat"
+    local symbols = ResolveSymbols(board)
+    local second = board and board.localSeat == 2
+    local own, other = symbols.player1, symbols.player2
+    if second then own, other = other, own end
+    self._ownStone:SetTexture(own.path, "CLAMP", "CLAMP", "TRILINEAR")
+    local size = mp and CFG.own_size or CFG.foe_size
+    self._foe:SetSize(size, size)
+    if mp then
+        self._foe:SetTexture(other.path, "CLAMP", "CLAMP", "TRILINEAR")
+    else
+        local diff = E.activeConfig and E.activeConfig.aiDifficulty or self._lastDifficulty
+        self._foe:SetTexture(ASSET .. (FOE[diff] or FOE.normal), "CLAMP", "CLAMP", "TRILINEAR")
+    end
+
+    local series = E:GetSeries()
+    for who, seals in pairs(self._seals) do
+        local won = E.activeGame and series[who] or 0
+        for i, tex in ipairs(seals) do
+            local full = won >= i
+            tex:SetShown(not mp)
+            tex:SetTexture(ASSET .. (full and "ttt_seal_won" or "ttt_seal_empty"), "CLAMP", "CLAMP", "TRILINEAR")
+            if full and tex._full == false and not mp then self:_PopSeal(tex) end
+            tex._full = full
+        end
     end
 end
 
-function R:_RefreshSeriesHud()
-    local E = ArcadiaNexus.TTT_Engine
-    local mp = E and E.mode and E.mode ~= "hotseat"
-    if not self._seriesBox then return end
-    if mp or not E or not E.GetSeries then
-        self._seriesBox:Hide()
+--- Der Gegner wippt, solange die KI überlegt.
+function R:_SetThinking(on)
+    if self._thinking == on then return end
+    self._thinking = on
+    local function Place(y)
+        self._foe:SetPoint("CENTER", self._side, "TOPLEFT", CFG.side_foe_x, -CFG.side_y + y)
+    end
+    if not on then
+        ArcadiaNexus.GameLoop.StopAnimation(self._foeAnim)
+        Place(0)
         return
     end
-    local s = E:GetSeries()
-    if self._seriesFS and s then
-        local L=ArcadiaNexus.GetLocaleTable("TICTACTOE")
-        self._seriesFS:SetText(string.format(L.hud_series_detail,s.you or 0,s.opp or 0,s.draws or 0))
-    end
-    self._seriesBox:Show()
+    local elapsed = 0
+    ArcadiaNexus.GameLoop.Animate(self._foeAnim, function(dt)
+        elapsed = elapsed + dt
+        Place(3 * math.abs(math.sin(elapsed * 8)))
+        return true
+    end)
 end
+
+-- ============================================================
+-- HUD (Zug-Anzeige und Remis in der Kopfzeile des Rahmens)
+-- ============================================================
+function R:_CreateHUD()
+    if self._hudFS then return end
+    local border = self._borderFrame
+    local turn = border:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    turn:SetPoint("CENTER", self._canvas, "CENTER", 0, CFG.hud_y)
+    self._hudFS = turn
+    local draws = border:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    draws:SetPoint("RIGHT", self._canvas, "CENTER", CFG.hud_draws_x, CFG.hud_y)
+    self._drawsFS = draws
+end
+
+function R:_ClearHud()
+    self._hudFS:SetText("")
+    self._drawsFS:SetText("")
+    self:_SetThinking(false)
+end
+
+local RESULT_TEXT = { WIN = "lbl_win", LOSS = "lbl_loss", DRAW = "lbl_draw" }
 
 function R:_RefreshTurnHud(board)
     local L = ArcadiaNexus.GetLocaleTable("TICTACTOE")
     local E = ArcadiaNexus.TTT_Engine
-    self:_RefreshSeriesHud()
-    if not self._hudFS then return end
-    if not board or board.gameOver then
-        if self._turnBox then self._turnBox:Hide() end
+    if not board then
+        self:_ClearHud()
         return
     end
-    local mp = E and E.mode and E.mode ~= "hotseat"
-    if self._turnBox then self._turnBox:Show() end
+    self:_RefreshSides(board)
+    local mp = E.mode ~= "hotseat"
+    self._drawsFS:SetText(mp and "" or string.format(L.hud_draws, E:GetSeries().draws or 0))
     local myTurn = board.turn == (board.localSeat or 1)
-    if myTurn and not (not mp and E and E._busy) then
-        self._hudFS:SetText(L["lbl_your_turn"] or "Du bist dran")
+    local thinking = false
+    if board.gameOver then
+        self._hudFS:SetText(L[RESULT_TEXT[board.result]] or "")
+    elseif myTurn and (mp or not E._busy) then
+        self._hudFS:SetText(L["lbl_your_turn"])
     elseif mp then
-        self._hudFS:SetText(L["lbl_opp_turn"] or "Gegner ist dran")
+        self._hudFS:SetText(L["lbl_opp_turn"])
     else
-        self._hudFS:SetText(L["lbl_ai_turn"] or "KI denkt nach...")
+        self._hudFS:SetText(L["lbl_ai_turn"])
+        thinking = true
     end
+    self:_SetThinking(thinking)
 end
 
 -- ============================================================
@@ -593,8 +623,7 @@ function R:_CreateControls()
         local E = ArcadiaNexus.TTT_Engine
         if not E then return end
         if E.mode=="hotseat" and E.activeGame then
-            if E.state=="RESULT" and E:IsSeriesOver() then E:StartGame(R:_HotseatConfig())
-            else R:RequestExit() end
+            R:RequestExit()
             return
         end
         if R.state == "PLAYING" and E.mode and E.mode ~= "hotseat" then
@@ -632,6 +661,7 @@ function R:_CreateControls()
         function(key)
             if ArcadiaNexus.TTT_Engine.activeConfig then return end
             R._lastDifficulty = key
+            R:_RefreshSides()
         end,
         { title = L["tip_diff_title"] or L["lbl_difficulty"], text = L["tip_diff"] }
     )
@@ -684,9 +714,7 @@ function R:RequestExit()
     local game,sid=E.activeGame,E._sessionId
     local L=ArcadiaNexus.GetLocaleTable("TICTACTOE")
     local GR=ArcadiaNexus.GameRegistry
-    if GR and GR._confirm and GR._confirm.gameId=="TICTACTOE" and GR._confirm.sessionId==sid then
-        GR._confirm.parent=self._fieldFrame
-    end
+    if GR and GR.SetConfirmParent then GR.SetConfirmParent("TICTACTOE",sid,self._fieldFrame) end
     local owner={gameId="TICTACTOE",sessionId=sid,identity=game}
     UI.ShowChoicePopup({parent=self._fieldFrame,owner=owner,title=L.confirm_exit,body=L.confirm_exit_body,buttons={
         {label=L.btn_exit,onClick=function()
@@ -705,7 +733,18 @@ function R:RequestExit()
     }})
 end
 
+--- Die eigene Rückfrage „Spiel beenden?“ gilt der laufenden Runde. Beendet die KI die Runde, solange sie offen ist,
+--- schließt sie sich und zählt als „Abbrechen“ (N-080). Rückfragen der Navigation bleiben.
+function R:_DropExitConfirm()
+    local UI,GR=ArcadiaNexus.UI,ArcadiaNexus.GameRegistry
+    local owner=UI.ChoicePopupOwner and UI.ChoicePopupOwner(self._fieldFrame)
+    if not owner or ArcadiaNexus.TTT_Engine.mode~="hotseat" or owner.gameId~="TICTACTOE" or owner.kind=="navigation" then return end
+    UI.HideChoicePopup(self._fieldFrame)
+    if GR and GR.DeclineClose then GR.DeclineClose("TICTACTOE",owner.sessionId) end
+end
+
 function R:ShowResultPending()
+    self:_DropExitConfirm()
     local E,UI=ArcadiaNexus.TTT_Engine,ArcadiaNexus.UI
     local game,sid=E.activeGame,E._sessionId
     local L=ArcadiaNexus.GetLocaleTable("TICTACTOE")
@@ -739,21 +778,16 @@ function R:EnterIdleState()
     self:ClearWinningLine()
 
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    self:_SetHudVisible(false)
+    self:_ClearHud()
+    self._side:Show()
+    self:_RefreshSides()
     self._seenMoveKey = nil
     if self._logoTex     then self._logoTex:Show()     end
-    if self._borderFrame then self._borderFrame:Show() end
-    if self._goldGrid    then self._goldGrid:Hide()    end
 
     self:_SetSetupVisible(true)
     if self._startBtn then
         self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("TICTACTOE")["btn_start"])
         self._startBtn:Show()
-    end
-
-    if self._hintFS then
-        self._hintFS:SetText("")
-        self._hintFS:Hide()
     end
 end
 
@@ -777,9 +811,9 @@ function R:Render()
         self:_ClearBoardCells()
         self:ClearWinningLine()
         ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-        self:_SetHudVisible(false)
+        self:_ClearHud()
+        self._side:Hide()
         if self._logoTex then self._logoTex:Show() end
-        if self._goldGrid then self._goldGrid:Hide() end
         return
     end
     if v.state == "PLAYING" or v.state == "FINISHED" then
@@ -808,9 +842,8 @@ end
 function R:OnGameStarted(board)
     self:RefreshConfiguration()
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._hintFS  then self._hintFS:Hide()  end
+    self._side:Show()
     if self._logoTex then self._logoTex:Hide() end
-    if self._goldGrid then self._goldGrid:Show() end
 
     if self._startBtn then
         self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("TICTACTOE")["btn_exit"])
@@ -822,14 +855,14 @@ function R:OnGameStarted(board)
 end
 
 -- ============================================================
--- BOARD RENDERN (Kernlogik unverändert)
+-- BOARD RENDERN
 -- ============================================================
 function R:ClearWinningLine()
-    if self.winLineTexture then
-        if self.winLineTexture.pulseAnim then
-            self.winLineTexture.pulseAnim:Stop()
-        end
-        self.winLineTexture:Hide()
+    self._winKey = nil
+    self._lit = {}
+    if self._winFrame then
+        ArcadiaNexus.GameLoop.StopAnimation(self._winFrame)
+        self._beam:Hide()
     end
 end
 
@@ -847,11 +880,11 @@ function R:RenderBoard(board)
         for x = 1, self.boardSize do
             local btn = self._cellPool:Acquire({})
             btn:SetParent(self._fieldFrame)
-            btn:SetSize(cellSize - 4, cellSize - 4)
-            btn:SetPoint("TOPLEFT", self._fieldFrame, "TOPLEFT",
-                (x - 1) * cellSize + 2,
-                -((y - 1) * cellSize + 2))
-            btn:SetBackdropColor(0.15, 0.15, 0.15, 1)
+            btn:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 1)
+            btn:SetSize(cellSize, cellSize)
+            btn:SetPoint("TOPLEFT", self._fieldFrame, "TOPLEFT", (x - 1) * cellSize, -(y - 1) * cellSize)
+            btn._stoneSize = cellSize * CFG.stone_fill
+            btn.stone:SetSize(btn._stoneSize, btn._stoneSize)
             btn._gridX = x
             btn._gridY = y
             btn:SetScript("OnClick", function()
@@ -862,7 +895,7 @@ function R:RenderBoard(board)
                 local board = E and E.GetBoardState and E:GetBoardState()
                 if not CellCanPlay(board, self._gridX, self._gridY) then return end
                 self._hovering = true
-                ApplySymbol(self, HoverSymbol(board), 0.38)
+                ApplySymbol(self, HoverSymbol(board), CFG.ghost_alpha)
             end)
             btn:SetScript("OnLeave", function(self)
                 self._hovering = nil
@@ -873,12 +906,6 @@ function R:RenderBoard(board)
                 end
             end)
 
-            local atlasPad = math.floor(cellSize * 0.12)
-            btn.atlTex:ClearAllPoints()
-            btn.atlTex:SetPoint("TOPLEFT",     btn, "TOPLEFT",      atlasPad, -atlasPad)
-            btn.atlTex:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -atlasPad,  atlasPad)
-            btn.atlTex:Hide()
-            btn.text:SetText("")
             btn:Enable()
             btn:Show()
 
@@ -890,14 +917,14 @@ function R:RenderBoard(board)
 end
 
 -- ============================================================
--- BOARD AKTUALISIEREN (unverändert)
+-- BOARD AKTUALISIEREN
 -- ============================================================
 function R:UpdateBoard()
     local E = ArcadiaNexus.TTT_Engine
     local board = E and E.GetBoardState and E:GetBoardState()
     if not board then return end
 
-    local symbols = ResolveSymbols()
+    local symbols = ResolveSymbols(board)
 
     local mp = E.mode and E.mode ~= "hotseat"
     local myTurn = (board.turn or 1) == (board.localSeat or 1)
@@ -923,10 +950,7 @@ function R:UpdateBoard()
             end
         end
     end
-    local winColor = { 0.12, 0.42, 0.18, 1 }
-    if board.result == "LOSS" then
-        winColor = { 0.48, 0.12, 0.12, 1 }
-    end
+    local winTint = board.result == "LOSS" and CFG.tint_loss or CFG.tint_win
 
     local index = 1
     for y = 1, board.size do
@@ -939,33 +963,22 @@ function R:UpdateBoard()
                 elseif value == 2 then
                     ApplySymbol(btn, symbols.player2)
                 elseif btn._hovering and CellCanPlay(board, x, y) then
-                    ApplySymbol(btn, HoverSymbol(board), 0.38)
+                    ApplySymbol(btn, HoverSymbol(board), CFG.ghost_alpha)
                 else
                     ApplySymbol(btn, nil)
                 end
                 local key = x .. ":" .. y
                 local isWin = winSet[key]
                 local isLast = lm and lm.x == x and lm.y == y
-                if isWin then
-                    btn:SetBackdropColor(winColor[1], winColor[2], winColor[3], winColor[4])
-                    btn:SetAlpha(1)
-                    if popCell and isLast then
-                        PlayCellPop(btn)
-                    end
+                if isWin and self._lit[key] then
+                    SetTint(btn, winTint)
                 elseif isLast then
-                    btn:SetBackdropColor(0.42, 0.34, 0.12, 1)
-                    btn:SetAlpha(1)
-                    if popCell then
-                        PlayCellPop(btn)
-                    end
+                    SetTint(btn, CFG.tint_last)
                 else
-                    btn:SetBackdropColor(0.15, 0.15, 0.15, 1)
-                    if board.gameOver and value ~= 0 then
-                        btn:SetAlpha(0.55)
-                    else
-                        btn:SetAlpha(1)
-                    end
+                    SetTint(btn, nil)
                 end
+                if board.gameOver and value ~= 0 and not isWin then btn.stone:SetAlpha(0.55) end
+                if popCell and isLast then PlayDrop(btn) end
                 local occupied = value ~= 0
                 local canPlay = not board.gameOver
                     and not occupied
@@ -990,6 +1003,7 @@ end
 -- GAME OVER
 -- ============================================================
 function R:ShowGameOver(result)
+    self:_DropExitConfirm()
     local L  = ArcadiaNexus.GetLocaleTable("TICTACTOE")
     local UI = ArcadiaNexus.UI
     local E  = ArcadiaNexus.TTT_Engine
@@ -1001,10 +1015,9 @@ function R:ShowGameOver(result)
     for _, btn in ipairs(self.buttons) do btn:Disable() end
 
     if self._startBtn then
-        self._startBtn:SetLabel(not mp and E:IsSeriesOver() and L.btn_new_series or L.btn_exit)
+        self._startBtn:SetLabel(L.btn_exit)
     end
-    if self._turnBox then self._turnBox:Hide() end
-    self:_RefreshSeriesHud()
+    self:_RefreshTurnHud(E:GetBoardState())
 
     local dialogResult = result
     local titleKeys = {
@@ -1105,75 +1118,76 @@ function R:ShowGameOver(result)
 end
 
 -- ============================================================
--- GEWINNLINIE (unverändert, Anker auf _fieldFrame angepasst)
+-- GEWINNLINIE
 -- ============================================================
+--- Die Steine der Reihe leuchten nacheinander auf, dann zieht der Lichtstreif hindurch. Mehrfachaufrufe für
+--- dieselbe Reihe starten nichts neu.
 function R:HighlightWinningLine(line)
     if not line or #line < 2 then return end
+    local first, last = line[1], line[#line]
+    local key = first.x .. ":" .. first.y .. "-" .. last.x .. ":" .. last.y
+    if self._winKey == key then return end
+    self:ClearWinningLine()
+    self._winKey = key
 
-    local cellSize = CFG.board_size / self.boardSize
-    local p1 = line[1]
-    local p2 = line[#line]
+    local frame, beam = self._winFrame, self._beam
+    if not frame then
+        frame = CreateFrame("Frame", nil, self._fieldFrame)
+        frame:SetAllPoints(self._fieldFrame)
+        frame:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 8)
+        beam = frame:CreateTexture(nil, "OVERLAY")
+        beam:SetTexture(ASSET .. "ttt_fx_beam", "CLAMP", "CLAMP", "TRILINEAR")
+        self._winFrame, self._beam = frame, beam
+    end
+
+    local board = ArcadiaNexus.TTT_Engine:GetBoardState()
+    local result = self.lastResult or (board and board.result)
+    if board and board.result then result = board.result end
+    local loss = result == "LOSS"
+    local tint, color = loss and CFG.tint_loss or CFG.tint_win, loss and CFG.beam_loss or CFG.beam_win
 
     -- Koordinaten relativ zu _fieldFrame TOPLEFT
-    local startX  = (p1.x - 0.5) * cellSize
-    local startY  = (p1.y - 0.5) * cellSize
-    local endX    = (p2.x - 0.5) * cellSize
-    local endY    = (p2.y - 0.5) * cellSize
+    local cellSize = CFG.board_size / self.boardSize
+    local dx, dy = (last.x - first.x) * cellSize, (first.y - last.y) * cellSize
+    local length = math.sqrt(dx * dx + dy * dy) + cellSize * 0.75
+    beam:SetPoint("CENTER", self._fieldFrame, "TOPLEFT",
+        ((first.x + last.x) / 2 - 0.5) * cellSize, -((first.y + last.y) / 2 - 0.5) * cellSize)
+    beam:SetRotation(math.atan2(dy, dx))
+    beam:SetVertexColor(color[1], color[2], color[3], 1)
 
-    local dx      = endX - startX
-    local dy      = startY - endY
-    local length  = math.sqrt(dx * dx + dy * dy)
-    local centerX = (startX + endX) / 2
-    local centerY = (startY + endY) / 2
-    local angle   = math.atan2(dy, dx)
-
-    if not self.winLineFrame then
-        local frame = CreateFrame("Frame", nil, self._fieldFrame)
-        frame:SetAllPoints(self._fieldFrame)
-        frame:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 20)
-        self.winLineFrame = frame
-
-        local tex = frame:CreateTexture(nil, "OVERLAY")
-        self.winLineTexture = tex
-
-        local pulse = tex:CreateAnimationGroup()
-        pulse:SetLooping("BOUNCE")
-        local fade = pulse:CreateAnimation("Alpha")
-        fade:SetFromAlpha(0.4)
-        fade:SetToAlpha(1)
-        fade:SetDuration(0.5)
-        fade:SetSmoothing("IN_OUT")
-        tex.pulseAnim = pulse
-    end
-
-    local tex = self.winLineTexture
-    if tex.pulseAnim then tex.pulseAnim:Stop() end
-
-    local result = self.lastResult
-    if not result then
-        local E = ArcadiaNexus.TTT_Engine
-        local board = E and E.GetBoardState and E:GetBoardState()
-        result = board and board.result
-    end
-    if result == "LOSS" then
-        tex:SetColorTexture(1, 0, 0, 0.9)
-    else
-        tex:SetColorTexture(0, 1, 0, 0.9)
-    end
-
-    tex:SetSize(length, 6)
-    tex:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", centerX, -centerY)
-    tex:SetRotation(angle)
-    tex:SetAlpha(1)
-    tex:Show()
-    tex.pulseAnim:Play()
+    local elapsed, lit, beamAt = 0, 0, CFG.drop_time + #line * CFG.win_step
+    ArcadiaNexus.GameLoop.Animate(frame, function(dt)
+        elapsed = elapsed + dt
+        while lit < #line and elapsed >= CFG.drop_time + lit * CFG.win_step do
+            lit = lit + 1
+            local cell = line[lit]
+            self._lit[cell.x .. ":" .. cell.y] = true
+            local btn = self.buttons[(cell.y - 1) * self.boardSize + cell.x]
+            if btn then SetTint(btn, tint) end
+        end
+        if elapsed >= beamAt then
+            local p = math.min(1, (elapsed - beamAt) / 0.25)
+            beam:SetSize(length * (0.3 + 0.7 * p), CFG.beam_h)
+            beam:SetAlpha(p * (0.85 + 0.15 * math.cos((elapsed - beamAt) * 4)))
+            beam:Show()
+        end
+        return true
+    end)
 end
 
 -- ============================================================
 -- REGISTRIERUNG (Datei-Ebene)
 -- ============================================================
 -- [GAMEHUB_REGISTERED]
-ArcadiaNexus.RegisterGame({
+-- Abschluss-Verhalten für Core/GameRegistry.lua (Phase 2.7).
+local LIFECYCLE = {
+    -- Laufende Serie (Spiele-Tab gegen KI, Match-Konvention hotseat): Nachfrage vor dem Verlassen.
+    confirmExit = function(eng)
+        return eng.mode == "hotseat" and eng.activeGame ~= nil
+            and type(eng.IsSeriesOver) == "function" and not eng:IsSeriesOver()
+    end,
+}
+ArcadiaNexus.RegisterGame({ save = { slots = 0 }, lifecycle = LIFECYCLE,
     id        = "TICTACTOE",
     label     = "Tic Tac Toe",
     renderer  = "TTT_Renderer",
@@ -1181,6 +1195,7 @@ ArcadiaNexus.RegisterGame({
     container = "_tttContainer",
     category  = "GESCHICK",
     matchSeats = 2,
-    logo      = TTT_ASSETS.logo,
+    matchProto = ArcadiaNexus.TicTacToeLogic.GAME_PROTO,
+    logo      = LOGO,
     xp        = 8,
 })

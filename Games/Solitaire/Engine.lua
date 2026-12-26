@@ -1,4 +1,5 @@
 -- Session-owned Klondike. Pause is not defeat; explicit confirmed give-up is LOSS.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local E={state="IDLE"}; A.SOL_Engine=E
 local auto=A.TimerGuard.New(); E._autoGuard=auto
@@ -7,9 +8,9 @@ local function Render(method,...) local R=A.SOL_Renderer; if R and R[method] the
 function E:_PlaySound(key)
     local S=A.SOL_Settings
     local keys={deal="soundOnDeal",place="soundOnPlace",foundation="soundOnFnd",invalid="soundOnInval",win="soundOnWin",undo="soundOnUndo"}
-    local names={deal="select_card",place="select_card",foundation="select_card",invalid="missmatch",win="win",undo="select_card"}
+    local names={deal="select_card",place="select_card",foundation="select_card",invalid="missmatch",win="win",undo="undo"}
     if S:Get("soundEnabled") and S:Get(keys[key]) and names[key] then
-        PlaySoundFile("Interface\\AddOns\\ArcadiaNexus\\Games\\Solitaire\\Assets\\sounds\\"..names[key]..".wav","SFX")
+        PlaySoundFile("Interface\\AddOns\\ArcadiaNexus\\Games\\Solitaire\\Assets\\sounds\\"..names[key]..".ogg","SFX")
     end
 end
 function E:_AccumulateTime()
@@ -85,6 +86,8 @@ function E:OnCardClick(zone,index,cardIndex)
     if gs.selected then
         local ok=L:TryMove(gs,gs.selected,{zone=zone,index=index,cardIndex=cardIndex}); gs.selected=nil
         if ok then self:_PlaySound(zone=="foundation" and "foundation" or "place"); return self:_AfterAction() end
+        -- Eine andere Karte anklicken wählt um und ist kein Fehler.
+        if not L:IsSelectable(gs,zone,index,cardIndex) then self:_PlaySound("invalid") end
     end
     if L:IsSelectable(gs,zone,index,cardIndex) then gs.selected={zone=zone,index=index,cardIndex=cardIndex} end
     Render("Refresh",gs); return true
@@ -92,17 +95,24 @@ end
 function E:OnCardDoubleClick(zone,index,cardIndex)
     if not self:CanInteract() then return false end
     local gs,L=self.gameState,A.SOL_Logic; gs.selected=nil
-    local ok=L:TryMoveToFoundation(gs,zone,index,cardIndex)
+    local ok=L:TryMoveToFoundation(gs,zone,index,cardIndex); local sound=ok and "foundation" or "place"
     if not ok then ok=L:TryMoveToTableau(gs,zone,index,cardIndex) end
-    if not ok then Render("Refresh",gs); return false end
-    self:_PlaySound("place"); return self:_AfterAction()
+    if not ok then
+        if L:IsSelectable(gs,zone,index,cardIndex) then self:_PlaySound("invalid") end
+        Render("Refresh",gs); return false
+    end
+    self:_PlaySound(sound); return self:_AfterAction()
 end
 function E:OnDragDrop(src,dst)
     if not self:CanInteract() then return false end
     local gs=self.gameState; gs.selected=nil
     local ok=A.SOL_Logic:TryMove(gs,src,dst)
-    if not ok then Render("Refresh",gs); return false end
-    self:_PlaySound("place"); return self:_AfterAction()
+    if not ok then
+        -- Zurück an den eigenen Platz gelegt ist ein Abbruch, kein Fehler.
+        if not (src and dst and src.zone==dst.zone and src.index==dst.index) then self:_PlaySound("invalid") end
+        Render("Refresh",gs); return false
+    end
+    self:_PlaySound(dst.zone=="foundation" and "foundation" or "place"); return self:_AfterAction()
 end
 function E:OnUndo()
     if not self:CanInteract() or not A.SOL_Logic:Undo(self.gameState) then return false end
@@ -149,7 +159,7 @@ end
 function E:RetryResult()
     local gs=self.gameState; if not gs or gs.phase~="RESULT_PENDING" then return false end
     local data={gameId="SOLITAIRE",difficulty=gs.mode,runId=gs.runId,result=gs.result,score=gs.score,
-        newScore=gs.scoreVersion==2 and gs.score or nil,scoreVersion=gs.scoreVersion,skipHighscores=true,
+        newScore=gs.score,scoreVersion=gs.scoreVersion,skipHighscores=true,
         elapsedMs=gs.elapsedMs,undoUsed=gs.undoUsed,wastePass=gs.wastePass}
     A.Engine:Emit("GAME_RESULT",data)
     if not data.processed then self:_Snapshot(); Render("ShowResultPending",gs); return false end

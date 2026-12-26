@@ -1,5 +1,6 @@
 -- Editorial prototype corpus. Weights express associations, not probabilities.
 -- Catalogue plus curated lore relationships; source/quality caveats in prototype docs.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 local K = { VERSION = 10 }
 A.SI7_Knowledge = K
@@ -392,7 +393,7 @@ end
 
 function K.Validate()
     local errors, catalogue = {}, {}
-    for _, id in ipairs(A.HGM_Words:GetIds()) do catalogue[id] = true end
+    for _, id in ipairs(A.SI7_Catalog:GetIds()) do catalogue[id] = true end
     for _, id in ipairs(ids) do
         if not catalogue[id] then errors[#errors + 1] = "unknown word: " .. id end
         for concept, weight in pairs(links[id]) do
@@ -401,7 +402,7 @@ function K.Validate()
             end
         end
         for _, locale in ipairs({ "deDE", "enUS" }) do
-            if not A.HGM_Words:GetLocalizedWord(id, locale) then errors[#errors + 1] = "missing word locale: " .. id end
+            if not A.SI7_Catalog:GetLocalizedWord(id, locale) then errors[#errors + 1] = "missing word locale: " .. id end
         end
     end
     for _, id in ipairs(order) do

@@ -30,7 +30,8 @@ local function SortTools()
     end)
 end
 
---- @param info table  { id, label?, labelKey?, hint?, hintKey?, order?, Toggle, isAvailable? }
+--- @param info table  { id, label?, labelKey?, hint?, hintKey?, order?, group?, Toggle, isAvailable? }
+---   group = "layout": Abschnitt „Layout-Werkzeuge“ im Reiter „Entwickler“, sonst „Editoren“
 --- @return table|boolean
 function Reg.Register(info)
     if not info or not info.id then

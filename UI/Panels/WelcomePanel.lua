@@ -3,21 +3,27 @@
     UI/WelcomePanel.lua
 
     Willkommens-Panel: Wird angezeigt wenn kein Spiel aktiv ist.
-    Enthält: Begrüßung, Spiel des Tages (klickbar), Neue Spiele, Changelog.
+    Enthält: Logo und Spiel des Tages als Karte mit dem Spiel-Logo, darunter Name, Kategorie und Knopf „Spielen“
+    (PLAN_BIBLIOTHEK_UMSCHALTER Schritt 3, E-UM6; Daten aus UI.GetGameOfDayInfo). Karte und Knopf starten das Spiel.
+    „Neue Spiele“ und Changelog stehen seit PLAN_SPIELEBIBLIOTHEK Schritt 3 im Fenster „Was gibt's Neues?“
+    (UI/Panels/WhatsNewWindow.lua) und im Kompendium.
+    Spieleansicht „Raster“ (Schritt 5): Show zeigt statt der Box das Raster (UI/Panels/LibraryGrid.lua), Hide versteckt
+    beides. So bleiben alle Wege, die heute die Startseite zeigen oder verstecken, unverändert.
 
     Exportiert:
         ArcadiaNexus.UI.WelcomePanel.Build(parent)
         ArcadiaNexus.UI.WelcomePanel.Show()
         ArcadiaNexus.UI.WelcomePanel.Hide()
+        ArcadiaNexus.UI.WelcomePanel.RefreshView()   (Ansicht gewechselt: Box ↔ Raster, ohne Spiele zu stoppen)
+        ArcadiaNexus.UI.WelcomePanel.IsActive()      (Startseite bzw. Raster ist gerade dran)
 
     Abhängigkeiten:
-        UI/UIHelpers.lua       (UI.CreateBox, CreateNexusScrollbar, UI.UpdateScrollbar)
+        UI/Panels/WelcomePanel_Logo.lua (UI.WelcomeLogo)
         Core/ChallengeManager  (ChallengeManager:GetGameOfDay)
         UI/Language.lua        (ArcadiaNexus.GetLocaleTable "UI")
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
-local UI = ArcadiaNexus.UI
 
 local _L = nil
 local function L(key)
@@ -26,37 +32,13 @@ local function L(key)
 end
 
 -- ============================================================
--- KONSTANTEN (aus LayoutConfig bei Build)
--- ============================================================
-local PAD = 14
-
--- ============================================================
 -- MODULE
 -- ============================================================
 local WP = {}
 ArcadiaNexus.UI.WelcomePanel = WP
 
 WP._frame   = nil
-WP._sf      = nil
-WP._sc      = nil
 WP._gotdBtn = nil
-
--- ============================================================
--- DIVIDER-HELPER (absolutes Y auf sc)
--- ============================================================
-local function MakeDivider(parent, y, innerW)
-
-    local div = parent:CreateTexture(nil, "ARTWORK")
-
-    div:SetColorTexture(0.85, 0.70, 0.30, 0.6)
-
-    div:SetWidth(innerW * 0.65)   -- gleiche visuelle Breite wie Content
-    div:SetHeight(2)
-    div:SetAlpha(0.7)
-    div:SetPoint("TOP", parent, "TOP", 0, -y)
-
-    return div
-end
 
 -- ============================================================
 -- BUILD
@@ -64,22 +46,19 @@ end
 function WP:Build(parent)
     if self._frame then return end
 
-    local gamesW, gamesH = ArcadiaNexus.Layout.GetGamesPanelSize()
+    local gamesW = ArcadiaNexus.Layout.GetGamesPanelSize()
     local boxW  = math.max(472, math.min(600, gamesW - 40))
-    local boxH  = math.min(530, math.max(470, gamesH - 28))
-    local innerW = boxW - 10
 
-    -- Wrapper: zentriert im content-Panel
-    local wrapper = CreateFrame("Frame", "NexusWelcomePanel", parent)
-    wrapper:SetSize(boxW, boxH)
+    -- Wrapper: zentriert im content-Panel; Höhe folgt dem Inhalt (unten gesetzt)
+    local wrapper = CreateFrame("Frame", "ArcadiaNexus_WelcomePanel", parent)
     wrapper:SetPoint("CENTER", parent, "CENTER", 0, 0)
     wrapper:Hide()
     self._frame = wrapper
+    ArcadiaNexus.UI.CreateHubBackground(wrapper, parent)
 
-    -- Box (BackdropTemplate) – explizite Größe identisch mit wrapper
+    -- Box (BackdropTemplate) – füllt den Wrapper
     local box = CreateFrame("Frame", nil, wrapper, "BackdropTemplate")
-    box:SetPoint("TOPLEFT", wrapper, "TOPLEFT", 0, 0)
-    box:SetSize(boxW, boxH)
+    box:SetAllPoints(wrapper)
     box:SetBackdrop({
         bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -100,7 +79,7 @@ function WP:Build(parent)
     logoDivider:SetHeight(8)
     logoDivider:SetHorizTile(true)
 
-    -- ── SPIEL DES TAGES (fest, außerhalb ScrollFrame) ───────
+    -- ── SPIEL DES TAGES ─────────────────────────────────────
     local GOTD_TOP = logoH + 25   -- 25px Abstand unter Logo
 
     local gotdHeader = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -109,86 +88,104 @@ function WP:Build(parent)
     gotdHeader:SetJustifyH("CENTER")
     gotdHeader:SetText("|cffffd700" .. L("welcome_gotd_header") .. "|r")
 
-    local gotdBtn = ArcadiaNexus.UI.CreateArcadiaButton(box, "…")
-    gotdBtn:SetPoint("TOP", box, "TOP", 0, -(GOTD_TOP + 22))
+    -- Karte mit dem Spiel-Logo (PLAN_BIBLIOTHEK_UMSCHALTER Schritt 3, E-UM6): ganze Karte anklickbar,
+    -- ohne Logo der Name groß auf dunklem Grund wie bei den Rasterkacheln.
+    local cardTop = GOTD_TOP + 22
+    local card = CreateFrame("Button", "ArcadiaNexus_WelcomeGotdCard", box, "BackdropTemplate")
+    card:SetSize(WP.CARD, WP.CARD)
+    card:SetPoint("TOP", box, "TOP", 0, -cardTop)
+    card:SetBackdrop({
+        bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileEdge = true, tileSize = 16, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    card:SetBackdropColor(0.05, 0.05, 0.08, 0.85)
+    card:SetBackdropBorderColor(0.55, 0.45, 0.20, 0.9)
+    ArcadiaNexus.UI.CreateGoldHover(card, 3, 3, 3, 3)
+    card:SetScript("OnEnter", function(self) self:SetBackdropBorderColor(1.00, 0.82, 0.00, 1) end)
+    card:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(0.55, 0.45, 0.20, 0.9) end)
+    local logo = card:CreateTexture(nil, "ARTWORK")
+    logo:SetSize(WP.CARD - 12, WP.CARD - 12)
+    logo:SetPoint("CENTER", card, "CENTER", 0, 0)
+    card._logo = logo
+    local big = card:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    big:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -10)
+    big:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -10, 10)
+    big:SetJustifyH("CENTER")
+    big:SetJustifyV("MIDDLE")
+    big:SetWordWrap(true)
+    card._bigName = big
+    card:SetScript("OnClick", function() WP:_StartGotd() end)
+
+    local nameTop = cardTop + WP.CARD + 8
+    local nameFS = box:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    nameFS:SetPoint("TOP", box, "TOP", 0, -nameTop)
+    nameFS:SetWidth(boxW - 32)
+    nameFS:SetJustifyH("CENTER")
+    nameFS:SetWordWrap(false)
+    local catFS = box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    catFS:SetPoint("TOP", nameFS, "BOTTOM", 0, -3)
+    catFS:SetWidth(boxW - 32)
+    catFS:SetJustifyH("CENTER")
+
+    local btnTop = nameTop + 20 + 3 + 14 + 10
+    local gotdBtn = ArcadiaNexus.UI.CreateArcadiaButton(box, L("welcome_gotd_play"))
+    gotdBtn:SetPoint("TOP", box, "TOP", 0, -btnTop)
     gotdBtn._gameId = nil
-    gotdBtn:SetScript("OnClick", function(self)
-        if self._gameId then
-            local fn = ArcadiaNexus.UI._ActivateGameFn
-            if fn then WP:Hide(); fn(self._gameId) end
-        end
-    end)
+    gotdBtn:SetScript("OnClick", function() WP:_StartGotd() end)
 
-    -- ── SCROLLFRAME (beginnt unterhalb GOTD-Block) ──────────
-    local SCROLL_TOP = GOTD_TOP + 22 + 36   -- GOTD-Block-Höhe + Abstand
-    local sf = CreateFrame("ScrollFrame", "NexusWelcomePanelScroll", box)
-    sf:SetPoint("TOPLEFT",     box, "TOPLEFT",       6, -SCROLL_TOP)
-    sf:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -28,  6)
-    sf:EnableMouseWheel(true)
+    -- Höhe: Logo, Kopf, Karte, Name, Kategorie, Knopf und Rand unten
+    local btnH = (gotdBtn.GetHeight and gotdBtn:GetHeight()) or 30
+    if not btnH or btnH < 1 then btnH = 30 end
+    wrapper:SetSize(boxW, btnTop + btnH + 24)
 
-    local sc = CreateFrame("Frame", nil, sf)
-    sc:SetWidth(innerW)
-    sc:SetHeight(1)   -- wird nach dem Inhalt korrekt gesetzt
-    sf:SetScrollChild(sc)
+    self._gotdBtn  = gotdBtn
+    self._gotdCard = card
+    self._gotdName = nameFS
+    self._gotdCat  = catFS
+    self._box      = box
+end
 
-    CreateNexusScrollbar(sf, box)
+WP.CARD = 152   -- Kantenlänge der Karte (Logo 140 px)
 
-    -- ── INHALT ──────────────────────────────────────────────
-    local curY = PAD
+--- Spiel des Tages starten (Karte und Knopf „Spielen“).
+function WP:_StartGotd()
+    local id = self._gotdBtn and self._gotdBtn._gameId
+    if not id then return end
+    local fn = ArcadiaNexus.UI._ActivateGameFn
+    if fn then self:Hide(); fn(id) end
+end
 
-    -- 1. DIVIDER (Trenner vor Neue Spiele)
-    MakeDivider(sc, curY, innerW)
-    curY = curY + 16
-    local newHeader = sc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    newHeader:SetPoint("TOP", sc, "TOP", 0, -curY)
-    newHeader:SetWidth(innerW)
-    newHeader:SetJustifyH("CENTER")
-    newHeader:SetText("|cffffd700" .. L("welcome_new_games_header") .. "|r")
-    curY = curY + 20 -- Abstand Neue Spiele zu Neue Spiele Changelog
-
-    local newFS = sc:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    newFS:SetPoint("TOP", sc, "TOP", 0, -curY)
-    newFS:SetWidth(innerW)
-    newFS:SetJustifyH("CENTER")
-    newFS:SetWordWrap(true)
-    newFS:SetText(L("welcome_new_games_placeholder"))
-    newFS:SetTextColor(0.75, 0.70, 0.55)
-    curY = curY + 44 -- Abstand Neue Spiele zu Divider
-
-    -- 4. DIVIDER
-    MakeDivider(sc, curY, innerW)
-    curY = curY + 16 -- Abstand Divider zu Changelog
-
-    -- 5. CHANGELOG Header
-    local clHeader = sc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    clHeader:SetPoint("TOP", sc, "TOP", 0, -curY)
-    clHeader:SetWidth(innerW)
-    clHeader:SetJustifyH("CENTER")
-    clHeader:SetText("|cffffd700" .. L("welcome_changelog_header") .. "|r")
-    curY = curY + 20 -- Abstand Changelog zu Changelog Text
-
-    local clFS = sc:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    clFS:SetPoint("TOP", sc, "TOP", 0, -curY)
-    clFS:SetWidth(innerW)
-    clFS:SetJustifyH("CENTER")
-    clFS:SetWordWrap(true)
-    clFS:SetText(L("welcome_changelog_text"))
-    clFS:SetTextColor(0.75, 0.70, 0.55)
-    curY = curY + 110   -- feste Reserve für mehrzeiligen Text
-	
-	-- 6. DIVIDER
-    MakeDivider(sc, curY, innerW)
-    curY = curY + 0 -- Abstand letzter Divider nach Changelog Text
-
-    -- Gesamt-Höhe des Scroll-Contents
-    local totalH = curY + PAD
-    sc:SetHeight(totalH)
-
-    -- Refs speichern
-    self._sf      = sf
-    self._sc      = sc
-    self._gotdBtn = gotdBtn
-    self._box     = box
+--- Karte, Name, Kategorie und Knopf aus UI.GetGameOfDayInfo() füllen.
+function WP:_RefreshGotd()
+    local btn, card = self._gotdBtn, self._gotdCard
+    if not (btn and card) then return end
+    local info = ArcadiaNexus.UI.GetGameOfDayInfo and ArcadiaNexus.UI.GetGameOfDayInfo()
+    btn._gameId = info and info.id or nil
+    if not info then
+        card._logo:Hide()
+        card._bigName:SetText("–")
+        card._bigName:Show()
+        card:Disable()
+        self._gotdName:SetText("–")
+        self._gotdCat:SetText("")
+        btn:Disable()
+        return
+    end
+    if info.logo then
+        card._logo:SetTexture(info.logo)
+        card._logo:Show()
+        card._bigName:Hide()
+    else
+        card._logo:Hide()
+        card._bigName:SetText(info.label)
+        card._bigName:Show()
+    end
+    card:Enable()
+    self._gotdName:SetText(info.label)
+    self._gotdCat:SetText(info.category or "")
+    btn:Enable()
 end
 
 -- ============================================================
@@ -201,42 +198,52 @@ function WP:Show()
     if ArcadiaNexus.GameRegistry then
         ArcadiaNexus.GameRegistry.HideAllContainers()
     end
-    NexusTabs.StopAllGames()
+    ArcadiaNexus.UI.Tabs.StopAllGames()
 
     -- Content-Label verstecken solange WelcomePanel aktiv
     local F = ArcadiaNexus.UI.GetF and ArcadiaNexus.UI.GetF()
     if F and F.contentLabelFS then F.contentLabelFS:Hide() end
 
     -- GOTD aktualisieren
-    local CM = ArcadiaNexus.ChallengeManager
-    if CM and CM.GetGameOfDay and self._gotdBtn then
-        local gotdId = CM:GetGameOfDay()
-        if gotdId then
-            local GR = ArcadiaNexus.GameRegistry
-            local label = GR and GR.GetLabel(gotdId) or gotdId
-            self._gotdBtn:SetLabel(label)
-            self._gotdBtn._gameId = gotdId
-            self._gotdBtn:Enable()
-        else
-            self._gotdBtn:SetLabel("–")
-            self._gotdBtn:Disable()
-        end
+    self:_RefreshGotd()
+
+    self._active = true
+    self:_ShowView()
+    -- Raster: ohne offenes Spiel kein Knopf „Bibliothek“ (PLAN_SPIELEBIBLIOTHEK Schritt 4)
+    if ArcadiaNexus.UI.RefreshLibraryBack then ArcadiaNexus.UI.RefreshLibraryBack() end
+end
+
+-- Box oder Raster je nach Spieleansicht (PLAN_SPIELEBIBLIOTHEK Schritt 5)
+function WP:_ShowView()
+    local UI = ArcadiaNexus.UI
+    local LG = UI.LibraryGrid
+    local grid = LG and UI.GetLibraryView and UI.GetLibraryView() == "grid"
+    if grid then
+        self._frame:Hide()
+        LG.Show()
+    else
+        if LG then LG.Hide() end
+        self._frame:Show()
     end
+end
 
-    self._frame:Show()
+--- Nach einem Wechsel der Spieleansicht: nur tauschen, wenn die Startseite gerade dran ist (kein StopAllGames).
+function WP:RefreshView()
+    if self._frame and self._active then self:_ShowView() end
+end
 
-    -- Scrollbar-Sichtbarkeit: nach einem Frame wenn Layout berechnet ist
-    C_Timer.After(0.05, function()
-        if self._sf and self._sc then
-            ArcadiaNexus.UI.UpdateScrollbar(self._sf, self._sc)
-        end
-    end)
+function WP:IsActive()
+    return self._active == true
 end
 
 function WP:Hide()
     if not self._frame then return end
+    self._active = false
     self._frame:Hide()
+    local LG = ArcadiaNexus.UI.LibraryGrid
+    if LG then LG.Hide() end
     -- Content-Label wieder zeigen
     local F = ArcadiaNexus.UI.GetF and ArcadiaNexus.UI.GetF()
     if F and F.contentLabelFS then F.contentLabelFS:Show() end
+    if ArcadiaNexus.UI.RefreshLibraryBack then ArcadiaNexus.UI.RefreshLibraryBack() end
 end

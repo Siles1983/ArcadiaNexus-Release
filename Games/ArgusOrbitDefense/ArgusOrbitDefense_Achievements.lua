@@ -25,6 +25,7 @@ ArcadiaNexus.RegisterAchievements({
     },
 
     { id="AOD_SCORE", gameId="ARGUSORBDEFENSE", category="ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
       title_de="Punkte-Jäger", title_en="Score Hunter",
       desc_de="Erziele hohe Punktzahlen.", desc_en="Achieve high scores.",
       icon="Interface\\Icons\\Spell_Holy_Heal",
@@ -40,6 +41,7 @@ ArcadiaNexus.RegisterAchievements({
     },
 
     { id="AOD_METEORS", gameId="ARGUSORBDEFENSE", category="ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
       title_de="Meteoriten-Jäger", title_en="Meteor Hunter",
       desc_de="Zerstöre Fel-Meteore.", desc_en="Destroy Fel meteors.",
       icon=133231, -- INV_Ingot_FelSteel
@@ -59,6 +61,7 @@ ArcadiaNexus.RegisterAchievements({
     },
 
     { id="AOD_HUNTERS", gameId="ARGUSORBDEFENSE", category="ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
       title_de="Jäger-Vernichter", title_en="Hunter Slayer",
       desc_de="Schieße Fel Hunter ab.", desc_en="Shoot down Fel Hunters.",
       icon="Interface\\Icons\\Ability_Hunter_AspectOfTheViper",
@@ -78,6 +81,7 @@ ArcadiaNexus.RegisterAchievements({
     },
 
     { id="AOD_WAVE", gameId="ARGUSORBDEFENSE", category="ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
       title_de="Unaufhaltsam", title_en="Unstoppable",
       desc_de="Überlebe viele Wellen.", desc_en="Survive many waves.",
       icon="Interface\\Icons\\Ability_Warrior_Charge",
@@ -93,6 +97,7 @@ ArcadiaNexus.RegisterAchievements({
     },
 
     { id="AOD_LEVEL", gameId="ARGUSORBDEFENSE", category="ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
       title_de="Exodar-Verteidiger", title_en="Exodar Defender",
       desc_de="Schließe Level ab.", desc_en="Complete levels.",
       icon=236442, -- Achievement_Character_Draenei_Male
@@ -108,6 +113,7 @@ ArcadiaNexus.RegisterAchievements({
     },
 
     { id="AOD_HARD", gameId="ARGUSORBDEFENSE", category="ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
       title_de="Draenei-Krieger", title_en="Draenei Warrior",
       desc_de="Schließe ein Level auf Schwer ab.", desc_en="Complete one level on Hard.",
       icon=135878, -- Spell_Holy_BlessedResillience (Blizzard spelling)
@@ -122,6 +128,7 @@ ArcadiaNexus.RegisterAchievements({
     },
 
     { id="AOD_NAARU", gameId="ARGUSORBDEFENSE", category="ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
       title_de="Naaru-Segen", title_en="Naaru Blessing",
       desc_de="Schließe ein Level nach Einsatz der Naaru-Bombe ab.", desc_en="Complete a level after using the Naaru Bomb.",
       icon="Interface\\Icons\\Spell_Holy_SealOfSacrifice",

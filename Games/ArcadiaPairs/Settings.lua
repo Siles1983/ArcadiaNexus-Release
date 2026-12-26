@@ -10,7 +10,7 @@ local S = ArcadiaNexus.AP_Settings
 
 S.Defaults = {
     difficulty      = "easy",
-    theme           = "classes",
+    theme           = "karazhan",   -- "karazhan"|"allstars"
     cardBackMode    = "AUTO",       -- "AUTO"|"ALLIANCE"|"HORDE"|"NEUTRAL"
     timerActive     = false,
     soundEnabled    = true,
@@ -30,6 +30,7 @@ end
 
 function S:Get(key)
     local db = GetDB()
+    if key == "theme" and ArcadiaNexus.AP_Logic then return ArcadiaNexus.AP_Logic.DeckKey(db.theme) end -- alte Decks
     if db[key] ~= nil then return db[key] end
     return self.Defaults[key]
 end
@@ -49,5 +50,9 @@ end
 
 function S:GetDeckList()
     local Logic = ArcadiaNexus.AP_Logic
-    return (Logic and Logic.GetDeckList) and Logic:GetDeckList() or {}
+    local list = (Logic and Logic.GetDeckList) and Logic:GetDeckList() or {}
+    for _, deck in ipairs(list) do
+        deck.name = ArcadiaNexus.LocaleText and ArcadiaNexus.LocaleText("ARCADIAPAIRS", "deck_" .. deck.key) or deck.name
+    end
+    return list
 end

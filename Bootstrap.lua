@@ -1,7 +1,7 @@
 --[[
     Arcadia Nexus
     Bootstrap.lua
-    Version: 1.2.4
+    Version: 1.3.0
 ]]
 
 local ADDON_NAME = ...
@@ -30,7 +30,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
     elseif event == "PLAYER_LOGOUT" then
         ArcadiaNexus:OnPlayerLogout()
     elseif event == "PLAYER_ENTERING_WORLD" then
-        ArcadiaNexus:OnPlayerEnteringWorld(...)
+        ArcadiaNexus:OnPlayerEnteringWorld()
     end
 end)
 
@@ -44,17 +44,20 @@ end
 
 local STARTUP = {
     { name = "Engine",               method = "Init" },
+    -- Verlauf vor allen Modulen, die beim Login schon Erfolge oder Gold vergeben.
+    { name = "HistoryLog",           method = "Init" },
+    { name = "LibraryMemory",        method = "Init" },
+    -- Ebenso die Meldungen; bis der Ladebildschirm weg ist, sammelt der ToastManager sie (Audit 1.3.0, N-004).
+    { name = "ToastManager",         method = "Init" },
     { name = "ScoreManager",         method = "Init" },
     { name = "XPManager",            method = "Init" },
     { name = "AchievementManager",   method = "Init" },
     { name = "TavernGold",           method = "Init" },
     { name = "StreakManager",        method = "Init" },
     { name = "StreakManager",        method = "OnLogin" },
+    { name = "CharacterStore",       method = "NoteCurrent", static = true },
     { name = "ChallengeManager",     method = "Init" },
     { name = "GameResultProcessor",  method = "Init" },
-    { name = "ToastManager",         method = "Init" },
-    { name = "ConsolePortBridge",    method = "Init" },
-    { name = "GameInput",            method = "Init" },
     { name = "Match",                method = "Init", static = true },
 }
 
@@ -99,14 +102,14 @@ function ArcadiaNexus:OnPlayerLogout()
     end
     local GR = self.GameRegistry
     if GR and GR.StopActiveGame then
-        pcall(GR.StopActiveGame, { force = true })
+        ArcadiaNexus.SafeCall("Bootstrap", GR.StopActiveGame, { force = true })
     end
 end
 
-function ArcadiaNexus:OnPlayerEnteringWorld(isLogin, isReload)
+function ArcadiaNexus:OnPlayerEnteringWorld()
     local m = self.Match
     if m and m.OnEnteringWorld then
-        pcall(m.OnEnteringWorld, isLogin, isReload)
+        ArcadiaNexus.SafeCall("Bootstrap", m.OnEnteringWorld)
     end
 end
 
@@ -190,12 +193,6 @@ ArcadiaNexus._filterState = { query = "" }
 function ArcadiaNexus.HasMultiplayer()
     local M = ArcadiaNexus.Match
     return M ~= nil and M._ready == true
-end
-
---- ConsolePort ist geladen. Unabhängig vom Hub-Schalter.
-function ArcadiaNexus.HasConsolePort()
-    local B = ArcadiaNexus.ConsolePortBridge
-    return B ~= nil and B.HasAddon() == true
 end
 
 function ArcadiaNexus.RegisterGame(info)
@@ -317,4 +314,19 @@ function ArcadiaNexus.GetLocaleTable(gameID)
     end
     ArcadiaNexus._localeCache[gameID] = localeTable
     return localeTable
+end
+
+--- Text eines Sprachschlüssels oder nil, wenn er in der aktiven Sprache und in enUS fehlt (PLAN_AUDIT_2026-11-22, U-14).
+--- GetLocaleTable liefert für fehlende Schlüssel "[key]"; damit griffen Rückfälle wie `L.x or "…"` nie.
+function ArcadiaNexus.LocaleText(gameID, key)
+    local locales = ArcadiaNexus._locales and ArcadiaNexus._locales[gameID]
+    if not locales or key == nil then return nil end
+    local active = locales[ArcadiaNexus.ActiveLocale]
+    local v = active and rawget(active, key)
+    if v == nil then
+        local fallback = locales["enUS"]
+        v = fallback and rawget(fallback, key)
+    end
+    if type(v) == "string" and v ~= "" then return v end
+    return nil
 end

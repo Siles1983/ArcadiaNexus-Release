@@ -9,9 +9,10 @@
             → cp, sf, sc
 
     Abhängigkeiten:
-        UI/ContentPanel.lua  → CreateNexusScrollbar
+        UI/ContentPanel.lua  → ArcadiaNexus.UI.CreateNexusScrollbar
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local Layout = ArcadiaNexus.Layout
 
 -- ============================================================
@@ -88,7 +89,7 @@ function ArcadiaNexus.UI.BuildCategoryPanelFrame(parent, frameName, scrollName)
     sc:SetWidth(Layout.sidebar.width - Layout.sidebar.scrollChildWidthOffset)
     sc:SetHeight(1)
     sf:SetScrollChild(sc)
-    CreateNexusScrollbar(sf, cp)
+    ArcadiaNexus.UI.CreateNexusScrollbar(sf, cp)
 
     cp._sf = sf
     cp._sc = sc

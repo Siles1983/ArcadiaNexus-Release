@@ -1,6 +1,6 @@
 -- ============================================================
 --  ShellGame – Settings.lua
---  Persistente Einstellungen via ArcadiaNexusDB
+--  Persistente Einstellungen über Persistence/GameSettingsStore (kein direkter DB-Zugriff)
 -- ============================================================
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -59,49 +59,25 @@ function S:GetAll()
     return r
 end
 
-function S:SaveChips(amount)
-    self:Set("chips", amount)
-end
-
-function S:LoadChips()
-    local chips = self:Get("chips")
-    return chips
-end
-
-function S:ResetChips()
-    self:Set("chips", 100)
-end
-
-function S:SaveBet(amount)
-    self:Set("bet", amount)
-end
-
-function S:LoadBet()
-    return self:Get("bet") or 25
-end
-
-S.MAX_SLOTS=3
-function S:EnsureMigration()
-    local db=GetDB(); db.slots=db.slots or {}
-    if db.capitalMigration==2 then return end
-    local L=ArcadiaNexus.SHG_Logic
-    if db.chips~=nil then
-        if type(db.chips)~="number" or not L:IsUnits(db.chips*2) then return end
-        local slot; for i=1,3 do if not db.slots[i] then slot=i; break end end
-        if not slot then return end
-        local diff=L:IsDifficulty(db.difficulty) and db.difficulty or self.Defaults.difficulty
-        local gs=L:NewGameState(diff,db.chips,0)
-        gs.legacyCapital=true
-        if gs.chips2<50 then gs.phase="GAMEOVER" end
-        gs.runId=ArcadiaNexus.LocalResults:NewRun("SHELLGAME"); gs.tableId=gs.runId
-        db.slots[slot]=gs
+S.MAX_SLOTS=1
+--- Roadmap 1.25 (R2): nur noch ein Slot. Spielstände in höheren Slots fallen weg, außer dort wartet ein
+--- ungebuchtes Ergebnis (RESULT_PENDING) – das bleibt liegen, damit kein Ergebnis verloren geht.
+function S:TrimSlots()
+    local db=GetDB(); if type(db.slots)~="table" then return end
+    for i=S.MAX_SLOTS+1,3 do
+        local save=db.slots[i]
+        if save~=nil and not (type(save)=="table" and save.phase=="RESULT_PENDING") then db.slots[i]=nil end
     end
-    db.capitalMigration=2
 end
-function S:LoadSlot(slot) self:EnsureMigration(); return GetDB().slots[slot] end
+--- Spielstand-Tabelle sicherstellen. Die frühere Umstellung alter chips-Felder (1.2.x) ist entfernt (Altformate Stufe A).
+function S:EnsureSlots()
+    local db=GetDB(); if type(db.slots)~="table" then db.slots={} end
+end
+function S:LoadSlot(slot) self:EnsureSlots(); self:TrimSlots(); return GetDB().slots[slot] end
 function S:SaveSlot(slot,save)
-    if not ArcadiaNexus.SHG_Logic:IsUnits(slot) or slot<1 or slot>3 then return false end
-    local db=GetDB(); db.slots=db.slots or {}; db.slots[slot]=save; return true
+    if not ArcadiaNexus.SHG_Logic:IsUnits(slot) or slot<1 or slot>S.MAX_SLOTS then return false end
+    local db=GetDB(); db.slots=db.slots or {}; db.slots[slot]=save
+    save.timestamp=time and time() or 0; return true -- Datum im Slot-Menü (Audit 1.3.0, N-034)
 end
 function S:DeleteSlot(slot)
     local E=ArcadiaNexus.SHG_Engine

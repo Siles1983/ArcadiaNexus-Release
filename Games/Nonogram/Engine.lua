@@ -1,4 +1,5 @@
 -- Session-owned Nonogram: state/clock/save/result independent of presentation.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local E={state='IDLE',_revision=0}
 A.NON_Engine=E
@@ -13,6 +14,17 @@ function E:IsConfigLocked() return self.state~='IDLE' and self.state~='SLOT_MENU
 function E:_Clock()
  if self._clockStart and self._gameState then self._gameState.elapsedMs=self._elapsedBase+math.max(0,math.floor((GetTime()-self._clockStart)*1000+.5)) end
 end
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+function E:DialogOpen()
+ local H=A.UI
+ return H~=nil and H.IsInputOverlayOpen~=nil and H.IsInputOverlayOpen()
+end
+--- Die Uhr steht, solange ein Dialog offen ist, und läuft danach mit dem alten Stand weiter.
+function E:_HoldClock()
+ if self:DialogOpen() then
+  if self._clockStart then self:_Clock(); self._clockStart=nil end
+ elseif not self._clockStart then self._clockStart=GetTime(); self._elapsedBase=self._gameState.elapsedMs end
+end
 function E:_EndSession()
  if self._sessionId then A.Lifecycle:EndGame('NONOGRAM',self._sessionId); self._sessionId=nil end
 end
@@ -20,6 +32,9 @@ function E:_StartTimer()
  guard:Cancel(); self._clockStart=GetTime(); self._elapsedBase=self._gameState.elapsedMs
  local sid=self._sessionId; guard:EveryAfter(1,function()
   if self.state~='PLAYING' or self._sessionId~=sid then return false end self:_Clock(); self:_Save(); UI('UpdateHUD',self._gameState); return true
+ end)
+ guard:EveryAfter(.1,function()
+  if self.state~='PLAYING' or self._sessionId~=sid then return false end self:_HoldClock(); return true
  end)
 end
 function E:_StopTimer() self:_Clock(); self._clockStart=nil; guard:Cancel() end
@@ -83,7 +98,7 @@ function E:PlaySound(key)
  if C_Sound and C_Sound.PlaySound then C_Sound.PlaySound(({fill=850,mark=850,error=846,win=888,lose=842})[key],'Master') end
 end
 function E:HandleClick(r,c,action)
- if self.state~='PLAYING' and self.state~='TUTORIAL' then return false end local gs=self._gameState
+ if self.state~='PLAYING' and self.state~='TUTORIAL' or self.state=='PLAYING' and self:DialogOpen() then return false end local gs=self._gameState
  if action=='PRIMARY' then action=gs.inputMode=='fill' and 'FILL' or 'MARK' end
  if not L():CellInput(gs,r,c,action) then return false end self:_Clock(); gs.cursorR=r; gs.cursorC=c
  local result=L():HandleClick(gs,r,c,action); self._revision=self._revision+1

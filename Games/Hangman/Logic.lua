@@ -1,6 +1,6 @@
 -- Hangman pure game logic. Puzzle data and selection live in Words.lua.
 
-ArcadiaNexus = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.HGM_Logic = {}
 local L = ArcadiaNexus.HGM_Logic
 local Words = ArcadiaNexus.HGM_Words
@@ -10,14 +10,6 @@ function L:IsValidCategory(category)
 end
 function L:GetCategories()
     return Words and Words:GetCategories() or {}
-end
-
-function L:GetWordsForCategory(category, difficulty)
-    return Words and Words:GetEntries(category, difficulty) or {}
-end
-
-function L:PickWord(category, difficulty)
-    return Words and Words:Pick(category, difficulty) or nil
 end
 
 -- ============================================================
@@ -125,25 +117,6 @@ function L:ValidateBoard(board)
     if board.errors~=copy.errors or board.won~=copy.won or board.lost~=copy.lost
         or not self:Same(board.guessed,copy.guessed) or not self:Same(board.revealed,copy.revealed) then return nil end
     return copy
-end
-
--- Gibt den aktuellen Anzeigestring zurueck: "A R T _ A _"
-function L:GetDisplayWord(board)
-    local parts = {}
-    local separator = #board.word <= 16 and " " or ""
-    for i = 1, #board.word do
-        local ch = board.word:sub(i,i)
-        if ch == " " then
-            parts[#parts+1] = "  "
-        elseif not ch:match("[A-Z]") then
-            parts[#parts+1] = ch
-        elseif board.revealed[i] then
-            parts[#parts+1] = ch
-        else
-            parts[#parts+1] = "_"
-        end
-    end
-    return table.concat(parts, separator)
 end
 
 -- Welche Buchstaben wurden falsch geraten

@@ -1,4 +1,5 @@
 -- Klondike rules, shared move execution and durable 20-action undo history.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local L={}; A.SOL_Logic=L
 local SUITS={"herz","karo","kreuz","pik"}
@@ -42,7 +43,8 @@ function L:CanPlaceOnFoundation(card,pile)
     local top=pile[#pile]; return card.suit==top.suit and self:RankValue(card)==#pile+1
 end
 function L:FindFoundationKey(gs,card)
-    for _,key in ipairs(KEYS) do if self:CanPlaceOnFoundation(card,gs.foundation[key]) then return key end end
+    local key=card and self:SuitKey(card.suit)
+    return key and self:CanPlaceOnFoundation(card,gs.foundation[key]) and key or nil
 end
 local function Key(index) return type(index)=="number" and KEYS[index] or index end
 function L:GetSelectedCards(gs,zone,index,cardIndex)
@@ -70,13 +72,34 @@ function L:CanMove(gs,src,dst)
     local target
     if dst.zone=="foundation" then
         if src.zone=="foundation" or #cards~=1 then return false end
-        target=gs.foundation[Key(dst.index)]
+        -- Jede Ablage gehört fest zu einer Farbe (SO2). Losgelassen wird über irgendeiner, die Karte geht auf ihre eigene.
+        if not gs.foundation[Key(dst.index)] then return false end
+        target=gs.foundation[self:SuitKey(cards[1].suit)]
         if not self:CanPlaceOnFoundation(cards[1],target) then return false end
     elseif dst.zone=="tableau" then
         target=gs.tableau[dst.index]
         if not target or target==pile or not self:CanPlaceOnTableau(cards[1],target[#target]) then return false end
     else return false end
     return true,cards,start,pile,target
+end
+-- Ablage (C, D, H, S), auf die die gewählte Karte gehen würde, sonst nil.
+function L:FoundationTarget(gs,src)
+    local ok,cards=self:CanMove(gs,src,{zone="foundation",index=1})
+    return ok and self:SuitKey(cards[1].suit) or nil
+end
+-- Stände von vor der festen Zuordnung: Ablagen nach der Farbe ihrer Karten ordnen, auch in den Rückgängig-Schritten.
+local function SortPiles(board)
+    local sorted={C={},D={},H={},S={}}
+    for _,key in ipairs(KEYS) do
+        local pile=board.foundation[key]
+        if #pile>0 then sorted[L:SuitKey(pile[1].suit)]=pile end
+    end
+    board.foundation=sorted
+end
+function L:SortFoundations(gs)
+    SortPiles(gs)
+    for _,snap in ipairs(gs.undoStack) do SortPiles(snap) end
+    return gs
 end
 function L:SnapshotState(gs)
     return {stock=self:DeepCopy(gs.stock),waste=self:DeepCopy(gs.waste),foundation=self:DeepCopy(gs.foundation),
@@ -224,14 +247,14 @@ function L:ValidateBoard(gs)
 end
 function L:ValidateSave(gs)
     if not self:ValidateBoard(gs) or not self:IsMode(gs.mode) or gs.saveVersion~=2 or gs.ruleVersion~=2
-        or (gs.scoreVersion~=1 and gs.scoreVersion~=2) or type(gs.runId)~="string"
+        or gs.scoreVersion~=2 or type(gs.runId)~="string"
         or not Int(gs.actionScore) or not Int(gs.undoUsed) or not Int(gs.elapsedMs) or not Int(gs.wastePass) or gs.wastePass<1
         or gs.score~=math.max(0,gs.actionScore-15*gs.undoUsed) or gs.elapsed~=gs.elapsedMs/1000
         or not Array(gs.undoStack,20) then return false end
     if gs.phase~="PLAYING" and gs.phase~="AUTO" and gs.phase~="RESULT_PENDING" and gs.phase~="WIN" and gs.phase~="LOSS" then return false end
-    if gs.scoreVersion==2 and gs.actionScore>745 then return false end
+    if gs.actionScore>745 then return false end
     for _,snap in ipairs(gs.undoStack) do
-        if not self:ValidateBoard(snap) or not Int(snap.actionScore) or gs.scoreVersion==2 and snap.actionScore>745 or not Int(snap.wastePass) or snap.wastePass<1 then return false end
+        if not self:ValidateBoard(snap) or not Int(snap.actionScore) or snap.actionScore>745 or not Int(snap.wastePass) or snap.wastePass<1 then return false end
     end
     local result=gs.phase=="WIN" or gs.phase=="LOSS" or gs.phase=="RESULT_PENDING"
     if result then

@@ -11,6 +11,7 @@ ArcadiaNexus.RegisterAchievements({
 
     {
         id       = "AD_WAVES",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
         gameId   = "ALIENDEFENSE",
         category = "ARCADE",
         title_de = "Planetenverteidiger",
@@ -32,6 +33,7 @@ ArcadiaNexus.RegisterAchievements({
 
     {
         id       = "AD_KILLS",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
         gameId   = "ALIENDEFENSE",
         category = "ARCADE",
         title_de = "Alienvernichter",

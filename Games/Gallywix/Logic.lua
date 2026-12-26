@@ -1,4 +1,5 @@
 -- Pure wheel geometry. Fields follow the exact v2 SVG artwork clockwise.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 A.GWX_Logic = {}
 local L = A.GWX_Logic

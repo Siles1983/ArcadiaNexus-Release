@@ -3,6 +3,7 @@
     Mehrspieler: Sidebar (MP-Titel) + Sitzung/Lobby/Canvas.
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 if not ArcadiaNexus.HasMultiplayer or not ArcadiaNexus.HasMultiplayer() then
     return
 end

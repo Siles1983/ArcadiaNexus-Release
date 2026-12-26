@@ -20,7 +20,12 @@ local DB_KEY = "ALCHEMISTSSORT"
 local P = ArcadiaNexus.Persistence
 
 local function GetDB()
-    return P:GetGameSettings(DB_KEY)
+    local db = P:GetGameSettings(DB_KEY)
+    -- Alte Level-Bestwerte und Punkteliste (vor M7) zeigt nichts mehr; beim Lesen löschen
+    -- (PLAN_HISTORISCHE_HIGHSCORES). Zähler (stats.played/solved) bleiben.
+    if db.levelBest ~= nil then db.levelBest = nil end
+    if type(db.stats) == "table" and db.stats.topScores ~= nil then db.stats.topScores = nil end
+    return db
 end
 
 local function NonNegativeInt(value)
@@ -58,19 +63,9 @@ local function NormalizeCampaign(save)
 end
 
 local function EnsureSaves(db)
-    local hadSlots = type(db.saves) == "table"
-    if not hadSlots then db.saves = {} end
+    if type(db.saves) ~= "table" then db.saves = {} end
     if not db.activeSlot then db.activeSlot = 1 end
-    -- Nur Daten ohne Slot-Tabelle sind noch nicht migriert. Eine vorhandene,
-    -- leere Tabelle kann einen bewusst gelöschten ersten Slot bedeuten.
-    if not hadSlots and (db.currentLevel or db.unlockedLevel) then
-        db.saves[1] = {
-            currentLevel  = db.currentLevel or 1,
-            unlockedLevel = db.unlockedLevel or db.currentLevel or 1,
-        }
-    end
-    db.currentLevel = nil
-    db.unlockedLevel = nil
+    -- Altformat currentLevel/unlockedLevel (oberste Ebene) entfernt: keine Spielstände aus 1.2.x (Altformate Stufe A).
     return db.saves
 end
 
@@ -85,15 +80,9 @@ end
 local function EnsureStats()
     local db = GetDB()
     if not db.stats then
-        db.stats = { played = 0, solved = 0, topScores = { 0, 0, 0 } }
+        db.stats = { played = 0, solved = 0 }
     end
     return db.stats
-end
-
-local function EnsureLevelBest()
-    local db = GetDB()
-    if not db.levelBest then db.levelBest = {} end
-    return db.levelBest
 end
 
 -- ── Einstellungen ─────────────────────────────────────────────
@@ -248,32 +237,6 @@ function S:GetStat(key)
     return EnsureStats()[key] or 0
 end
 
--- Top-3 Score aktualisieren
-function S:SubmitScore(score)
-    local st = EnsureStats()
-    local top = st.topScores or { 0, 0, 0 }
-    table.insert(top, score)
-    table.sort(top, function(a, b) return a > b end)
-    while #top > 3 do table.remove(top) end
-    st.topScores = top
-end
-
--- ── Level-Bestleistungen ──────────────────────────────────────
-function S:GetLevelBest(levelId)
-    return EnsureLevelBest()[levelId]
-end
-
-function S:SubmitLevelBest(levelId, moves, time)
-    local lb = EnsureLevelBest()
-    local cur = lb[levelId]
-    if not cur then
-        lb[levelId] = { moves = moves, time = time }
-    else
-        if moves < (cur.moves or math.huge) then cur.moves = moves end
-        if time  < (cur.time  or math.huge) then cur.time  = time  end
-    end
-end
-
 -- ── Streak-Tracking (Session, nicht persistent) ───────────────
 S._sessionStreak = 0
 
@@ -287,15 +250,30 @@ function S:ResetStreak()
     S._sessionStreak = 0
 end
 
--- M7 keeps historical levelBest/topScores untouched; modern metrics have their own keys.
+-- Bestwerte je Rätsel und Hilfsklasse stehen in puzzleBest (M7); alte levelBest/topScores werden gelöscht (GetDB).
+-- Katalog-Level (1–1000) liegen im Slot nur als Verweis (PLAN_AUDIT_2026-11-22, G-11): Der Katalog liefert das Rätsel
+-- jederzeit neu, gespeichert werden Level und puzzleId. Generierte Level (> 1000) bleiben vollständig gespeichert,
+-- ebenso ältere Vollkopien. Passt der Katalog nicht mehr zur puzzleId, gilt das Rätsel als nicht reserviert.
 function S:GetPuzzle(slot, level)
     local save=self:LoadSlot(slot)
-    return save and save.puzzles and save.puzzles[level]
+    local stored=save and save.puzzles and save.puzzles[level]
+    if type(stored)=="table" and stored.catalogRef then
+        local G=ArcadiaNexus.ALS_LevelGen
+        local p=G and G:CatalogPuzzle(level)
+        return (p and p.puzzleId==stored.puzzleId) and p or nil
+    end
+    return stored
 end
 function S:ReservePuzzle(slot, level, puzzle)
     local save=EnsureSlot(GetDB(),slot); save.puzzles=save.puzzles or {}
-    if not save.puzzles[level] then save.puzzles[level]=ArcadiaNexus.ALS_Logic:Copy(puzzle) end
-    return save.puzzles[level]
+    if not save.puzzles[level] then
+        if puzzle.origin=="catalog" and type(level)=="number" and level>=1 and level<=1000 then
+            save.puzzles[level]={catalogRef=true,puzzleId=puzzle.puzzleId,puzzleVersion=puzzle.puzzleVersion}
+        else
+            save.puzzles[level]=ArcadiaNexus.ALS_Logic:Copy(puzzle)
+        end
+    end
+    return self:GetPuzzle(slot,level)
 end
 function S:GetPuzzleBest(puzzleId, aid)
     local db=GetDB(); local keys=db.puzzleBest or {}
@@ -307,7 +285,7 @@ function S:GetLevelBests(level)
     if puzzle then for _,aid in ipairs({"unassisted","hint_or_undo","extra_bottle"}) do
         out[aid]=self:GetPuzzleBest(puzzle.puzzleId,aid)
     end end
-    return out,self:GetLevelBest(level)
+    return out
 end
 function S:QueueResult(data)
     local db=GetDB(); db.pendingResults=db.pendingResults or {}
@@ -361,11 +339,12 @@ function S:ApplyResult(data)
     if db.pendingResults then db.pendingResults[data.runId]=nil end
 end
 
--- Migrate only a validated copy. Never replace the caller's legacy object on failure.
+-- Prüft eine Kopie des Spielstands. Altformate ohne snapshotVersion (1.2.x) werden nicht mehr umgestellt,
+-- sondern wie jeder ungültige Stand abgelehnt (Altformate Stufe A).
 function S:PrepareSnapshot(mid, slot, level)
     local L,G=ArcadiaNexus.ALS_Logic,ArcadiaNexus.ALS_LevelGen
-    if type(mid)~="table" or mid.snapshotVersion and mid.snapshotVersion~=2 then return nil end
-    local m=L:Copy(mid); local legacy=m.snapshotVersion==nil
+    if type(mid)~="table" or mid.snapshotVersion~=2 then return nil end
+    local m=L:Copy(mid)
     if not L:Int(level) or level<1 then return nil end
     -- An existing board keeps its own color count. Catalog bands apply only to a new level.
     local stored=type(m.initTubes)=="table" and #m.initTubes or 0
@@ -373,39 +352,6 @@ function S:PrepareSnapshot(mid, slot, level)
     if stored>=5 and stored<=10 then colors,base=stored-2,stored
     else colors=ArcadiaNexus.ALS_Colors:GetColorCount(level); base=colors+2 end
     if not L:Int(level) or level<1 or not self:IsLevelUnlocked(level) then return nil end
-    if legacy then
-        -- Reject malformed legacy fields before arithmetic, copying or serialization.
-        if not L:ValidateBoard(m.initTubes,colors,base) or L:CheckWin(m.initTubes)
-            or type(m.tubes)~="table" or not L:ValidateBoard(m.tubes,colors,#m.tubes)
-            or m.undosLeft~=nil and not L:Int(m.undosLeft,3)
-            or m.hintsLeft~=nil and not L:Int(m.hintsLeft,3)
-            or m.moveCount~=nil and not L:Int(m.moveCount)
-            or m.elapsed~=nil and (type(m.elapsed)~="number" or m.elapsed~=m.elapsed or m.elapsed<0 or m.elapsed>=math.huge)
-            or not L:IsDense(m.undoStack or {},3) then return nil end
-        for _,key in ipairs({"usedUndo","usedHint","addedTube","usedAddTube"}) do
-            if m[key]~=nil and type(m[key])~="boolean" then return nil end
-        end
-        for _,board in ipairs(m.undoStack or {}) do
-            if type(board)~="table" or not L:ValidateBoard(board,colors,#board) then return nil end
-        end
-        m.slot,m.level,m.ruleVersion,m.ratingVersion,m.snapshotVersion=slot,level,2,1,2
-        m.baseTubes=base; m.revision=0
-        m.undosLeft=m.undosLeft or 0; m.hintsLeft=m.hintsLeft or 0
-        m.usedUndo=m.usedUndo==true or m.undosLeft<3; m.usedHint=m.usedHint==true or m.hintsLeft<3
-        m.addedTube=m.addedTube==true or m.usedAddTube==true; m.usedAddTube=m.addedTube
-        local count=base+(m.addedTube and 1 or 0)
-        if type(m.tubes)=="table" and #m.tubes==base and m.addedTube then m.tubes[count]={} end
-        m.numTubes=count
-        m.puzzle=G:MakePuzzle(m.initTubes or {},{}, {kind="unknown"},"legacy")
-        m.moveCount=m.moveCount or 0; m.elapsed=m.elapsed or 0
-        if not L:IsDense(m.undoStack or {},3) then return nil end
-        local stack={}
-        for _,b in ipairs(m.undoStack or {}) do
-            if L:BoardKey(b)==L:BoardKey(m.tubes or {}) then return nil end -- old mid-pour divergence
-            stack[#stack+1]={tubes=L:DeepCopy(b),moves=math.max(0,m.moveCount-#(m.undoStack or {})+#stack)}
-        end
-        m.undoStack=stack
-    end
     if m.slot~=slot or m.level~=level or m.ruleVersion~=2 or m.ratingVersion~=1
         or m.baseTubes~=base or m.numTubes~=base+(m.addedTube and 1 or 0)
         or type(m.addedTube)~="boolean" or m.usedAddTube~=m.addedTube
@@ -428,13 +374,11 @@ function S:PrepareSnapshot(mid, slot, level)
         if type(u)~="table" or type(u.tubes)~="table" or not L:Int(u.moves) or u.moves>=m.moveCount
             or not L:ValidateBoard(u.tubes,colors,#u.tubes) or (#u.tubes~=base and #u.tubes~=m.numTubes) then return nil end
     end
-    if not legacy and (type(m.runId)~="string" or not ArcadiaNexus.LocalResults:GetSerial("ALCHEMISTSSORT",m.runId)) then return nil end
-    return m,legacy
+    if type(m.runId)~="string" or not ArcadiaNexus.LocalResults:GetSerial("ALCHEMISTSSORT",m.runId) then return nil end
+    return m
 end
-function S:AdoptSnapshot(m, legacy)
-    local save=EnsureSlot(GetDB(),m.slot)
-    if legacy then save.legacySnapshots=save.legacySnapshots or {}; save.legacySnapshots[#save.legacySnapshots+1]=save.midGame end
-    if not m.runId then m.runId=ArcadiaNexus.LocalResults:NewRun("ALCHEMISTSSORT") end
+function S:AdoptSnapshot(m)
+    EnsureSlot(GetDB(),m.slot)
     self:ReservePuzzle(m.slot,m.level,m.puzzle)
     self:SaveMidGame(m.slot,ArcadiaNexus.ALS_Logic:Copy(m))
     return m

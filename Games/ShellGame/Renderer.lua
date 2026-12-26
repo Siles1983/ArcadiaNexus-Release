@@ -1,10 +1,13 @@
 -- ============================================================
 --  ShellGame – Renderer.lua
---  UI-Darstellung: Becher, Animation, Bet-System, Overlays.
+--  Goblin-Bude in Gadgetzan (docs/GDD/ShellGame/01_GDD.md, Abweichungen in 02_CODEX_Auftrag_Stilprobe.md §6).
 --  KEINE Spiellogik hier.
 --
+--  Aufbau von hinten nach vorn: Markt mit Tisch, Hütchenspieler, Schatten, Kugel, Staub, Becher, Funkeln, Chips und
+--  Schilder, Rahmen mit Kopfzeile. Speichermenü und Dialoge liegen darüber.
+--
 --  Becher-Modell:
---    _cups[becherIdx]      = { frame, tex, ballFrame, btn }
+--    _cups[becherIdx]      = { frame, tex, glow, ballFrame, shadowFrame, level }
 --    _slotX[slotIdx]       = x-Position (feste Tischpositionen)
 --    _cupAtSlot[slotIdx]   = becherIdx
 --    _slotOfCup[becherIdx] = slotIdx
@@ -18,96 +21,103 @@ local R = ArcadiaNexus.SHG_Renderer
 
 -- ── CFG ───────────────────────────────────────────────────────
 local CFG = {
-    -- Spielfeld
-    field_w       = 600,
-    field_h       = 320,
-    field_ofs_x   = 0,
-    field_ofs_y   = -30,   -- TOP-Anker-Offset (negativ = nach unten)
+    -- Öffnung des Fensters auf der Leinwand; alle Lagen darunter gelten ab ihrer Ecke links oben, y nach unten
+    canvas_w      = 600,
+    canvas_h      = 498,
+    field_x       = 20,
+    field_y       = 36,
+    field_w       = 560,
+    field_h       = 436,
+    frame_w       = 620,
+    frame_h       = 514,
+    head_y        = 235,   -- Mitte der Kopfzeile, ab Mitte der Leinwand
 
-    -- Hintergrund (TGA)
-    bg_w          = 750,
-    bg_h          = 500,
-    bg_ofs_x      = 5,
-    bg_ofs_y      = -35,
-    bg_alpha      = 1.0,
+    logo          = 268,   -- unter dem Hütchenspieler
+    logo_y        = 296,
 
-    -- Border (TGA)
-    border_w      = 800,
-    border_h      = 547,
-    border_ofs_x  = 0,
-    border_ofs_y  = 56,
+    dealer        = 150,   -- Hütchenspieler: Mitte und Unterkante des Bilds, die Tischkante liegt bei y 150
+    dealer_x      = 280,
+    dealer_bottom = 159,
+    breath        = 0.015,
+    breath_time   = 3.4,
 
-    -- Logo (TGA)
-    logo_w        = 300,
-    logo_h        = 300,
-    logo_ofs_x    = 0,
-    logo_ofs_y    = -20,
+    -- Becher und Kugel je Becherzahl: Bildgröße, Abstand der Plätze, Kugel
+    layout        = { [3] = { size = 160, step = 160, ball = 36 }, [4] = { size = 140, step = 130, ball = 32 } },
+    cup_y         = 270,   -- Standlinie der Becher
+    ball_y        = 6,     -- so weit liegt die Kugel über der Standlinie
+    shadow_w      = 134,   -- beim Becher von 160 px
+    shadow_h      = 34,
+    shadow_y      = 10,
+    cup_lift      = 52,    -- Zeigen und Aufdecken
+    cup_tilt      = 14,    -- Grad, Drehpunkt ist der Fuß
+    cup_open      = 0.3,   -- Sekunden: Anheben beim Zeigen
+    cup_move      = 0.5,   -- Senken und Aufdecken
+    front_scale   = 0.08,  -- Tausch: der vordere Becher wird größer und läuft tiefer
+    front_y       = 8,
+    back_scale    = 0.10,  -- der hintere kleiner, höher und dunkler
+    back_y        = 14,
+    back_dark     = 0.20,
+    fake_lift     = 10,    -- Täuschung
+    fake_tilt     = 4,
+    hover_lift    = 4,
+    dust_w        = 210,
+    dust_time     = 0.35,
+    sparkle       = 76,
+    sparkle_time  = 0.8,
+    second_in     = 0.5,   -- Fehlgriff: so viel später geht der richtige Becher auf
+    dialog_in     = 0.8,   -- so viel später kommt der Ergebnisdialog; gebucht ist dann längst
 
-    -- Becher
-    cup_w              = 180,
-    cup_h              = 180,
-    cup_y              = 0,
-    cup_gap            = 0,
-    cup_reveal_lift    = 110,   -- Höhe über Endposition beim REVEAL-Start
-    cup_drop_duration  = 0.5,   -- Sekunden für die Drop-Animation
-
-    -- Kugel
-    ball_r             = 20,
-    ball_mid_y         = 0,     -- Y-Position der Kugel (Mitte des Bechers)
-
-    -- Chip-System (Positionen relativ zu frame TOPLEFT, wie Blackjack)
-    chip_stack_y  = 390,   -- y nach unten von TOPLEFT für Stapel-Chips
-    chip_bet_x    = 280,   -- Basis-X für Bet-Chip-Stapel
-    chip_bet_y    = 288,   -- Basis-Y für Bet-Chip-Stapel
+    -- Chips und Schilder auf der Ablage
     chip_size     = 48,
-    -- Stapel-X-Positionen (relativ zu frame TOPLEFT)
-    chip_slots_x  = { 160, 224, 320, 384 },
+    chip_y        = 372,
+    chip_slots_x  = { 14, 66, 118, 170 },
+    chip_bet_x    = 298,   -- Einsatzstapel
+    chip_bet_y    = 362,
+    bet_reset     = 26,
+    bet_reset_x   = 239,   -- Mitte
+    bet_reset_y   = 396,
+    bet_lbl_x     = 322,
+    bet_lbl_y     = 424,
+    capital_x     = 470,
+    capital_y     = 396,
+    capital_w     = 140,
+    capital_h     = 40,
 
     -- Controls-Widgets
     dd_w          = 120,
     btn_w         = 144,
     btn_h         = 32,
+}
 
-    -- HUD
-    cap_lbl_x     = -10,
-    cap_lbl_y     = -8,
-    cap_lbl_w     = 160,
-    cap_lbl_h     = 28,
+-- Ebenen über dem Spielfeld. Ein Becher im Tausch liegt hinter oder vor den stehenden.
+local LEVEL = { dealer = 1, shadow = 2, ball = 3, dust = 4, back = 5, cup = 6, front = 8, sparkle = 10, button = 12, chip = 5 }
 
-    -- State-Label (oben im Spielfeld)
-    state_lbl_x   = 0,     -- X-Offset von CENTER
-    state_lbl_y   = -8,    -- Y-Offset von TOP (negativ = nach unten)
-
-    -- Einsatz-Label (relativ zu TOPLEFT des MainFrame)
-    bet_lbl_x     = 255,    -- X-Offset von TOPLEFT
-    bet_lbl_y     = 410,    -- Y-Offset nach unten von TOPLEFT (positiv = nach unten)
-    bet_lbl_w     = 200,
-    bet_lbl_h     = 28,
-
-    -- Einsatz-Reset-Button (relativ zu TOPLEFT des MainFrame)
-    bet_reset_x   = 280,    -- X-Offset: mittig zwischen Chip-Slot 2 und 3
-    bet_reset_y   = 350,    -- Y-Offset: gleich wie chip_stack_y
-    bet_reset_size = 26,
-
-    -- Overlay
-    ov_w          = 320,
-    ov_h          = 180,
-    ov_title_y    = -24,
-    ov_sub_gap    = -28,
-    ov_btn_gap    = -70,
-    ov_btn_w      = 130,
-    ov_btn_h      = 28,
+-- Unterkante der gemalten Becher in ihrem 256er Feld (docs/GDD/ShellGame/, alle 28 vermessen), in der Reihenfolge des Katalogs
+local FOOT = {
+    all = { 210, 212, 208, 205, 210, 212, 206, 206, 225, 211, 206, 207 },
+    hor = { 212, 212, 206, 209, 214, 208, 205, 211, 208, 208, 209, 212 },
+    neu = { 210, 204, 209, 217 },
 }
 
 -- ── Registrierung ─────────────────────────────────────────────
-ArcadiaNexus.RegisterGame({
+-- Abschluss-Verhalten für Core/GameRegistry.lua (Phase 2.7).
+local LIFECYCLE = {
+    -- Während Aufdecken/Mischen/Raten fragt der Renderer vor dem Verlassen nach.
+    confirmExit = function(eng)
+        local gs = eng.gameState
+        local phase = gs and gs.phase
+        return phase == "REVEAL" or phase == "SHUFFLE" or phase == "GUESSING"
+    end,
+    confirmIdentity = function(eng) return eng.gameState and eng.gameState.runId or eng.activeGame end,
+}
+ArcadiaNexus.RegisterGame({ save = { slots = 1 }, lifecycle = LIFECYCLE,
     id        = "SHELLGAME",
     label     = "Gadgetzan Cup Shuffle",
     category  = "GESCHICK",
     renderer  = "SHG_Renderer",
     engine    = "SHG_Engine",
     container = "_shgContainer",
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\ShellGame\\Assets\\logo\\logo_gcs",
+    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\ShellGame\\Assets\\gcs_logo",
     xp        = 10,
 })
 
@@ -116,55 +126,14 @@ local ADDON_PATH   = "Interface\\AddOns\\ArcadiaNexus\\Games\\ShellGame\\Assets\
 local SHARED_PATH  = "Interface\\AddOns\\ArcadiaNexus\\Shared\\"
 local SHARED_CHIPS = SHARED_PATH .. "Chips\\"
 
-local ASSET_BORDER = ADDON_PATH .. "border\\border_gcs"
-local ASSET_LOGO   = ADDON_PATH .. "logo\\logo_gcs"
-local ASSET_BG     = ADDON_PATH .. "background\\bg_gcs"
+local ASSET_LOGO   = ADDON_PATH .. "gcs_logo"
+local PRELOAD      = { "gcs_dealer_gloat", "gcs_dealer_angry", "gcs_fx_dust", "gcs_fx_sparkle", "gcs_hover" }
 
-local BALL_ASSETS = {
-    blue    = ADDON_PATH .. "ball\\blue_ball",
-    green   = ADDON_PATH .. "ball\\green_ball",
-    red     = ADDON_PATH .. "ball\\red_ball",
-    violett = ADDON_PATH .. "ball\\violett_ball",
-    yellow  = ADDON_PATH .. "ball\\yellow_ball",
-}
-
--- ── Atlas-Definitionen ────────────────────────────────────────
-local SLOT_COORDS = {
-    { 0.0, 0.5, 0.0, 0.5 },
-    { 0.5, 1.0, 0.0, 0.5 },
-    { 0.0, 0.5, 0.5, 1.0 },
-    { 0.5, 1.0, 0.5, 1.0 },
-}
-
-local function MakeThemes(prefix, faction, atlasCount)
-    local themes = {}
-    local n = 1
-    for atlas = 1, atlasCount do
-        local file = ADDON_PATH .. faction .. "\\2x2_" .. prefix .. "_atlas_0" .. atlas
-        for slot = 1, 4 do
-            table.insert(themes, {
-                key    = faction:lower():sub(1,3) .. "_" .. string.format("%02d", n),
-                label  = faction .. " " .. n,
-                file   = file,
-                coords = SLOT_COORDS[slot],
-            })
-            n = n + 1
-        end
-    end
-    return themes
-end
-
-local ALL_THEMES = {}
-local THEME_MAP  = {}
-for _, t in ipairs(MakeThemes("alliance", "Alliance", 3)) do
-    table.insert(ALL_THEMES, t); THEME_MAP[t.key] = t
-end
-for _, t in ipairs(MakeThemes("horde", "Horde", 3)) do
-    table.insert(ALL_THEMES, t); THEME_MAP[t.key] = t
-end
-for _, t in ipairs(MakeThemes("neutral", "Neutral", 1)) do
-    table.insert(ALL_THEMES, t); THEME_MAP[t.key] = t
-end
+-- Kugeln und Becher-Themen: Games/ShellGame/Catalog.lua (U-10, vorher doppelt hier und im Settings-Panel).
+local CATALOG     = ArcadiaNexus.SHG_Catalog
+local BALL_ASSETS = CATALOG.BALL_PATHS
+local ALL_THEMES  = CATALOG.ALL_THEMES
+local THEME_MAP   = CATALOG.THEME_MAP
 
 -- ── Chip-Atlas ────────────────────────────────────────────────
 local CHIP_ATLAS = {
@@ -209,7 +178,7 @@ local CHIP_SLOTS = {
     { color="yellow", value=500 },
 }
 
-local CHIP_SIZE = 48
+local CHIP_SIZE = CFG.chip_size
 
 local _animLoop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_SHG_AnimLoop")
 local _viewGuard = ArcadiaNexus.TimerGuard.New()
@@ -220,6 +189,7 @@ local function StartAnimLoop(tickFn)
     local gs,sid=E.gameState,E._sessionId; local runId=gs and gs.runId
     _animLoop:Start(function(dt)
         if not E:_IsRound(sid,gs,runId) then _animLoop:Stop(); return end
+        if E:DialogOpen() then return end                -- Die Becher stehen, solange die Rückfrage offen ist
         tickFn(dt)
     end, { maxDt = 0.1 })
 end
@@ -233,7 +203,9 @@ R.frame            = nil
 R._canvas          = nil
 R._fieldFrame      = nil
 R._controlsFrame   = nil
-R._bgTex           = nil
+R._dealer          = nil
+R._dust            = nil
+R._sparkle         = nil
 R._logoTex         = nil
 R._stateLbl        = nil
 R._capitalBox      = nil
@@ -241,6 +213,7 @@ R._capitalLbl      = nil
 R._betDisplay      = nil
 R._toggleBtn       = nil
 R._roundBtn        = nil
+R._hoverSlot       = nil   -- Slot unter der Maus, nur beim Raten
 -- Becher: stable by becherIdx
 R._cups            = {}   -- [becherIdx] = { frame, tex, ballFrame }
 R._slotX           = {}   -- [slotIdx] = x-Position
@@ -296,8 +269,18 @@ local function GetBallAsset()
     return BALL_ASSETS[key] or BALL_ASSETS.yellow
 end
 
+local function SetArt(tex, path) tex:SetTexture(path, "CLAMP", "CLAMP", "TRILINEAR") end
+
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    SetArt(tex, ADDON_PATH .. name)
+    return tex
+end
+
 local function SetCupTexture(tex, theme)
     if not tex or not theme then return end
+    local group, index = theme.key:match("^(%a+)_(%d+)$")
+    tex._foot = FOOT[group][tonumber(index)]
     tex:SetTexture(theme.file)
     local c = theme.coords
     tex:SetTexCoord(c[1], c[2], c[3], c[4])
@@ -350,8 +333,15 @@ local function CreateCupPool()
         create = function(poolParent)
             poolParentRef = poolParent
             local cf = CreateFrame("Frame", nil, poolParent)
+            cf._glow = Art(cf, "BACKGROUND", "gcs_hover")
+            cf._glow:Hide()
             cf._tex = cf:CreateTexture(nil, "ARTWORK")
             cf._tex:SetAllPoints(cf)
+
+            local shadowF = CreateFrame("Frame", nil, poolParent)
+            shadowF._tex = Art(shadowF, "ARTWORK", "gcs_shadow")
+            shadowF._tex:SetAllPoints(shadowF)
+            cf._shadowFrame = shadowF
 
             local ballF = CreateFrame("Frame", nil, poolParent)
             ballF._tex = ballF:CreateTexture(nil, "ARTWORK")
@@ -360,24 +350,18 @@ local function CreateCupPool()
             return cf
         end,
         onRelease = function(cf)
-            cf:Hide()
-            cf:ClearAllPoints()
-            cf:SetAlpha(1)
-            cf:SetScale(1)
-            if cf._tex then
-                cf._tex:SetVertexColor(1, 1, 1, 1)
-            end
-            if cf._ballFrame then
-                cf._ballFrame:Hide()
-                cf._ballFrame:ClearAllPoints()
-                cf._ballFrame:SetAlpha(1)
-                if cf._ballFrame._tex then
-                    cf._ballFrame._tex:SetVertexColor(1, 1, 1, 1)
-                end
+            cf._glow:Hide()
+            cf._tex:SetVertexColor(1, 1, 1, 1)
+            for i = 1, 4 do cf._tex:SetVertexOffset(i, 0, 0) end
+            for _, f in ipairs({ cf, cf._shadowFrame, cf._ballFrame }) do
+                f:Hide()
+                f:ClearAllPoints()
+                f:SetAlpha(1)
             end
             if poolParentRef then
                 cf:SetParent(poolParentRef)
-                if cf._ballFrame then cf._ballFrame:SetParent(poolParentRef) end
+                cf._shadowFrame:SetParent(poolParentRef)
+                cf._ballFrame:SetParent(poolParentRef)
             end
         end,
     })
@@ -392,15 +376,15 @@ local function CreateSlotPool()
             local btn = CreateFrame("Button", nil, poolParent)
             btn:SetAlpha(0)
             btn:RegisterForClicks("LeftButtonUp")
-            btn:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square","ADD")
             btn:SetScript("OnEnter",function(self)
                 if self._slotIdx and ArcadiaNexus.SHG_Engine.state=="GUESSING" then
+                    R:_SetHover(self._slotIdx)
                     GameTooltip:SetOwner(self,"ANCHOR_TOP")
                     GameTooltip:SetText(string.format(L("cup_slot"),self._slotIdx),1,1,1,1,true)
                     GameTooltip:Show()
                 end
             end)
-            btn:SetScript("OnLeave",function() GameTooltip:Hide() end)
+            btn:SetScript("OnLeave",function() GameTooltip:Hide(); R:_SetHover(nil) end)
             btn:SetScript("OnClick", function(self)
                 local E = ArcadiaNexus.SHG_Engine
                 if E and self._slotIdx then
@@ -420,27 +404,88 @@ local function CreateSlotPool()
     })
 end
 
+local function Layout(count) return CFG.layout[count] or CFG.layout[3] end
+
+--- Mitte der Plätze, ab der linken Kante des Felds.
 local function CalcSlotX(count)
-    local step   = CFG.cup_w + CFG.cup_gap
-    local total  = count * CFG.cup_w + (count - 1) * CFG.cup_gap
-    local startX = -(total / 2) + CFG.cup_w / 2
-    local pos    = {}
-    for i = 1, count do pos[i] = startX + (i - 1) * step end
+    local step, pos = Layout(count).step, {}
+    for i = 1, count do pos[i] = CFG.field_w / 2 + (i - (count + 1) / 2) * step end
     return pos
 end
 
-local function MoveCupToX(cup, ff, x)
+local CORNERS = { { -0.5, 0.5 }, { -0.5, -0.5 }, { 0.5, 0.5 }, { 0.5, -0.5 } }
+
+--- Setzt einen Becher samt Schatten und Kugel. pose (alles freiwillig): scale, tone, down (Standlinie tiefer), lift (px über
+--- dem Tuch), tilt (Grad gegen den Uhrzeigersinn um den Fuß), level. Ohne pose steht er in Grundgröße.
+--- Gekippt wird das Viereck, nicht die Texturkoordinaten: Sonst kämen Teile des Nachbarn aus dem Atlas ins Bild.
+local REST = {}
+function R:_PlaceCup(cup, x, pose)
+    pose = pose or REST
+    local ff, layout = self._fieldFrame, Layout(#self._cups)
+    local scale, lift, tone = pose.scale or 1, pose.lift or 0, pose.tone or 1
+    local size, ground = layout.size * scale, CFG.cup_y + (pose.down or 0)
+    local foot = (cup.tex._foot / 256 - 0.5) * size            -- so weit liegt der Fuß unter der Bildmitte
+    cup.frame:SetSize(size, size)
     cup.frame:ClearAllPoints()
-    cup.frame:SetPoint("CENTER", ff, "CENTER", x, CFG.cup_y)
+    cup.frame:SetPoint("CENTER", ff, "TOPLEFT", x, foot + lift - ground)
+    local level = ff:GetFrameLevel() + (pose.level or LEVEL.cup)
+    if cup.level ~= level then cup.level = level; cup.frame:SetFrameLevel(level) end
+    cup.tex:SetVertexColor(tone, tone, tone, 1)
+    local a = math.rad(pose.tilt or 0)
+    local c, s = math.cos(a), math.sin(a)
+    for i, corner in ipairs(CORNERS) do
+        local cx, cy = corner[1] * size, corner[2] * size + foot
+        cup.tex:SetVertexOffset(i, cx * c - cy * s - cx, cx * s + cy * c - cy)
+    end
+
+    local up = math.min(lift / CFG.cup_lift, 1)                -- gehoben wird der Schatten kleiner und blasser
+    local k = size / CFG.layout[3].size * (1 - 0.25 * up)
+    cup.shadowFrame:SetSize(CFG.shadow_w * k, CFG.shadow_h * k)
+    cup.shadowFrame:ClearAllPoints()
+    cup.shadowFrame:SetPoint("CENTER", ff, "TOPLEFT", x, CFG.shadow_y - ground)
+    cup.shadowFrame:SetAlpha(1 - 0.35 * up)
     cup.ballFrame:ClearAllPoints()
-    cup.ballFrame:SetPoint("CENTER", ff, "CENTER", x, CFG.ball_mid_y)
+    cup.ballFrame:SetPoint("BOTTOM", ff, "TOPLEFT", x, CFG.ball_y - ground)
+end
+
+--- Becher auf seinem Platz, geöffnet von 0 (steht) bis 1 (gehoben und gekippt).
+function R:_OpenCup(slot, open)
+    self:_PlaceCup(self._cups[self._cupAtSlot[slot]], self._slotX[slot], { lift = CFG.cup_lift * open, tilt = CFG.cup_tilt * open })
+end
+
+--- Alle Becher in Grundgröße, Grundfarbe und Ruhelage.
+function R:_RestCups()
+    for slot, index in ipairs(self._cupAtSlot) do
+        local cup = self._cups[index]
+        if cup then self:_PlaceCup(cup, self._slotX[slot]) end
+    end
+end
+
+function R:_SetHover(slot)
+    if self._hoverSlot == slot then return end
+    local old = self._hoverSlot and self._cups[self._cupAtSlot[self._hoverSlot]]
+    if old then
+        old.glow:Hide()
+        self:_PlaceCup(old, self._slotX[self._hoverSlot])
+    end
+    self._hoverSlot = slot
+    local cup = slot and self._cups[self._cupAtSlot[slot]]
+    if cup then
+        self:_PlaceCup(cup, self._slotX[slot], { lift = CFG.hover_lift })
+        local size = Layout(#self._cups).size
+        cup.glow:SetSize(size, size)
+        cup.glow:ClearAllPoints()                               -- der Schein ist für einen Fuß bei 210 gemalt
+        cup.glow:SetPoint("CENTER", cup.frame, "CENTER", 0, (210 - cup.tex._foot) / 256 * size)
+        cup.glow:Show()
+    end
 end
 
 -- ── Init ──────────────────────────────────────────────────────
 function R:Init()
     self:_CreateMainFrame()
-    self:_CreateBorder()
     self:_CreatePlayfield()
+    self:_CreateDealer()
+    self:_CreateBorder()
     self:_CreateLogo()
     self:_CreateStatusBar()
     self:_CreateChipSystem()
@@ -451,13 +496,13 @@ end
 -- ── Hauptframe ────────────────────────────────────────────────
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
         outerName = "ArcadiaNexus_SHG_Container",
-        designW   = 600,
-        designH   = 498,
+        designW   = CFG.canvas_w,
+        designH   = CFG.canvas_h,
     })
     local f = viewport.outer
     f:Hide()
@@ -466,47 +511,117 @@ function R:_CreateMainFrame()
     if _G.ArcadiaNexus then _G.ArcadiaNexus._shgContainer = f end
     f:SetScript("OnHide", function()
         R:CancelAnimations()
-        ArcadiaNexus.GameSession:HandleRendererHide("SHELLGAME", ArcadiaNexus.SHG_Engine, function(E)
+        -- Leerlauf nur nach nachgewiesenem Abschluss (PLAN_AUDIT_2026-11-22, G-32; Muster Blackjack).
+        local outcome = ArcadiaNexus.GameSession:HandleRendererHide("SHELLGAME", ArcadiaNexus.SHG_Engine, function(E)
             if E.state ~= "IDLE" then
-                E:SaveAndPause()
+                return E:SaveAndPause()
             end
         end)
-        R:EnterIdleState()
+        if outcome == "clear" then R:EnterIdleState() end
     end)
 end
 
--- ── Border ────────────────────────────────────────────────────
+-- ── Rahmen und Kopfzeile ──────────────────────────────────────
+--- Außerhalb der Öffnung deckend, die Kopfzeile steht im oberen Band.
 function R:_CreateBorder()
-    local f = self._canvas; if not f then return end
-    local b = CreateFrame("Frame", nil, f)
-    b:SetSize(CFG.border_w, CFG.border_h)
-    b:SetPoint("TOP", f, "TOP", CFG.border_ofs_x, CFG.border_ofs_y - 16)
-    -- FrameLevel explizit über dem _fieldFrame setzen (der keinen expliziten Level hat,
-    -- also auf dem Basis-Level des parent liegt). +5 reicht, da _fieldFrame kein Level hat.
-    b:SetFrameLevel(f:GetFrameLevel() + 5)
-    local tex = b:CreateTexture(nil, "OVERLAY")
-    tex:SetAllPoints(b)
-    tex:SetTexture(ASSET_BORDER)
+    local f = self._canvas; if not f or not self._fieldFrame then return end
+    local bf = CreateFrame("Frame", nil, f)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", f, "CENTER", 0, 0)
+    bf:SetFrameLevel(self._fieldFrame:GetFrameLevel() + LEVEL.button)
+    self._borderFrame = bf
+    Art(bf, "ARTWORK", "gcs_frame"):SetAllPoints(bf)
+
+    self._stateLbl = bf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    self._stateLbl:SetPoint("CENTER", f, "CENTER", 0, CFG.head_y)
+    self._stateLbl:SetWidth(CFG.field_w)
 end
 
 -- ── Spielfeld ─────────────────────────────────────────────────
--- Analog zu ArcadiaRows: TOP-Anker, feste Größe, kein SetAllPoints
 function R:_CreatePlayfield()
     local f = self._canvas; if not f then return end
+    local ff = CreateFrame("Frame", nil, f)
+    ff:SetSize(CFG.field_w, CFG.field_h)
+    ff:SetPoint("TOPLEFT", f, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    self._fieldFrame = ff
 
-    local pf = CreateFrame("Frame", nil, f)
-    pf:SetSize(CFG.field_w, CFG.field_h)
-    pf:SetPoint("TOP", f, "TOP", CFG.field_ofs_x, CFG.field_ofs_y)
+    -- Vorab laden: Diese Bilder liegen einmal verdeckt hinter dem deckenden Markt, so wartet kein Wechsel auf eine Datei.
+    for _, name in ipairs(PRELOAD) do
+        local tex = Art(ff, "BACKGROUND", name, -8)
+        tex:SetSize(64, 64)
+        tex:SetPoint("CENTER", ff, "CENTER", 0, 0)
+    end
+    Art(ff, "BACKGROUND", "gcs_market", 0):SetAllPoints(ff)
 
-    -- Hintergrund-Textur (TGA)
-    local bgTex = pf:CreateTexture(nil, "BACKGROUND")
-    bgTex:SetSize(CFG.bg_w, CFG.bg_h)
-    bgTex:SetPoint("CENTER", pf, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    bgTex:SetTexture(ASSET_BG)
-    bgTex:SetAlpha(CFG.bg_alpha)
-    self._bgTex     = bgTex
-    self._fieldFrame = pf
-    pf:Show()
+    local function Effect(name, level, blend)
+        local fx = CreateFrame("Frame", nil, ff)
+        fx:SetFrameLevel(ff:GetFrameLevel() + level)
+        local tex = Art(fx, "ARTWORK", name)
+        tex:SetAllPoints(fx)
+        if blend then tex:SetBlendMode(blend) end
+        fx:Hide()
+        return fx
+    end
+    self._dust    = Effect("gcs_fx_dust", LEVEL.dust)
+    self._sparkle = Effect("gcs_fx_sparkle", LEVEL.sparkle, "ADD")
+end
+
+--- Kurzer Effekt auf dem Tuch: step(u) von 0 bis 1, danach verschwindet er.
+local function PlayEffect(fx, duration, step)
+    local t = 0
+    step(0); fx:Show()
+    ArcadiaNexus.GameLoop.Animate(fx, function(dt)
+        t = t + dt
+        if t >= duration then fx:Hide(); return false end
+        step(t / duration)
+    end)
+end
+
+function R:_PlayDust(slot)
+    local fx, w = self._dust, CFG.dust_w * Layout(#self._cups).size / CFG.layout[3].size
+    fx:ClearAllPoints()
+    fx:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", self._slotX[slot], 12 - CFG.cup_y)
+    PlayEffect(fx, CFG.dust_time, function(u)
+        local size = w * (0.75 + 0.35 * u)
+        fx:SetSize(size, size)
+        fx:SetAlpha(0.9 * (1 - u * u))
+    end)
+end
+
+function R:_PlaySparkle(slot)
+    local fx, ball = self._sparkle, Layout(#self._cups).ball
+    fx:ClearAllPoints()
+    fx:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", self._slotX[slot], CFG.ball_y + ball / 2 - CFG.cup_y)
+    PlayEffect(fx, CFG.sparkle_time, function(u)
+        local size = CFG.sparkle * (0.6 + 0.5 * math.sqrt(u))
+        fx:SetSize(size, size)
+        fx:SetAlpha(math.min(1, 4 * (1 - u)))
+    end)
+end
+
+-- ── Hütchenspieler ────────────────────────────────────────────
+function R:_CreateDealer()
+    local ff = self._fieldFrame; if not ff then return end
+    local holder = CreateFrame("Frame", nil, ff)
+    holder:SetFrameLevel(ff:GetFrameLevel() + LEVEL.dealer)
+    holder:SetAllPoints(ff)
+    self._dealerFrame = holder
+    self._dealer = holder:CreateTexture(nil, "ARTWORK")
+    self._dealer:SetSize(CFG.dealer, CFG.dealer)
+    self._dealer:SetPoint("BOTTOM", ff, "TOPLEFT", CFG.dealer_x, -CFG.dealer_bottom)
+    self:_SetMood("lurk")
+    local t = 0
+    ArcadiaNexus.GameLoop.Animate(holder, function(dt)
+        t = (t + dt) % CFG.breath_time
+        self._dealer:SetHeight(CFG.dealer * (1 + CFG.breath * (1 - math.cos(t / CFG.breath_time * 2 * math.pi)) / 2))
+    end)
+end
+
+--- lurk (lauert), gloat (Spieler liegt falsch), angry (Spieler trifft)
+function R:_SetMood(mood)
+    if not self._dealer or self._mood == mood then return end
+    self._mood = mood
+    SetArt(self._dealer, ADDON_PATH .. "gcs_dealer_" .. mood)
 end
 
 -- ── Logo ──────────────────────────────────────────────────────
@@ -515,50 +630,30 @@ function R:_CreateLogo()
     local UI = ArcadiaNexus.UI
     if UI and UI.CreateGameLogo then
         self._logoTex = UI.CreateGameLogo(ff, ASSET_LOGO,
-            { w=CFG.logo_w, h=CFG.logo_h, x=CFG.logo_ofs_x, y=CFG.logo_ofs_y })
+            { w=CFG.logo, h=CFG.logo, x=0, y=CFG.field_h / 2 - CFG.logo_y })
     end
 end
 
--- ── Status-Bar ────────────────────────────────────────────────
+-- ── Schilder ──────────────────────────────────────────────────
 function R:_CreateStatusBar()
-    local f = self._canvas; if not f then return end
-    local UI = ArcadiaNexus.UI
-    local BOX_ALPHA = UI and UI.BOX_ALPHA or 0.55
-
-    -- Kapital-Box (TOPRIGHT)
-    local capBox = CreateFrame("Frame", nil, f, "BackdropTemplate")
-    capBox:SetSize(CFG.cap_lbl_w, CFG.cap_lbl_h)
-    capBox:SetPoint("TOPRIGHT", f, "TOPRIGHT", CFG.cap_lbl_x, CFG.cap_lbl_y)
-    capBox:SetBackdrop({ bgFile="Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile="Interface\\Tooltips\\UI-Tooltip-Border", tile=true, tileEdge=true,
-        tileSize=16, edgeSize=12, insets={left=3,right=3,top=3,bottom=3} })
-    capBox:SetBackdropColor(0.05, 0.05, 0.05, 0.75)
-    capBox:SetBackdropBorderColor(0.9, 0.75, 0.3, 1)
-    local capLbl = capBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    capLbl:SetPoint("CENTER", capBox, "CENTER", 0, 0)
-    capLbl:SetTextColor(0.95, 0.85, 0.4)
-    self._capitalBox = capBox
-    self._capitalLbl = capLbl
-    capBox:Hide()
-
-    -- Einsatz-Anzeige: an _fieldFrame hängen, damit Level-Hierarchie stimmt
-    local ff = self._fieldFrame
-    if ff then
-        local betWrapper = CreateFrame("Frame", nil, ff)
-        betWrapper:SetSize(CFG.bet_lbl_w, CFG.bet_lbl_h)
-        betWrapper:SetPoint("TOPLEFT", ff, "TOPLEFT", CFG.bet_lbl_x, -CFG.bet_lbl_y)
-        betWrapper:SetFrameLevel(ff:GetFrameLevel() + 12)
-        local betLbl = betWrapper:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        betLbl:SetPoint("LEFT", betWrapper, "LEFT", 0, 0)
-        betLbl:SetTextColor(0.90, 0.85, 0.60)
-        self._betDisplay = betLbl
-    end
-
+    local ff = self._fieldFrame; if not ff then return end
+    self._capitalBox, self._capitalLbl = ArcadiaNexus.UI.CreateHudStatBox(ff, {
+        w = CFG.capital_w, h = CFG.capital_h, point = "CENTER", relativePoint = "TOPLEFT",
+        x = CFG.capital_x, y = -CFG.capital_y, alpha = 0.75, shown = false,
+    })
+    local betWrapper = CreateFrame("Frame", nil, ff)
+    betWrapper:SetSize(140, 20)
+    betWrapper:SetPoint("CENTER", ff, "TOPLEFT", CFG.bet_lbl_x, -CFG.bet_lbl_y)
+    betWrapper:SetFrameLevel(ff:GetFrameLevel() + LEVEL.button)
+    local betLbl = betWrapper:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    betLbl:SetPoint("CENTER", betWrapper, "CENTER", 0, 0)
+    betLbl:SetTextColor(0.95, 0.85, 0.55)
+    self._betDisplay = betLbl
 end
 
 -- ── Chip-System (1:1 Blackjack-Pattern) ──────────────────────
 function R:_CreateChipSystem()
-    local f = self._canvas; if not f then return end
+    local f = self._fieldFrame; if not f then return end
 
     if not self._betChipPool then
         self._betChipPool = CreateBetChipPool()
@@ -572,7 +667,8 @@ function R:_CreateChipSystem()
 
         local stackFrame = CreateFrame("Button", nil, f)
         stackFrame:SetSize(CHIP_SIZE, CHIP_SIZE)
-        stackFrame:SetPoint("TOPLEFT", f, "TOPLEFT", stackX, -CFG.chip_stack_y)
+        stackFrame:SetPoint("TOPLEFT", f, "TOPLEFT", stackX, -CFG.chip_y)
+        stackFrame:SetFrameLevel(f:GetFrameLevel() + LEVEL.chip)
 
         local stackTex = stackFrame:CreateTexture(nil, "ARTWORK")
         stackTex:SetAllPoints(stackFrame)
@@ -594,7 +690,11 @@ function R:_CreateChipSystem()
             if not gs then return end
 
             if button == "RightButton" then
-                if E:RemoveBetOfColor(slotRef.color, slotRef.value) then R:_RemoveLastBetChipOfColor(slotRef.color) end
+                -- Nur ein Chip, der auch liegt, lässt sich zurücknehmen (Audit 1.3.0, N-077).
+                if R:_HasBetChipOfColor(slotRef.color) and E:RemoveBetOfColor(slotRef.color, slotRef.value) then
+                    R:_RemoveLastBetChipOfColor(slotRef.color)
+                    R:_RefillBetChips(gs)
+                end
                 return
             end
 
@@ -613,14 +713,12 @@ function R:_CreateChipSystem()
         stackFrame:Hide()
     end
 
-    -- Reset-Button: an _fieldFrame hängen für korrektes Level, Position aus CFG
     local ff = self._fieldFrame
     if ff then
         local resetBtn = CreateFrame("Button", nil, ff)
-        resetBtn:SetSize(CFG.bet_reset_size, CFG.bet_reset_size)
-        resetBtn:SetPoint("TOPLEFT", ff, "TOPLEFT",
-            CFG.bet_reset_x, -CFG.bet_reset_y)
-        resetBtn:SetFrameLevel(ff:GetFrameLevel() + 12)
+        resetBtn:SetSize(CFG.bet_reset, CFG.bet_reset)
+        resetBtn:SetPoint("CENTER", ff, "TOPLEFT", CFG.bet_reset_x, -CFG.bet_reset_y)
+        resetBtn:SetFrameLevel(ff:GetFrameLevel() + LEVEL.button)
 
         local resetTex = resetBtn:CreateTexture(nil, "ARTWORK")
         resetTex:SetAllPoints(resetBtn)
@@ -648,7 +746,7 @@ end
 
 -- Bet-Chip hinzufügen (gestapelt mit Versatz, wie Blackjack)
 function R:_AddBetChip(color, variant, value)
-    local f = self._canvas; if not f or not self._betChipPool then return end
+    local f = self._fieldFrame; if not f or not self._betChipPool then return end
 
     local count   = #self._chipBetFrames
     local offsetX = math.random(-12, 12)
@@ -661,7 +759,7 @@ function R:_AddBetChip(color, variant, value)
     bf:SetPoint("TOPLEFT", f, "TOPLEFT",
         CFG.chip_bet_x + offsetX,
         -(CFG.chip_bet_y - stackOffset + offsetY))
-    bf:SetFrameLevel((f:GetFrameLevel() or 1) + 5 + count)
+    bf:SetFrameLevel(f:GetFrameLevel() + LEVEL.chip + math.min(count, 20))
     bf:SetSize(CHIP_SIZE, CHIP_SIZE)
     bf:SetAlpha(1)
     bf:SetScale(1)
@@ -677,6 +775,20 @@ function R:_AddBetChip(color, variant, value)
     bf:Show()
 
     table.insert(self._chipBetFrames, bf)
+end
+
+function R:_HasBetChipOfColor(color)
+    for _, bf in ipairs(self._chipBetFrames) do
+        if bf._color == color then return true end
+    end
+    return false
+end
+
+--- Ein geladener Stapel zeigt höchstens 20 Chips: Fehlt im Bild etwas vom Einsatz, rücken Chips nach.
+function R:_RefillBetChips(gs)
+    local shown = 0
+    for _, bf in ipairs(self._chipBetFrames) do shown = shown + bf._value end
+    if shown * 2 ~= gs.bet2 then self:_RestoreBetChips(gs) end
 end
 
 -- Letzten Bet-Chip einer Farbe entfernen
@@ -783,7 +895,15 @@ function R:_UpdateControlButtons(state)
     end
 end
 
-function R:CancelAnimations() StopAnimLoop(); _viewGuard:Cancel() end
+function R:CancelAnimations()
+    StopAnimLoop(); _viewGuard:Cancel()
+    for _, fx in ipairs({ self._dust, self._sparkle }) do
+        ArcadiaNexus.GameLoop.StopAnimation(fx)
+        fx:Hide()
+    end
+    self:_SetHover(nil)
+    self:_RestCups()
+end
 function R:RefreshConfiguration()
     if self._difficultyDD then
         self._difficultyDD:SetEnabled(not ArcadiaNexus.SHG_Engine.gameState)
@@ -797,9 +917,7 @@ function R:RequestExit()
     if gs.phase~="REVEAL" and gs.phase~="SHUFFLE" and gs.phase~="GUESSING" then E:SaveAndPause(); return end
     local runId=gs.runId
     local GR=ArcadiaNexus.GameRegistry
-    if GR and GR._confirm and GR._confirm.gameId=="SHELLGAME" and GR._confirm.sessionId==sid then
-        GR._confirm.parent=self._canvas
-    end
+    if GR and GR.SetConfirmParent then GR.SetConfirmParent("SHELLGAME",sid,self._canvas) end
     local owner={gameId="SHELLGAME",sessionId=sid,identity=runId}
     UI.ShowChoicePopup({parent=self._canvas,owner=owner,title=L("confirm_exit"),body=L("confirm_exit_body"),buttons={
         {label=L("btn_exit"),onClick=function()
@@ -819,7 +937,9 @@ end
 function R:ShowSlots()
     self:EnterIdleState(); if self._logoTex then self._logoTex:Hide() end
     local A,S=ArcadiaNexus,ArcadiaNexus.SHG_Settings
-    self._slotMenu=A.UI.CreateSaveSlotMenu({parent=self._canvas,maxSlots=3,L=A.GetLocaleTable("SHELLGAME"),
+    -- Einmal bauen, danach nur zeigen (PLAN_AUDIT_2026-11-22, G-31).
+    if self._slotMenu then self._slotMenu:Show(); self._toggleBtn:SetLabel(L("btn_exit")); return end
+    self._slotMenu=A.UI.CreateSaveSlotMenu({parent=self._canvas,maxSlots=A.SHG_Settings.MAX_SLOTS,L=A.GetLocaleTable("SHELLGAME"),
         loadSlot=function(slot) return S:LoadSlot(slot) end,
         deleteSlot=function(slot) return S:DeleteSlot(slot) end,
         canContinue=function(save) return A.SHG_Engine:CanContinueSave(save) end,
@@ -830,7 +950,6 @@ function R:ShowSlots()
         isPaused=function() return true end,
         onNewGame=function(slot) return A.SHG_Engine:StartGame({slot=slot,overwrite=true}) end,
         onContinue=function(slot) return A.SHG_Engine:StartGame({slot=slot,mode="continue"}) end,
-        onCancel=function() R:EnterIdleState() end,
     }); self._slotMenu:Show(); self._toggleBtn:SetLabel(L("btn_exit"))
 end
 
@@ -852,56 +971,55 @@ function R:_BuildCups(count)
 
     local ff = self._fieldFrame; if not ff then return end
     local theme = GetCurrentTheme()
-    local slotX = CalcSlotX(count)
-    self._slotX = slotX
+    local layout = Layout(count)
+    local step = layout.step
+    self._slotX = CalcSlotX(count)
 
     for i = 1, count do
         local cf = self._cupPool:Acquire({})
         cf:SetParent(ff)
-        cf:SetSize(CFG.cup_w, CFG.cup_h)
-        cf:SetPoint("CENTER", ff, "CENTER", slotX[i], CFG.cup_y)
-        cf:SetFrameLevel(ff:GetFrameLevel() + 2)
         SetCupTexture(cf._tex, theme)
         cf:Show()
 
+        local shadowF = cf._shadowFrame
+        shadowF:SetParent(ff)
+        shadowF:SetFrameLevel(ff:GetFrameLevel() + LEVEL.shadow)
+        shadowF:Show()
+
         local ballF = cf._ballFrame
         ballF:SetParent(ff)
-        ballF:SetSize(CFG.ball_r * 2, CFG.ball_r * 2)
-        ballF:SetPoint("CENTER", ff, "CENTER", slotX[i], CFG.ball_mid_y)
-        ballF:SetFrameLevel(ff:GetFrameLevel() + 1)
-        ballF._tex:SetTexture(GetBallAsset())
+        ballF:SetSize(layout.ball, layout.ball)
+        ballF:SetFrameLevel(ff:GetFrameLevel() + LEVEL.ball)
+        SetArt(ballF._tex, GetBallAsset())
         ballF:Hide()
 
-        self._cups[i]      = { frame = cf, tex = cf._tex, ballFrame = ballF }
+        self._cups[i]      = { frame = cf, tex = cf._tex, glow = cf._glow, ballFrame = ballF, shadowFrame = shadowF }
         self._cupAtSlot[i] = i
         self._slotOfCup[i] = i
 
+        -- Klickfläche: der sichtbare Becher, nicht das Bild mit seinem leeren Rand
         local btn = self._slotPool:Acquire({})
         btn:SetParent(ff)
-        btn:SetSize(CFG.cup_w, CFG.cup_h)
-        btn:SetPoint("CENTER", ff, "CENTER", slotX[i], CFG.cup_y)
-        btn:SetFrameLevel(ff:GetFrameLevel() + 10)
+        btn:SetSize(math.min(step, layout.size * 0.85), layout.size * 0.75)
+        btn:SetPoint("BOTTOM", ff, "TOPLEFT", self._slotX[i], -CFG.cup_y - 6)
+        btn:SetFrameLevel(ff:GetFrameLevel() + LEVEL.button)
         btn:SetAlpha(0)
         btn:EnableMouse(false)
         btn._slotIdx = i
         btn:Show()
         self._slotBtns[i] = btn
     end
+    self:_RestCups()
 end
 
 function R:_ResetCupPositions()
-    local ff = self._fieldFrame; if not ff then return end
-    local count = #self._cups
-    local slotX = CalcSlotX(count)
-    self._slotX = slotX
-    for i = 1, count do
+    for i = 1, #self._cups do
         self._cupAtSlot[i] = i
         self._slotOfCup[i] = i
-        MoveCupToX(self._cups[i], ff, slotX[i])
     end
+    self:_RestCups()
 end
 
--- ── Continue Overlay ──────────────────────────────────────────
 -- ── Engine-Callbacks ──────────────────────────────────────────
 function R:OnGameStarted(gs)
     self:CancelAnimations()
@@ -916,6 +1034,7 @@ function R:OnGameStarted(gs)
     if self._fieldFrame then self._fieldFrame:Show() end
     self:_BuildCups(gs.cups or 3)
     for _, cup in ipairs(self._cups) do cup.frame:Show() end
+    self:_SetMood("lurk")
     self:UpdateBetDisplay(gs)
     self:UpdateCapitalDisplay(gs)
     self:_UpdateControlButtons("BETTING")
@@ -947,19 +1066,18 @@ function R:OnNewRound(gs)
     for _, btn in ipairs(self._slotBtns or {}) do
         btn:EnableMouse(false)
     end
+    self:_SetMood("lurk")
     self:UpdateBetDisplay(gs)
     self:UpdateCapitalDisplay(gs)
     self:_UpdateControlButtons("BETTING")
 end
 
 function R:OnStateChanged(newState)
+    -- Das Ergebnis steht erst in der Kopfzeile, wenn der Becher offen ist (_Announce).
     local stateKeys = {
-        IDLE="state_idle", BETTING="state_betting", REVEAL="state_reveal",
-        SHUFFLE="state_shuffle", GUESSING="state_guessing", GAMEOVER="state_gameover",
+        IDLE="state_idle", BETTING="state_betting", REVEAL="state_reveal", SHUFFLE="state_shuffle", GUESSING="state_guessing",
     }
-    if self._stateLbl then
-        self._stateLbl:SetText(stateKeys[newState] and L(stateKeys[newState]) or "")
-    end
+    if self._stateLbl and stateKeys[newState] then self._stateLbl:SetText(L(stateKeys[newState])) end
     self:_UpdateControlButtons(newState)
     self:RefreshConfiguration()
     local gs=ArcadiaNexus.SHG_Engine.gameState
@@ -1004,61 +1122,35 @@ function R:OnStateChanged(newState)
 end
 
 -- ── REVEAL ───────────────────────────────────────────────────
--- Schritt 1: Ball sofort sichtbar, Cup über dem Ball angehoben.
--- Wird synchron aufgerufen — kein Callback nötig.
+-- Schritt 1: Die Kugel liegt schon da, ihr Becher hebt sich und kippt zur Seite.
 function R:ShowRevealOpen(gs)
-    if not gs then return end
-    local ff       = self._fieldFrame; if not ff then return end
+    if not gs or not self._fieldFrame then return end
     local ballSlot = gs.ballCup
-
-    for slotIdx, becherIdx in ipairs(self._cupAtSlot) do
-        local cup = self._cups[becherIdx]
-        if cup then
-            local isBallSlot = (slotIdx == ballSlot)
-            cup.ballFrame:SetShown(isBallSlot)
-            cup.frame:SetAlpha(1.0)
-            cup.frame:Show()
-            if isBallSlot then
-                local slotPosX = self._slotX[slotIdx]
-                -- Ball auf Mittehöhe positionieren
-                cup.ballFrame:ClearAllPoints()
-                cup.ballFrame:SetPoint("CENTER", ff, "CENTER", slotPosX, CFG.ball_mid_y)
-                -- Cup angehoben, Ball liegt sichtbar darunter
-                cup.frame:ClearAllPoints()
-                cup.frame:SetPoint("CENTER", ff, "CENTER", slotPosX,
-                    CFG.cup_y + CFG.cup_reveal_lift)
-            end
-        end
+    for slot, index in ipairs(self._cupAtSlot) do
+        self._cups[index].ballFrame:SetShown(slot == ballSlot)
     end
+    self:_MoveCup(CFG.cup_open, function(u) self:_OpenCup(ballSlot, 1 - (1 - u) * (1 - u)) end)
 end
 
--- Schritt 2: Cup fällt auf Endposition herunter (Ease-out).
--- onDone: Callback nach Abschluss der Animation → Shuffle startet.
+-- Schritt 2: Der Becher fällt zurück, beim Aufsetzen staubt es. onDone startet das Mischen.
 function R:AnimateCupClose(gs, onDone)
-    if not gs then if onDone then onDone() end; return end
-    local ff        = self._fieldFrame; if not ff then return end
-    local ballSlot  = gs.ballCup
-    local becherIdx = self._cupAtSlot[ballSlot]
-    local cup       = self._cups[becherIdx]
-    if not cup then if onDone then onDone() end; return end
+    if not gs or not self._fieldFrame then if onDone then onDone() end; return end
+    local ballSlot = gs.ballCup
+    self:_MoveCup(CFG.cup_move, function(u) self:_OpenCup(ballSlot, 1 - u * u) end, function()
+        self:_PlayDust(ballSlot)
+        if onDone then onDone() end
+    end)
+end
 
-    local slotPosX = self._slotX[ballSlot]
-    local startY   = CFG.cup_y + CFG.cup_reveal_lift
-    local endY     = CFG.cup_y
-    local duration = CFG.cup_drop_duration
-    local elapsed  = 0
-
+--- Eine Bewegung der Becher: step(u) läuft von 0 bis 1, danach onDone. Es läuft immer nur eine.
+function R:_MoveCup(duration, step, onDone)
+    local elapsed = 0
     StartAnimLoop(function(dt)
         elapsed = elapsed + dt
-        local t  = math.min(elapsed / duration, 1)
-        local te = 1 - (1 - t) * (1 - t)   -- Ease-out
-        cup.frame:ClearAllPoints()
-        cup.frame:SetPoint("CENTER", ff, "CENTER", slotPosX,
-            startY + (endY - startY) * te)
-        if t >= 1 then
+        local u = math.min(elapsed / duration, 1)
+        step(u)
+        if u >= 1 then
             StopAnimLoop()
-            cup.frame:ClearAllPoints()
-            cup.frame:SetPoint("CENTER", ff, "CENTER", slotPosX, CFG.cup_y)
             if onDone then onDone() end
         end
     end)
@@ -1077,115 +1169,64 @@ function R:AnimateShuffleStep(step,onDone)
     end
 end
 
--- ── Swap-Animation ────────────────────────────────────────────
+-- ── Tausch ────────────────────────────────────────────────────
+-- Becher A läuft vorn herum (größer, tiefer), Becher B hinten herum (kleiner, höher, dunkler).
 function R:_AnimateSwap(becherA, becherB, slotA, slotB, duration, onDone)
-    local cupA = self._cups[becherA]
-    local cupB = self._cups[becherB]
-    local ff   = self._fieldFrame
-    if not cupA or not cupB or not ff then
+    local front, back = self._cups[becherA], self._cups[becherB]
+    if not front or not back or not self._fieldFrame then
         if onDone then onDone() end; return
     end
-
-    local startXA = self._slotX[slotA]
-    local startXB = self._slotX[slotB]
-    local arcH    = 18
-    local elapsed = 0
-
-    StartAnimLoop(function(dt)
-        elapsed = elapsed + dt
-        local t  = math.min(elapsed / duration, 1)
-        local te = t * t * (3 - 2 * t)
-        local arcA = math.sin(t * math.pi) *  arcH
-        local arcB = math.sin(t * math.pi) * -arcH
-        local newXA = startXA + (startXB - startXA) * te
-        local newXB = startXB + (startXA - startXB) * te
-
-        cupA.frame:ClearAllPoints()
-        cupA.frame:SetPoint("CENTER", ff, "CENTER", newXA, CFG.cup_y + arcA)
-        cupA.ballFrame:ClearAllPoints()
-        cupA.ballFrame:SetPoint("CENTER", ff, "CENTER", newXA, CFG.ball_mid_y + arcA)
-        cupB.frame:ClearAllPoints()
-        cupB.frame:SetPoint("CENTER", ff, "CENTER", newXB, CFG.cup_y + arcB)
-        cupB.ballFrame:ClearAllPoints()
-        cupB.ballFrame:SetPoint("CENTER", ff, "CENTER", newXB, CFG.ball_mid_y + arcB)
-
-        if t >= 1 then
-            StopAnimLoop()
-            -- Slot-Mapping aktualisieren (für _AnimateFakeLift)
-            self._cupAtSlot[slotA] = becherB
-            self._cupAtSlot[slotB] = becherA
-            self._slotOfCup[becherA] = slotB
-            self._slotOfCup[becherB] = slotA
-            -- Becher-Frames auf Ziel-Slot fixieren
-            cupA.frame:ClearAllPoints()
-            cupA.frame:SetPoint("CENTER", ff, "CENTER", self._slotX[slotB], CFG.cup_y)
-            cupA.ballFrame:ClearAllPoints()
-            cupA.ballFrame:SetPoint("CENTER", ff, "CENTER", self._slotX[slotB], CFG.ball_mid_y)
-            cupB.frame:ClearAllPoints()
-            cupB.frame:SetPoint("CENTER", ff, "CENTER", self._slotX[slotA], CFG.cup_y)
-            cupB.ballFrame:ClearAllPoints()
-            cupB.ballFrame:SetPoint("CENTER", ff, "CENTER", self._slotX[slotA], CFG.ball_mid_y)
-            if onDone then onDone() end
-        end
+    local xA, xB = self._slotX[slotA], self._slotX[slotB]
+    self:_MoveCup(duration, function(u)
+        local way, d = u * u * (3 - 2 * u), math.sin(u * math.pi)
+        self:_PlaceCup(front, xA + (xB - xA) * way,
+            { scale = 1 + CFG.front_scale * d, down = CFG.front_y * d, level = LEVEL.front })
+        self:_PlaceCup(back, xB + (xA - xB) * way,
+            { scale = 1 - CFG.back_scale * d, down = -CFG.back_y * d, tone = 1 - CFG.back_dark * d, level = LEVEL.back })
+    end, function()
+        self._cupAtSlot[slotA], self._cupAtSlot[slotB] = becherB, becherA
+        self._slotOfCup[becherA], self._slotOfCup[becherB] = slotB, slotA
+        self:_PlaceCup(front, xB)
+        self:_PlaceCup(back, xA)
+        if onDone then onDone() end
     end)
 end
 
--- ── Fake-Lift ─────────────────────────────────────────────────
+-- ── Täuschung ─────────────────────────────────────────────────
+-- Kurzes Anheben mit Wackeln, als ob er gleich tauscht.
 function R:_AnimateFakeLift(becherIdx, duration, onDone)
     local cup = self._cups[becherIdx]
-    local ff  = self._fieldFrame
-    if not cup or not ff then if onDone then onDone() end; return end
-
-    local posX    = self._slotX[self._slotOfCup[becherIdx]]
-    local liftH   = 22
-    local elapsed = 0
-    local halfDur = duration / 2
-    local phase   = 1
-
-    StartAnimLoop(function(dt)
-        elapsed = elapsed + dt
-        local t    = math.min(elapsed / halfDur, 1)
-        local yOfs = (phase == 1) and (t * liftH) or ((1 - t) * liftH)
-        cup.frame:ClearAllPoints()
-        cup.frame:SetPoint("CENTER", ff, "CENTER", posX, CFG.cup_y + yOfs)
-        if t >= 1 then
-            if phase == 1 then phase = 2; elapsed = 0
-            else
-                StopAnimLoop()
-                cup.frame:ClearAllPoints()
-                cup.frame:SetPoint("CENTER", ff, "CENTER", posX, CFG.cup_y)
-                if onDone then onDone() end
-            end
-        end
+    if not cup or not self._fieldFrame then if onDone then onDone() end; return end
+    local x = self._slotX[self._slotOfCup[becherIdx]]
+    self:_MoveCup(duration, function(u)
+        self:_PlaceCup(cup, x, { lift = CFG.fake_lift * math.sin(u * math.pi), tilt = CFG.fake_tilt * math.sin(u * 2 * math.pi) })
+    end, function()
+        self:_PlaceCup(cup, x)
+        if onDone then onDone() end
     end)
 end
 
 -- ── RESULT ───────────────────────────────────────────────────
-function R:ShowResult(gs, won, payout, bankrupt)
+-- Gebucht ist längst. Kopfzeile, Kapital, Stimmung und Klang (onReveal) verraten das Ergebnis erst, wenn der Becher offen ist.
+function R:ShowResult(gs, _won, _payout, _bankrupt, onReveal)
     if not gs then return end
-    local ballSlot  = gs.ballCup
-    local guessSlot = gs.guess
-
-    -- Balls positionieren (noch verdeckt)
-    for slotIdx, becherIdx in ipairs(self._cupAtSlot) do
-        local cup = self._cups[becherIdx]
-        if cup then
-            cup.ballFrame:SetShown(slotIdx == ballSlot)
-            if slotIdx == ballSlot then
-                local ff = self._fieldFrame
-                if ff then
-                    cup.ballFrame:ClearAllPoints()
-                    cup.ballFrame:SetPoint("CENTER", ff, "CENTER",
-                        self._slotX[slotIdx], CFG.ball_mid_y)
-                end
-            end
-        end
+    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)   -- „Ergebnis ausstehend“ nach einer geglückten Wiederholung
+    for slot, index in ipairs(self._cupAtSlot) do
+        self._cups[index].ballFrame:SetShown(slot == gs.ballCup)
     end
+    self:_LiftRevealCups(gs.guess, gs.ballCup, function()
+        self:_Announce(gs)
+        if onReveal then onReveal() end
+    end, function() self:_ShowRoundDialog(gs) end)
+end
 
-    -- Gewählten Cup anheben; wenn falsch: danach auch den richtigen
-    self:_LiftRevealCups(guessSlot, ballSlot, function()
-        self:_ShowRoundDialog(gs)
-    end)
+--- Zeigt das Ergebnis der Runde am Tisch.
+function R:_Announce(gs)
+    local won = (gs.net2 or 0) > 0
+    local text = gs.phase == "GAMEOVER" and L("state_gameover") or gs.reason == "ABORT" and L("result_aborted")
+        or FormatStr(L(won and "result_win" or "result_lose"), ArcadiaNexus.Format.HalfUnits(math.abs(gs.net2 or 0)))
+    if self._stateLbl then self._stateLbl:SetText(text) end
+    self:_SetMood(won and "angry" or "gloat")
     self:UpdateCapitalDisplay(gs)
 end
 
@@ -1229,85 +1270,46 @@ function R:ShowSavedResult(gs)
         for slot,index in ipairs(self._cupAtSlot) do
             local cup=self._cups[index]
             cup.ballFrame:SetShown(slot==gs.ballCup)
-            if slot==gs.guess or slot==gs.ballCup then
-                cup.frame:ClearAllPoints(); cup.frame:SetPoint("CENTER",self._fieldFrame,"CENTER",self._slotX[slot],CFG.cup_y+CFG.cup_reveal_lift)
-            end
+            if slot==gs.guess or slot==gs.ballCup then self:_OpenCup(slot,1) end
         end
     end
-    self:_ShowRoundDialog(gs); self:UpdateCapitalDisplay(gs)
+    self:_Announce(gs); self:_ShowRoundDialog(gs)
 end
 function R:_RestorePermutation(gs)
     if not gs.cupAtSlot or #gs.cupAtSlot~=gs.cups then return end
     for slot,index in ipairs(gs.cupAtSlot) do
         self._cupAtSlot[slot]=index; self._slotOfCup[index]=slot
-        MoveCupToX(self._cups[index],self._fieldFrame,self._slotX[slot])
     end
+    self:_RestCups()
 end
 function R:ShowResultPending(gs)
     local E,UI=ArcadiaNexus.SHG_Engine,ArcadiaNexus.UI
     local sid,runId=E._sessionId,gs.runId
+    if self._stateLbl then self._stateLbl:SetText(L("result_pending")) end
     UI.ShowResultDialog({parent=self._fieldFrame,title=L("result_pending"),hideHighscore=true,buttons={
         {label=L("btn_retry"),onClick=function() if E:_IsRound(sid,gs,runId) then E:RetryResult() end end},
         {label=L("btn_exit"),onClick=function() if E:_IsRound(sid,gs,runId) then E:SaveAndPause() end end},
     }})
 end
 
--- Hebt einen einzelnen Slot-Becher animiert an (Ease-in).
--- slotToLift: Slot-Index des anzuhebenden Bechers
--- onDone: Callback nach Abschluss
-function R:_LiftOneCup(slotToLift, onDone)
-    local ff        = self._fieldFrame; if not ff then if onDone then onDone() end; return end
-    local becherIdx = self._cupAtSlot[slotToLift]
-    local cup       = self._cups[becherIdx]
-    if not cup then if onDone then onDone() end; return end
-
-    local slotPosX = self._slotX[slotToLift]
-    local duration = CFG.cup_drop_duration
-    local lift     = CFG.cup_reveal_lift
-    local elapsed  = 0
-
-    StartAnimLoop(function(dt)
-        elapsed = elapsed + dt
-        local t  = math.min(elapsed / duration, 1)
-        local te = t * t   -- Ease-in
-        cup.frame:ClearAllPoints()
-        cup.frame:SetPoint("CENTER", ff, "CENTER", slotPosX, CFG.cup_y + lift * te)
-        if t >= 1 then
-            StopAnimLoop()
-            if onDone then onDone() end
-        end
-    end)
-end
-
--- Hebt den gewählten Cup an.
--- Wenn guessSlot != ballSlot: nach 0.5s Pause auch den richtigen Cup anheben.
--- Dann 0.3s Pause, Overlay.
-function R:_LiftRevealCups(guessSlot, ballSlot, onDone)
+--- Öffnet den gewählten Becher (danach onOpen), bei einem Fehlgriff kurz darauf auch den richtigen, zuletzt onDone.
+function R:_LiftRevealCups(guessSlot, ballSlot, onOpen, onDone)
     local E = ArcadiaNexus.SHG_Engine
-    local gs,sid=E.gameState,E._sessionId; local runId=gs and gs.runId
-    local correct = (guessSlot == ballSlot)
-
-    -- Schritt 1: gewählten Cup anheben
-    self:_LiftOneCup(guessSlot, function()
-        if not E:_IsRound(sid,gs,runId) then return end
-        if not E or not E._timerGuard then
-            if onDone then onDone() end
-            return
-        end
-        if correct then
-            _viewGuard:After(0.3, function()
-                if not E:_IsRound(sid,gs,runId) then return end
-                if onDone then onDone() end
-            end)
+    local gs, sid = E.gameState, E._sessionId; local runId = gs and gs.runId
+    local function Later(delay, fn)
+        _viewGuard:AfterHold(delay, function() return E:DialogOpen() end, function() if E:_IsRound(sid, gs, runId) then fn() end end)
+    end
+    local function Open(slot, fn)
+        self:_MoveCup(CFG.cup_move, function(u) self:_OpenCup(slot, 1 - (1 - u) * (1 - u)) end, fn)
+    end
+    Open(guessSlot, function()
+        onOpen()
+        if guessSlot == ballSlot then
+            self:_PlaySparkle(ballSlot)
+            Later(CFG.dialog_in, onDone)
         else
-            _viewGuard:After(0.5, function()
-                if not E:_IsRound(sid,gs,runId) then return end
-                self:_LiftOneCup(ballSlot, function()
-                    _viewGuard:After(0.3, function()
-                        if not E:_IsRound(sid,gs,runId) then return end
-                        if onDone then onDone() end
-                    end)
-                end)
+            Later(CFG.second_in, function()
+                Open(ballSlot, function() Later(CFG.dialog_in, onDone) end)
             end)
         end
     end)
@@ -1329,25 +1331,17 @@ function R:UpdateCapitalDisplay(gs)
     self._capitalLbl:SetText(L("lbl_capital") .. ": " .. ArcadiaNexus.Format.HalfUnits(gs.chips2))
 end
 
-function R:UpdateCupCount(gs)
-    if not gs then return end
-    local count = gs.cups or 3
-    if count ~= #self._cups then
-        self:_BuildCups(count)
-        for _, cup in ipairs(self._cups) do cup.frame:Show() end
-    end
-end
-
 function R:RefreshCupTheme()
     local theme = GetCurrentTheme()
     for _, cup in ipairs(self._cups) do SetCupTexture(cup.tex, theme) end
+    self:_RestCups()          -- der Fuß liegt je Motiv anders
 end
 
 function R:RefreshBallTex()
     local asset = GetBallAsset()
     for _, cup in ipairs(self._cups) do
         if cup.ballFrame and cup.ballFrame._tex then
-            cup.ballFrame._tex:SetTexture(asset)
+            SetArt(cup.ballFrame._tex, asset)
         end
     end
 end
@@ -1365,11 +1359,14 @@ function R:EnterIdleState()
     if self._capitalBox      then self._capitalBox:Hide()      end
     if self._betDisplay      then self._betDisplay:SetText("") end
     if self._stateLbl        then self._stateLbl:SetText(L("state_idle")) end
+    self:_SetMood("lurk")
 
     if self._cupPool then self._cupPool:ReleaseAll() end
     if self._slotPool then self._slotPool:ReleaseAll() end
     self._cups = {}
     self._slotBtns = {}
+    self._cupAtSlot = {}
+    self._slotOfCup = {}
 
     if self._chipStackBtns then
         for _, btn in ipairs(self._chipStackBtns) do

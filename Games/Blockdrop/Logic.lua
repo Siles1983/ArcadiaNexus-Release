@@ -1,7 +1,7 @@
 -- Blockdrop – Games/Blockdrop/Logic.lua
 -- Reine Spiellogik: Board, Pieces, Rotation, Kollision, Line-Clear
 
-ArcadiaNexus = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.BLD_Logic = {}
 local L = ArcadiaNexus.BLD_Logic
 
@@ -242,8 +242,9 @@ end
 -- ============================================================
 -- Reihen löschen
 -- ============================================================
+--- Rückgabe: Anzahl und die Nummern der Reihen, wie sie vor dem Löschen lagen (für das Lichtband).
 function L:ClearLines(board)
-    local cleared = 0
+    local cleared, rows = 0, {}
     local r = board.rows
     while r >= 1 do
         local full = true
@@ -251,6 +252,7 @@ function L:ClearLines(board)
             if not board.cells[r][c] then full = false; break end
         end
         if full then
+            rows[#rows + 1] = r - cleared
             cleared = cleared + 1
             table.remove(board.cells, r)
             local newRow = {}
@@ -260,7 +262,7 @@ function L:ClearLines(board)
             r = r - 1
         end
     end
-    return cleared
+    return cleared, rows
 end
 
 -- ============================================================
@@ -357,12 +359,8 @@ function L:DeserializeBoard(data)
     local np=b.nextPiece
     if np.rot~=1 or np.row~=1 or np.col~=math.floor((10-#np.shapes[1][1])/2)+1 then return nil end
     b.score=data.score; b.lines=data.lines; b.level=data.level; b.interval=self:GetTickInterval(b.level)
-    if data.version==nil then
-        b.legacyContinuation=true; b.gravityRemaining=b.interval
-        return b
-    end
+    -- Altstände ohne version (1.2.x) werden nicht mehr fortgesetzt (Altformate Stufe B).
     if data.version~=2 or data.ruleVersion~=2 or type(data.runId)~="string"
-        or data.legacyContinuation~=nil and type(data.legacyContinuation)~="boolean"
         or data.phase~="PLAYING" and data.phase~="PAUSED" or not integer(data.pieceSerial) or data.pieceSerial<1
         or not integer(data.lockResets) or data.lockResets>self.LOCK_RESET_LIMIT
         or not finite(data.gravityRemaining) or data.gravityRemaining<0 or data.gravityRemaining>b.interval+1e-8
@@ -370,13 +368,13 @@ function L:DeserializeBoard(data)
         or not finite(data.simRemainder) or data.simRemainder<0 or data.simRemainder>=1/120+1e-8
         or type(data.bag)~="table" or not integer(data.bagIndex) then return nil end
     if data.lockRemaining~=nil and (not finite(data.lockRemaining) or data.lockRemaining<0 or data.lockRemaining>self.LOCK_DELAY) then return nil end
-    if #data.bag~=7 and not (data.legacyContinuation and #data.bag==0 and data.bagIndex==1) then return nil end
+    if #data.bag~=7 then return nil end
     local seen={} for i,v in pairs(data.bag) do
         if not integer(i) or i<1 or i>7 or not PIECES[v] or seen[v] then return nil end
         seen[v]=true
     end
     if data.bagIndex<1 or data.bagIndex>#data.bag+1 then return nil end
-    for _,key in ipairs({"runId","pieceSerial","lockResets","lockRemaining","gravityRemaining","elapsedSecs","simRemainder","phase","legacyContinuation"}) do b[key]=data[key] end
+    for _,key in ipairs({"runId","pieceSerial","lockResets","lockRemaining","gravityRemaining","elapsedSecs","simRemainder","phase"}) do b[key]=data[key] end
     b.bag=self:Copy(data.bag); b.bagIndex=data.bagIndex
     return b
 end

@@ -33,42 +33,10 @@ function S:_DeepCopy(orig)
     return copy
 end
 
-local function MigratePets(db)
-    if db._petsMigrated then
-        db.pets = db.pets or {}
-        return
-    end
-    db.pets = db.pets or {}
-
-    if db.activePet and db.activePet.petType then
-        local p = S:_DeepCopy(db.activePet)
-        p.id = p.id or NewPetId()
-        p.status = p.status or "living"
-        if type(p.lastPausedAt) ~= "number" or p.lastPausedAt < 1000000000 then
-            p.lastPausedAt = time()
-        end
-        table.insert(db.pets, p)
-        db.activePetId = db.activePetId or p.id
-    end
-
-    if type(db.stall) == "table" then
-        for _, entry in ipairs(db.stall) do
-            local p = S:_DeepCopy(entry)
-            p.id = p.id or NewPetId()
-            p.status = "retired"
-            p.stage = p.stage or "ADULT"
-            table.insert(db.pets, p)
-        end
-    end
-
-    db.activePet = nil
-    db.stall = nil
-    db._petsMigrated = true
-end
-
 local function EnsureDB()
     local db = ArcadiaNexus.GameSettingsStore.Get(DB_KEY)
-    MigratePets(db)
+    -- Altformat activePet/stall (1.2.x) wird nicht mehr nach pets umgestellt (Altformate Stufe A).
+    if type(db.pets) ~= "table" then db.pets = {} end
     return db
 end
 
@@ -126,14 +94,6 @@ function S:RemovePet(id)
         db.activePetId = nil
     end
     return true
-end
-
-function S:HasLivingPets()
-    local pets = EnsureDB().pets or {}
-    for _, p in ipairs(pets) do
-        if p.status ~= "retired" then return true end
-    end
-    return false
 end
 
 function S:_FindPetIndex(id)
@@ -196,35 +156,6 @@ end
 
 function S:ClearActivePet()
     EnsureDB().activePetId = nil
-end
-
--- Legacy wrappers (Engine/Renderer during migration)
-function S:SaveActivePet(state)
-    self:SaveLivingPet(state)
-end
-
-function S:LoadActivePet()
-    local id = self:GetActivePetId()
-    if id then
-        local pet = self:GetPet(id)
-        if pet and pet.status ~= "retired" then return pet end
-    end
-    local pets = EnsureDB().pets or {}
-    for i = #pets, 1, -1 do
-        if pets[i].status ~= "retired" then
-            return self:_DeepCopy(pets[i])
-        end
-    end
-    return nil
-end
-
-function S:HasActivePet()
-    return self:LoadActivePet() ~= nil
-end
-
-function S:AppendToStall(entry)
-    if not entry then return end
-    self:RetirePet(entry.id, entry)
 end
 
 function S:GetStall()

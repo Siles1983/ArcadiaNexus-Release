@@ -6,11 +6,8 @@
 local ArcadiaNexus = _G.ArcadiaNexus
 
 ArcadiaNexus.RegisterLocale("SHELLGAME", "deDE", {
-    game_title          = "Gadgetzan Cup Shuffle",
     lbl_capital         = "Kapital",
     lbl_bet             = "Einsatz",
-    lbl_theme           = "Theme",
-    lbl_ball            = "Kugel",
     box_theme           = "Theme",
     box_sounds          = "Sound",
     box_guide           = "Anleitung",
@@ -20,7 +17,6 @@ ArcadiaNexus.RegisterLocale("SHELLGAME", "deDE", {
     btn_start           = "Spiel starten",
     btn_continue        = "Weiter spielen",
     btn_stop            = "Spiel beenden",
-    btn_reset           = "Reset",
 
     diff_easy           = "Einfach",
     diff_normal         = "Normal",
@@ -51,8 +47,6 @@ ArcadiaNexus.RegisterLocale("SHELLGAME", "deDE", {
 
     result_win          = "Richtig! +{0} Gold",
     result_lose         = "Falsch! -{0} Gold",
-    prompt_title        = "Runde beendet.",
-    prompt_capital      = "Kapital: {0} Gold",
 
     sound_enabled       = "Sound aktiv",
     sound_reveal        = "Kugel zeigen",
@@ -66,7 +60,7 @@ ArcadiaNexus.RegisterLocale("SHELLGAME", "deDE", {
     guide_2             = "Verfolge die Kugel während die Becher gemischt werden.",
     guide_3             = "Klicke auf den Becher unter dem du die Kugel vermutest.",
     guide_4             = "Schwer: Fake-Moves täuschen dich — Vorsicht!",
-    guide_5             = "Unter 25 Kapital: Bankrott. Drei Slots speichern Kapital und Rundengrenzen. Beenden/Hide während einer gestarteten Runde verliert den bereits gesetzten Einsatz und zählt einmal als Niederlage; Fortsetzen wiederholt keine Mischsequenz.",
+    guide_5             = "Unter 25 Kapital: Bankrott. Ein Spielstand speichert Kapital und Rundengrenzen. Beenden/Hide während einer gestarteten Runde verliert den bereits gesetzten Einsatz und zählt einmal als Niederlage; Fortsetzen wiederholt keine Mischsequenz.",
     guide_info_1        = "Einfach / Normal: 3 Becher  |  Schwer: 4 Becher",
     guide_info_2        = "Nettogewinn: Einsatz × 1 / 1,5 / 2 (Einfach / Normal / Schwer), zusätzlich Einsatz zurück. Halbchips werden exakt abgerechnet.",
     lbl_return="Auszahlung", lbl_net="Nettogewinn", profit_factor="Gewinn: Einsatz × %g + Einsatz zurück",
@@ -80,11 +74,8 @@ ArcadiaNexus.RegisterLocale("SHELLGAME", "deDE", {
 })
 
 ArcadiaNexus.RegisterLocale("SHELLGAME", "enUS", {
-    game_title          = "Gadgetzan Cup Shuffle",
     lbl_capital         = "Capital",
     lbl_bet             = "Bet",
-    lbl_theme           = "Theme",
-    lbl_ball            = "Ball",
     box_theme           = "Theme",
     box_sounds          = "Sound",
     box_guide           = "Guide",
@@ -94,7 +85,6 @@ ArcadiaNexus.RegisterLocale("SHELLGAME", "enUS", {
     btn_start           = "Start Game",
     btn_continue        = "Keep Playing",
     btn_stop            = "End Game",
-    btn_reset           = "Reset",
 
     diff_easy           = "Easy",
     diff_normal         = "Normal",
@@ -122,8 +112,6 @@ ArcadiaNexus.RegisterLocale("SHELLGAME", "enUS", {
 
     result_win          = "Correct! +{0} Gold",
     result_lose         = "Wrong! -{0} Gold",
-    prompt_title        = "Round over.",
-    prompt_capital      = "Capital: {0} Gold",
 
     sound_enabled       = "Sound enabled",
     sound_reveal        = "Reveal ball",
@@ -137,7 +125,7 @@ ArcadiaNexus.RegisterLocale("SHELLGAME", "enUS", {
     guide_2             = "Track the ball while the cups are shuffled.",
     guide_3             = "Click the cup you think hides the ball.",
     guide_4             = "Hard: Fake moves will deceive you — watch out!",
-    guide_5             = "Below 25 capital: bankrupt. Three slots preserve capital and round boundaries. Ending/hiding a started round loses its existing stake and counts once as a loss; resume never replays a shuffle.",
+    guide_5             = "Below 25 capital: bankrupt. One save preserves capital and round boundaries. Ending/hiding a started round loses its existing stake and counts once as a loss; resume never replays a shuffle.",
     guide_info_1        = "Easy / Normal: 3 cups  |  Hard: 4 cups",
     guide_info_2        = "Net profit: stake × 1 / 1.5 / 2 (Easy / Normal / Hard), plus stake returned. Half chips are settled exactly.",
     lbl_return="Return", lbl_net="Net profit", profit_factor="Profit: stake × %g + stake returned",

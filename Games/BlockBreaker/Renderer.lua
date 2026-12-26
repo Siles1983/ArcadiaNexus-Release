@@ -1,17 +1,16 @@
 -- ============================================================
---  BlockBreaker – Renderer.lua  (v40 – AD-Blueprint)
+--  BlockBreaker – Renderer.lua
 --  Reine Darstellung. Schreibt NIEMALS in den Game-State.
 --
---  Struktur 1:1 nach AlienDefense-Blueprint:
---    _contentFrame  – zentrierter Wrapper
---    _fieldFrame    – Spielfeld (565x370)
---    _logoTex       – Logo (IDLE)
---    _keyFrame      – Tastatur-Input (am fieldFrame)
---    _flashFrame    – Screen-Flash
---    _diffContainer – Controls-Leiste (Dropdown + Buttons)
---    _pauseOverlay  – Pause
+--  Fenster nach docs/GDD/BlockBreaker/01_GDD.md §2 (Leinwand 600 × 498):
+--    _fieldFrame    – Spielfeld 560 × 376 in der Öffnung
+--    _borderFrame   – Rahmen 620 × 514 mit Kopfzeile und Leiste unter dem Feld, über Blöcken und Ball
+--    _hud           – Anzeigen in Kopfzeile und Leiste, nie über dem Feld
+--    _logoTex, _keyFrame, _flashFrame, _pauseOverlay, _diffContainer
+--  Alle Bilder sind gemalt (assets/blb_*), Lagen darin: docs/GDD/BlockBreaker/03_CODEX_Auftrag_Paket_BC.md.
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.BB_Renderer = {}
 local R = ArcadiaNexus.BB_Renderer
 
@@ -21,67 +20,54 @@ local CFG = {
     white8x8     = "Interface\\Buttons\\WHITE8X8",
 
     -- Logo
-    logo_w       = 356,
-    logo_h       = 356,
-    logo_x       = 0,
+    logo_w       = 300,
+    logo_h       = 300,
+    logo_x       = -76,
     logo_y       = 0,
 
-    -- Border (eigener Frame, FrameLevel +10 über _fieldFrame)
-    border_w     = 795,
-    border_h     = 550,
-    border_x     = 0,
-    border_y     = 0,
-    border_alpha = 1.0,
+    -- Vorarbeiter: neben dem Logo und in der Leiste
+    host_big     = 150,
+    host_big_x   = 134,
+    host_big_y   = -6,      -- durchsichtiger Rand unter dem Balken
+    host_small   = 56,
+    mood_t       = 1.5,
+    breath       = 0.02,
+    breath_t     = 3.2,
 
-    -- Spielfeld
-    field_w      = 695,
-    field_h      = 480,
-    field_ofs_x      = 0,
-    field_ofs_y      = 45,
+    -- Fenster (Spiel-px)
+    canvas_w     = 600,
+    canvas_h     = 498,
+    frame_w      = 620,
+    frame_h      = 514,
+    field_x      = 20,      -- Öffnung ab linker oberer Ecke der Leinwand
+    field_y      = 36,
+    field_w      = 560,
+    field_h      = 376,
+    head_h       = 44,      -- Kopfzeile im Rahmen
+    band_h       = 60,      -- Leiste unter dem Feld
 
-    content_h    = 420,
+    -- Leiste: Lagen ab ihrer linken oberen Ecke
+    lives_x      = 74,
+    heart        = 18,
+    heart_step   = 20,
+    hearts       = 5,
+    combo_x      = 262,
+    pu_x         = 344,
+    pu_step      = 72,
+    pu_w         = 66,
+    pu_bar_h     = 6,
+    pu_icon      = 32,
+    pu_slots     = 3,
+
     -- Controls-Widgets
     dd_w         = 120,
     btn_w        = 144,
     btn_h        = 32,
 
-    -- HUD-Boxen (relativ zu Canvas CENTER)
-    hud_y          =  -207,
-    hud_l_x        = -210,
-    hud_c_x        =    0,
-    hud_r_x        =  210,
-    hud_time_w     = 140,
-    hud_time_h     = 28,
-    hud_time_alpha = 0.75,
-    hud_score_w    = 220,
-    hud_score_h    = 28,
-    hud_score_alpha = 0.75,
-    hud_lives_w    = 140,
-    hud_lives_h    = 28,
-    hud_lives_alpha = 0.75,
-
-    -- Power-Up-Statusbox (relativ zu Canvas CENTER; Frame über dem Spielfeld)
-    hud_pu_x       = -210,
-    hud_pu_y       =  199,
-    hud_pu_w       =  160,
-    hud_pu_h       =   28,
-    hud_pu_alpha   = 0.75,
-    hud_pu_bar_w   =  100,
-    hud_pu_bar_h   =    4,
-    hud_pu_bar_x   =    0,    -- relativ zur PU-Box CENTER
-    hud_pu_bar_y   =  -14,
-    hud_pu_stack   =  32,   -- Abstand zwischen gestapelten PU-Timer-Boxen
-    hud_pu_slots   =   3,
-
-    -- Fallende Power-Up-Drops (Offset relativ zur Logic-Position)
-    pu_drop_w      = 96,
-    pu_drop_h      = 26,
-    pu_drop_ofs_x  =  0,
-    pu_drop_ofs_y  =  0,
+    -- Fallende Power-Up-Drops
+    pu_drop        = 26,
 
     -- Wand-Hit / Endgame-Glow (px relativ zum Feldrand)
-    -- x/y verschieben die Leiste, pad kürzt sie an den Enden, thick = Breite.
-    -- left_x + nach innen, right_x − nach innen, top_y − nach unten.
     edge_thick        = 6,
     edge_cap_overlap  = 0.45,
     edge_left_x       = 3,
@@ -94,15 +80,21 @@ local CFG = {
     edge_top_y        = -3,
     edge_top_pad      = 3,
 
+    wave_delay   = 0.06,    -- Sprengung: Verzögerung je Welle, nur Anzeige
+
     -- Spielfeld-Objekte (Layout-Quelle: BB_Logic, Werte hier als Fallback)
     block_w      = 28,
     block_h      = 16,
+    art_w        = 32,      -- Blockbild mit durchsichtigem Rand, mittig auf der Zelle
+    art_h        = 16,
     field_cols   = 20,
     paddle_w     = 80,
-    paddle_h     = 22,
+    paddle_h     = 16,      -- Bildhöhe; das gemalte Paddle ist 12 px hoch, ringsum 2 px Rand
+    paddle_pad   = 2,
+    paddle_cap   = 14,      -- Breite der festen Endstücke im Bild, dazwischen wird gedehnt
     ball_size    = 12,
-    block_top_pad = 20,
-    block_ox     = 2,
+    block_top_pad = 12,
+    block_ox     = 0,
 }
 local function SyncPlayfieldLayout()
     local L = ArcadiaNexus.BB_Logic
@@ -117,13 +109,10 @@ local function SyncPlayfieldLayout()
     CFG.block_ox      = L.BLOCK_OX
 end
 SyncPlayfieldLayout()
--- Abgeleitete Konstante
-CFG.content_w = CFG.field_w + CFG.field_ofs_x + CFG.field_ofs_x
 
 -- ── Tabellen (je 1 Upvalue) ───────────────────────────────────
 local BB_ASSETS = {
     logo   = "Interface\\AddOns\\ArcadiaNexus\\Games\\BlockBreaker\\assets\\logo\\logo_blockbreaker",
-    border = "Interface\\AddOns\\ArcadiaNexus\\Games\\BlockBreaker\\assets\\border\\border_blockbreaker",
 }
 
 local PU_TIMER_DEF = {
@@ -134,54 +123,9 @@ local PU_TIMER_DEF = {
     strength = { r=1.0,  g=0.85, b=0.0,  max=8  },
 }
 
-local BLOCK_TILES = {
-    "red", "blue", "green", "yellow", "violett",
-    "orange", "light_blue", "light_green", "brown", "grey",
-}
-
-local THEME_COLORS = { "blue", "green", "red", "violett", "yellow" }
-
-local PU_FOLDER = {
-    lives    = "bonus_lives",
-    score250 = "bonus_250",
-    score500 = "bonus_500",
-    big      = "bonus_big",
-    bullet   = "bonus_bullet",
-    fast     = "bonus_fast",
-    slow     = "bonus_slow",
-    small    = "bonus_small",
-    strength = "bonus_strength",
-}
-
 -- ── Pfad-Konstanten (Strings, je 1 Upvalue) ──────────────────
-local BLOCK_PATH    = "Interface\\AddOns\\ArcadiaNexus\\Games\\BlockBreaker\\assets\\tile\\blocks\\"
-local THEME_PATH    = "Interface\\AddOns\\ArcadiaNexus\\Games\\BlockBreaker\\assets\\tile\\theme\\"
-local PU_ASSET_PATH = "Interface\\AddOns\\ArcadiaNexus\\Games\\BlockBreaker\\assets\\tile\\ui\\"
-local HEART_PATH    = PU_ASSET_PATH .. "heart"
-
--- ── Theme-Hilfsfunktionen ─────────────────────────────────────
-local _activeThemeColor = nil
-
-local function GetThemeColor()
-    return _activeThemeColor or "blue"
-end
-
-local function ResolveTheme()
-    local S     = ArcadiaNexus.BB_Settings
-    local theme = (S and S:Get("theme")) or "random"
-    if theme == "random" then
-        _activeThemeColor = THEME_COLORS[math.random(#THEME_COLORS)]
-    else
-        _activeThemeColor = theme
-    end
-end
-
-local function GetPUTexPath(puType)
-    local folder = PU_FOLDER[puType]
-    if not folder then return nil end
-    local color  = GetThemeColor()
-    return PU_ASSET_PATH .. folder .. "\\" .. folder .. "_" .. color
-end
+local ART_PATH      = "Interface\\AddOns\\ArcadiaNexus\\Games\\BlockBreaker\\assets\\"
+local function SetArt(tex, name) tex:SetTexture(ART_PATH .. "blb_" .. name, "CLAMP", "CLAMP", "TRILINEAR") end
 
 local function CreateBlockPool()
     local poolParentRef = nil
@@ -191,8 +135,13 @@ local function CreateBlockPool()
             poolParentRef = poolParent
             local f = CreateFrame("Frame", nil, poolParent)
             local tex = f:CreateTexture(nil, "ARTWORK")
-            tex:SetAllPoints(f)
+            tex:SetPoint("CENTER", f, "CENTER", 0, 0)
+            tex:SetSize(CFG.art_w, CFG.art_h)
             f._tex = tex
+            local iron = f:CreateTexture(nil, "ARTWORK", nil, 1)
+            iron:SetPoint("CENTER", f, "CENTER", 0, 0)
+            iron:SetSize(CFG.art_w, CFG.art_h)
+            f._iron = iron
             return f
         end,
         onRelease = function(f)
@@ -200,7 +149,7 @@ local function CreateBlockPool()
             f:ClearAllPoints()
             f._row = nil
             f._col = nil
-            f._colorIdx = nil
+            f._rowIdx = nil
             f._blockType = nil
             if f._tex then
                 f._tex:SetTexture(nil)
@@ -224,18 +173,12 @@ local function CreateExtraBallPool()
             bf:SetSize(CFG.ball_size, CFG.ball_size)
             local bft = bf:CreateTexture(nil, "ARTWORK")
             bft:SetAllPoints(bf)
-            bf._tex = bft
+            SetArt(bft, "ball")
             return bf
         end,
         onRelease = function(bf)
             bf:Hide()
             bf:ClearAllPoints()
-            if bf._tex then
-                bf._tex:SetTexture(nil)
-                bf._tex:SetTexCoord(0, 1, 0, 1)
-                bf._tex:SetVertexColor(1, 1, 1)
-                bf._tex:SetAlpha(1)
-            end
             if poolParentRef then bf:SetParent(poolParentRef) end
         end,
     })
@@ -255,7 +198,6 @@ R._diffContainer = nil
 R._exitBtn       = nil
 R._pauseBtn      = nil
 R._resumeBtn     = nil
-R._savedHintFS   = nil
 R._diffDropdown  = nil
 
 R._ballFrame    = nil
@@ -269,6 +211,7 @@ R._trailDots    = {}
 R._mainTrail    = {}
 R._extraTrails  = {}
 R._shards       = {}
+R._waves        = {}    -- noch nicht gezeigte Blöcke einer Sprengung
 R._pops         = {}
 R._popFS        = {}
 R._paddleSquashT = 0
@@ -276,27 +219,23 @@ R._comboFlashT  = 0
 R._comboFlashFS = nil
 R._puDropFrame  = nil
 R._flashFrame   = nil
-R._puBar        = nil
-R._puBox        = nil
-R._puListBox    = nil
 R._puSlots      = nil
 
 R._scoreFS      = nil
 R._levelFS      = nil
-R._livesFS      = nil
+R._hearts       = nil
 R._timeFS       = nil
 R._endlessFS    = nil
-R._puTimerFS    = nil   -- Label: PU-Name + verbleibende Zeit
-R._puTimerBg    = nil   -- Balken-Hintergrund
-R._puTimerFill  = nil   -- Balken-Füllstand
 
 R._lastDiff = "easy"
 R.state     = "IDLE"
 
 R._flashR, R._flashG, R._flashB = 1, 0.2, 0.2
 
+local _moodGuard = ArcadiaNexus.TimerGuard.New()
+
 -- ── Registrierung (Datei-Ebene) ───────────────────────────────
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 3 },
     id        = "BLOCKBREAKER",
     label     = "BlockBreaker",
     category  = "ARCADE",
@@ -305,6 +244,20 @@ ArcadiaNexus.RegisterGame({
     container = "_bbContainer",
     logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\BlockBreaker\\assets\\logo\\logo_blockbreaker",
     xp        = 10,
+    -- Gamepad (Roadmap 1.5, Schritt 6): derselbe Weg wie die Tastatur (E:HandleKeyDown/Up).
+    input = {
+        actions = {
+            { id = "LEFT",   key = "LEFT",  pad = "PADDLEFT",   hold = true, labelKey = "pad_action_left" },
+            { id = "RIGHT",  key = "RIGHT", pad = "PADDRIGHT",  hold = true, labelKey = "pad_action_right" },
+            { id = "LAUNCH", key = "SPACE", pad = "PAD1",       labelKey = "pad_action_launch" },
+            { id = "PAUSE",  key = "P",     pad = "PADFORWARD", labelKey = "pad_action_pause" },
+        },
+        send = function(key, down)
+            local E = ArcadiaNexus.BB_Engine
+            if not down then E:HandleKeyUp(key); return end
+            if E.state ~= "IDLE" and E.state ~= "GAMEOVER" then E:HandleKeyDown(key) end
+        end,
+    },
 })
 
 -- ══════════════════════════════════════════════════════════════
@@ -318,8 +271,8 @@ function R:Init()
     self:_CreateMainFrame()
     if not self.frame then return end
     self:_CreateContentFrame()
-    self:_CreateHUD()
     self:_CreateFieldFrame()
+    self:_CreateHUD()
     self:_CreateLogo()
     self:_CreateBallAndPaddle()
     self:_CreateFlash()
@@ -329,15 +282,14 @@ function R:Init()
     self:_CreateControls()
     self:_CreateSlotMenu()
     self:_CreatePauseOverlay()
-    self:_CreateDevOverlay()
     self:EnterIdleState()
 end
 
 -- ── _CreateMainFrame ──────────────────────────────────────────
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
         outerName = "ArcadiaNexus_BB_Container",
@@ -347,7 +299,7 @@ function R:_CreateMainFrame()
     self.frame = f
     self._canvas = viewport.canvas
     local inner = CreateFrame("Frame", nil, self._canvas)
-    inner:SetSize(CFG.content_w, CFG.content_h)
+    inner:SetSize(CFG.canvas_w, CFG.canvas_h)
     inner:SetPoint("CENTER", self._canvas, "CENTER", 0, 0)
     self._contentFrame = inner
     ArcadiaNexus._bbContainer = f
@@ -371,203 +323,143 @@ end
 
 -- ── HUD ───────────────────────────────────────────────────────
 function R:_CreateHUD()
-    local canvas = self._canvas
-    local UI = ArcadiaNexus.UI
-    if not canvas or not UI or not UI.CreateHudStatBox then return end
+    local border = self._borderFrame
+    if not border then return end
+    local hud = CreateFrame("Frame", nil, border)
+    hud:SetAllPoints(border)
+    hud:SetFrameLevel(border:GetFrameLevel() + 2)
+    hud:Hide()
+    self._hud = hud
 
-    self._timeBox, self._timeFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_time_w, h = CFG.hud_time_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_l_x, y = CFG.hud_y,
-        alpha = CFG.hud_time_alpha,
-        shown = false,
-    })
-    self._scoreBox, self._scoreFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_score_w, h = CFG.hud_score_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_c_x, y = CFG.hud_y,
-        alpha = CFG.hud_score_alpha,
-        shown = false,
-    })
-    self._livesBox, self._livesFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_lives_w, h = CFG.hud_lives_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_r_x, y = CFG.hud_y,
-        alpha = CFG.hud_lives_alpha,
-        shown = false,
-    })
-
-    local endlessFS = canvas:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    endlessFS:SetPoint("CENTER", canvas, "CENTER", CFG.hud_c_x, CFG.hud_y - 22)
-    endlessFS:SetTextColor(1, 0.85, 0)
-    endlessFS:SetText("")
-    self._endlessFS = endlessFS
-end
-
-function R:_RaiseHudOverField()
     local field = self._fieldFrame
-    if not field then return end
-    local hudLvl = field:GetFrameLevel() + 25
-    local boxes = {
-        self._timeBox, self._scoreBox, self._livesBox,
-    }
-    for i = 1, #(self._puSlots or {}) do
-        boxes[#boxes + 1] = self._puSlots[i].box
+    local function label(font, point, x, y, justify)
+        local fs = hud:CreateFontString(nil, "OVERLAY", font)
+        fs:SetPoint(point, field, y > 0 and "TOPLEFT" or "BOTTOMLEFT", x, y)
+        fs:SetJustifyH(justify or "LEFT")
+        fs:SetTextColor(0.95, 0.85, 0.4)
+        fs:SetText("")
+        return fs
     end
-    for i = 1, #boxes do
-        local b = boxes[i]
-        if b then b:SetFrameLevel(hudLvl) end
+    local head = CFG.head_h / 2
+    self._levelFS   = label("GameFontNormal", "LEFT", 14, head)
+    self._scoreFS   = label("GameFontNormal", "RIGHT", 410, head, "RIGHT")
+    self._timeFS    = label("GameFontNormal", "RIGHT", 546, head, "RIGHT")
+    self._hearts = {}
+    for i = 1, CFG.hearts do
+        local heart = hud:CreateTexture(nil, "ARTWORK")
+        heart:SetSize(CFG.heart, CFG.heart)
+        heart:SetPoint("LEFT", field, "BOTTOMLEFT", CFG.lives_x + (i - 1) * CFG.heart_step, -20)
+        SetArt(heart, "heart")
+        self._hearts[i] = heart
+    end
+    self._endlessFS = label("GameFontNormalSmall", "LEFT", CFG.lives_x, -43)
+    self._comboFS   = label("GameFontNormalLarge", "CENTER", CFG.combo_x, -20, "CENTER")
+    self._ballsFS   = label("GameFontNormalSmall", "CENTER", CFG.combo_x, -43, "CENTER")
+
+    -- Mausfläche über Combo und Bällen für die Erklärung
+    local help = CreateFrame("Frame", nil, hud)
+    help:SetSize(140, CFG.band_h - 8)
+    help:SetPoint("CENTER", field, "BOTTOMLEFT", CFG.combo_x, -CFG.band_h / 2)
+    self._comboHelp = help
+end
+
+function R:_SetHearts(lives)
+    for i, heart in ipairs(self._hearts or {}) do
+        local v = i <= lives and 1 or 0.25
+        heart:SetVertexColor(v, v, v)
     end
 end
 
-function R:_IsDevMode()
-    return ArcadiaNexus.IsDevMode and ArcadiaNexus.IsDevMode() == true
-end
-
-function R:_DevOverlayOn()
-    if not self:_IsDevMode() then return false end
-    local S = ArcadiaNexus.BB_Settings
-    if S then return S:Get("debugOverlay") ~= false end
-    return true
-end
-
-function R:RefreshDevOverlay()
-    local on = self:_DevOverlayOn()
-    if self._devOverlay then
-        if on then self._devOverlay:Show() else self._devOverlay:Hide() end
-    end
-    if self.state == "IDLE" then
-        if on then
-            self:_ApplyDevHudPreview()
-        else
-            self:_SetHudShown(false)
-            if self._puBar       then self._puBar:SetText("") end
-            self:_HidePuSlots()
-        end
-    end
-    if self._keyFrame then
-        local play = self.state == "PLAYING" or self.state == "PAUSED"
-        self._keyFrame:EnableKeyboard(play)
+-- ── Öffentliche Schnittstelle für Werkzeuge (PLAN_DEVMODE Schritt 7) ─────────────────
+-- Die Dev-Leiste (Power-ups, Levelsprung, F8) liegt im Dev-Addon (ArcadiaNexusEditors/Dev/BlockBreakerPanel.lua).
+-- Das Spiel bietet dafür nur diese beiden neutralen Methoden und die Einstiegspunkte im Engine (DevGoToLevel,
+-- DevDropPowerUp mit IsDevMode-Schranke und devPlaytest-Schutz). Ohne Aufrufer haben sie keine Wirkung.
+--   R:SetLayoutPreview(on)  – im Leerlauf zeigt das HUD Beispielwerte (Zeit, Punkte, Herzen, Power-up-Balken)
+--   R:SuspendKeyboard(on)   – Spieltastatur ruhen lassen, solange ein Eingabefeld eines Werkzeugs Fokus hat
+function R:SetLayoutPreview(on)
+    self._layoutPreview = on and true or nil
+    if self.state ~= "IDLE" then return end
+    if self._layoutPreview then
+        self:_ApplyLayoutPreview()
+    else
+        self:_SetHudShown(false)
+        self:_HidePuSlots()
     end
 end
 
--- Dummy-Inhalt für PU-Boxen (Stack + Countdown), damit Layout ohne aktives PU sichtbar ist.
+function R:SuspendKeyboard(on)
+    if not self._keyFrame then return end
+    local play = self.state == "PLAYING" or self.state == "PAUSED"
+    self._keyFrame:EnableKeyboard(play and not on)
+end
+
 function R:_HidePuSlots()
-    for i = 1, #(self._puSlots or {}) do
-        local s = self._puSlots[i]
-        s.box:Hide()
-        if s.fs   then s.fs:SetText("") end
-        if s.bg   then s.bg:Hide() end
-        if s.fill then s.fill:Hide() end
-    end
+    for _, s in ipairs(self._puSlots or {}) do s.box:Hide() end
 end
 
-function R:_FillDevPuPreview()
-    local L = ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
-    local demo = {
-        { key = "big",      t = 8 },
-        { key = "fast",     t = 5 },
-        { key = "strength", t = 3 },
-    }
-    for i = 1, #(self._puSlots or {}) do
-        local s = self._puSlots[i]
-        local d = demo[i]
-        if d then
-            local def = PU_TIMER_DEF[d.key]
-            s.fs:SetText((L["pu_" .. d.key] or d.key) .. " " .. d.t .. "s")
-            if def then s.fs:SetTextColor(def.r, def.g, def.b) end
-            s.box:Show()
-            if s.bg then s.bg:Show() end
-            if s.fill and def then
-                s.fill:SetWidth(math.max(1, CFG.hud_pu_bar_w * (d.t / def.max)))
-                s.fill:SetColorTexture(def.r, def.g, def.b, 1)
-                s.fill:Show()
-            end
-        else
-            s.box:Hide()
-        end
+--- Ein Platz der Leiste: Symbol der Kapsel und Balken für die Restzeit.
+function R:_ShowPuSlot(s, key, secs)
+    local def = PU_TIMER_DEF[key]
+    if s.key ~= key then
+        s.key = key
+        SetArt(s.icon, "pu_" .. key)
+        s.fill:SetColorTexture(def.r, def.g, def.b, 1)
     end
+    s.fill:SetWidth(math.max(1, CFG.pu_w * math.max(0, math.min(1, secs / def.max))))
+    s.box:Show()
 end
 
-function R:_ApplyDevHudPreview()
-    if not self:_DevOverlayOn() or self.state ~= "IDLE" then return false end
+-- Beispielwerte, damit das Layout ohne laufende Kapsel sichtbar ist.
+function R:_FillLayoutPuPreview()
+    local demo = { { "big", 8 }, { "fast", 5 }, { "strength", 3 } }
+    for i, s in ipairs(self._puSlots or {}) do self:_ShowPuSlot(s, demo[i][1], demo[i][2]) end
+end
+
+function R:_ApplyLayoutPreview()
+    if not self._layoutPreview or self.state ~= "IDLE" then return false end
     local L = ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
-    if self._timeBox  then self._timeBox:Show()  end
-    if self._scoreBox then self._scoreBox:Show() end
-    if self._livesBox then self._livesBox:Show() end
-    if self._goldGrid then self._goldGrid:Show() end
-    if self._timeFS then
-        self._timeFS:SetText((L["lbl_time"] or "Zeit") .. ": 01:23")
-    end
-    if self._scoreFS then
-        self._scoreFS:SetText(
-            (L["lbl_level"] or "Level") .. ": 4   " ..
-            (L["lbl_score"] or "Punkte") .. ": 12500")
-    end
-    if self._livesFS then
-        local hearts = ""
-        for _ = 1, 3 do
-            hearts = hearts .. "|T" .. HEART_PATH .. ":14:14|t"
-        end
-        self._livesFS:SetText(hearts)
-    end
-    self:_FillDevPuPreview()
-    self:_RaiseHudOverField()
+    if self._hud then self._hud:Show() end
+    if self._levelFS then self._levelFS:SetText((L["lbl_level"] or "Level") .. " 4") end
+    if self._scoreFS then self._scoreFS:SetText((L["lbl_score"] or "Punkte") .. ": 12500") end
+    if self._timeFS then self._timeFS:SetText((L["lbl_time"] or "Zeit") .. ": 01:23") end
+    self:_SetHearts(3)
+    self:_FillLayoutPuPreview()
     return true
 end
 
 function R:_SetHudShown(shown)
-    local vis = shown or (self.state == "IDLE" and self:_DevOverlayOn())
-    local boxes = { self._timeBox, self._scoreBox, self._livesBox, self._goldGrid }
-    for i = 1, #boxes do
-        local b = boxes[i]
-        if b then
-            if vis then b:Show() else b:Hide() end
-        end
-    end
-    if not vis then
-        self:_HidePuSlots()
-    end
+    local vis = shown or (self.state == "IDLE" and self._layoutPreview)
+    if self._hud then self._hud:SetShown(vis and true or false) end
+    if not vis then self:_HidePuSlots() end
 end
 
 -- ── _CreateFieldFrame ─────────────────────────────────────────
 function R:_CreateFieldFrame()
     local cf = self._contentFrame
-    local field = CreateFrame("Frame", nil, cf, "BackdropTemplate")
+    local field = CreateFrame("Frame", nil, cf)
     field:SetSize(CFG.field_w, CFG.field_h)
-    field:SetPoint("TOPLEFT", cf, "TOPLEFT", CFG.field_ofs_x, CFG.field_ofs_y)
-    field:SetBackdrop({
-        bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile=true, tileEdge=true, tileSize=16, edgeSize=12,
-        insets={left=3,right=3,top=3,bottom=3},
-    })
-    field:SetBackdropColor(0.04, 0.04, 0.06, 0.96)
-    field:SetBackdropBorderColor(0.6, 0.5, 0.2, 0)
+    field:SetPoint("TOPLEFT", cf, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    local back = field:CreateTexture(nil, "BACKGROUND")
+    back:SetAllPoints(field)
+    SetArt(back, "quarry")      -- ein Bild für Feld und Leiste, die Leiste liegt auf dem Rahmen
+    local share = CFG.field_h / (CFG.field_h + CFG.band_h)
+    back:SetTexCoord(0, 1, 0, share)
     self._fieldFrame = field
 
-    -- Border-Frame: eigener Frame mit FrameLevel +10 über dem Spielfeld.
-    -- Liegt garantiert über allen Block-, Ball- und Paddle-Frames.
-    -- Größe und Position über BORDER_* Konstanten am Dateianfang anpassen.
-    local borderFrame = CreateFrame("Frame", nil, cf)
-    borderFrame:SetFrameLevel(field:GetFrameLevel() + 10)
-    if CFG.border_w > 0 and CFG.border_h > 0 then
-        borderFrame:SetSize(CFG.border_w, CFG.border_h)
-        borderFrame:SetPoint("CENTER", field, "CENTER", CFG.border_x, CFG.border_y)
-    else
-        borderFrame:SetAllPoints(field)
-    end
-    local borderTex = borderFrame:CreateTexture(nil, "OVERLAY")
-    borderTex:SetAllPoints(borderFrame)
-    borderTex:SetTexture(BB_ASSETS.border)
-    borderTex:SetAlpha(CFG.border_alpha)
-    self._borderFrame = borderFrame
-
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateGoldGridFrame then
-        self._goldGrid = UI.CreateGoldGridFrame(self._canvas, field)
-    end
-    self:_RaiseHudOverField()
+    -- Rahmen über Blöcken, Ball und fallenden Kapseln: Was unten aus dem Feld fällt, verschwindet hinter der Leiste.
+    local border = CreateFrame("Frame", nil, cf)
+    border:SetSize(CFG.frame_w, CFG.frame_h)
+    border:SetPoint("CENTER", cf, "CENTER", 0, 0)
+    border:SetFrameLevel(field:GetFrameLevel() + 10)
+    self._borderFrame = border
+    local bar = border:CreateTexture(nil, "BACKGROUND")
+    bar:SetSize(CFG.field_w, CFG.band_h)
+    bar:SetPoint("TOP", border, "TOP", 0, -(CFG.head_h + CFG.field_h))
+    SetArt(bar, "quarry")
+    bar:SetTexCoord(0, 1, share, 1)
+    local frame = border:CreateTexture(nil, "BORDER")
+    frame:SetAllPoints(border)
+    SetArt(frame, "frame")
 end
 
 -- ── _CreateLogo ───────────────────────────────────────────────
@@ -578,6 +470,57 @@ function R:_CreateLogo()
         BB_ASSETS.logo,
         { w=CFG.logo_w, h=CFG.logo_h, x=CFG.logo_x, y=CFG.logo_y }
     )
+    -- Vorarbeiter: groß auf der Leistenkante neben dem Logo, klein in der Leiste während des Spiels
+    local hostFrame = CreateFrame("Frame", nil, self._fieldFrame)
+    hostFrame:SetSize(CFG.host_big, CFG.host_big)
+    hostFrame:SetPoint("BOTTOM", self._fieldFrame, "BOTTOM", CFG.host_big_x, CFG.host_big_y)
+    self._hostBig = hostFrame
+    local big = hostFrame:CreateTexture(nil, "ARTWORK")
+    big:SetSize(CFG.host_big, CFG.host_big)
+    big:SetPoint("BOTTOM")
+    SetArt(big, "foreman_work")
+    self._hostBigTex = big
+    local small = self._hud:CreateTexture(nil, "ARTWORK")
+    small:SetSize(CFG.host_small, CFG.host_small)
+    small:SetPoint("TOPLEFT", self._fieldFrame, "BOTTOMLEFT", 4, -3)
+    self._hostSmall = small
+    self:_ResetMood()
+end
+
+--- Atmen in der Startansicht: Das Bild hängt an der Unterkante, darum bleibt der Balken stehen.
+function R:_SetBreath(on)
+    ArcadiaNexus.GameLoop.StopAnimation(self._hostBig)
+    self._hostBigTex:SetHeight(CFG.host_big)
+    if not on or self:_ReducedMotion() then return end
+    local t = 0
+    ArcadiaNexus.GameLoop.Animate(self._hostBig, function(dt)
+        t = (t + dt) % CFG.breath_t
+        self._hostBigTex:SetHeight(CFG.host_big * (1 + CFG.breath * (1 - math.cos(t / CFG.breath_t * 2 * math.pi)) / 2))
+    end)
+end
+
+-- ── Stimmung des Vorarbeiters in der Leiste: work, cheer, shock ──
+function R:_SetMood(mood)
+    _moodGuard:Cancel()
+    if mood == self._mood then return end
+    self._mood = mood
+    SetArt(self._hostSmall, "foreman_" .. mood)
+end
+
+function R:_ResetMood() self:_SetMood("work") end
+
+--- Kurze Regung, danach arbeitet er weiter.
+function R:_React(mood)
+    self:_SetMood(mood)
+    _moodGuard:After(CFG.mood_t, function() R:_ResetMood() end)
+end
+
+function R:_SetStartArt(shown)
+    if self._logoTex then self._logoTex:SetShown(shown) end
+    if self._hostBig then
+        self._hostBig:SetShown(shown)
+        self:_SetBreath(shown)
+    end
 end
 
 -- ── Ball + Paddle + PU-Drop ───────────────────────────────────
@@ -590,16 +533,30 @@ function R:_CreateBallAndPaddle()
     ball:SetSize(CFG.ball_size, CFG.ball_size)
     local ballTex = ball:CreateTexture(nil, "ARTWORK")
     ballTex:SetAllPoints(ball)
-    ball._tex = ballTex
+    SetArt(ballTex, "ball")
     ball:Hide()
     self._ballFrame = ball
 
-    -- Paddle: Textur-Frame
+    -- Paddle: Endstücke fest, Mittelstück gedehnt
     local paddle = CreateFrame("Frame", nil, field)
     paddle:SetSize(CFG.paddle_w, CFG.paddle_h)
-    local paddleTex = paddle:CreateTexture(nil, "ARTWORK")
-    paddleTex:SetAllPoints(paddle)
-    paddle._tex = paddleTex
+    local cap = CFG.paddle_cap / 64     -- das Bild ist 64 × 16 px groß
+    local function part(from, to)
+        local tex = paddle:CreateTexture(nil, "ARTWORK")
+        SetArt(tex, "paddle")
+        tex:SetTexCoord(from, to, 0, 1)
+        return tex
+    end
+    local left, mid, right = part(0, cap), part(cap, 1 - cap), part(1 - cap, 1)
+    left:SetWidth(CFG.paddle_cap)
+    left:SetPoint("TOPLEFT")
+    left:SetPoint("BOTTOMLEFT")
+    right:SetWidth(CFG.paddle_cap)
+    right:SetPoint("TOPRIGHT")
+    right:SetPoint("BOTTOMRIGHT")
+    mid:SetPoint("TOPLEFT", left, "TOPRIGHT")
+    mid:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT")
+    paddle._parts = { left, mid, right }
     paddle:Hide()
     self._paddleFrame = paddle
 
@@ -607,28 +564,6 @@ function R:_CreateBallAndPaddle()
     -- Einzel-Frame nicht mehr verwendet — Pool wird in UpdatePhysics aufgebaut
     self._puDropPool  = {}   -- { frame, _tex } Pool für mehrere gleichzeitige Drops
     self._puDropFrame = nil  -- Legacy-Referenz, nicht mehr genutzt
-end
-
--- ── ApplyTheme ────────────────────────────────────────────────
--- Setzt Ball- und Paddle-Texturen anhand des aktiven Themes.
--- Wird beim Spielstart und aus dem SettingsPanel aufgerufen.
-function R:ApplyTheme()
-    local color = GetThemeColor()
-    if self._ballFrame and self._ballFrame._tex then
-        self._ballFrame._tex:SetTexture(THEME_PATH .. "bullet\\bullet_" .. color)
-        self._ballFrame._tex:SetVertexColor(1, 1, 1)
-    end
-    if self._paddleFrame and self._paddleFrame._tex then
-        self._paddleFrame._tex:SetTexture(THEME_PATH .. "capsule\\capsule_" .. color)
-        self._paddleFrame._tex:SetVertexColor(1, 1, 1)
-    end
-    -- Extra-Bälle (Multiball) ebenfalls aktualisieren
-    for _, bf in ipairs(self._extraBalls) do
-        if bf._tex then
-            bf._tex:SetTexture(THEME_PATH .. "bullet\\bullet_" .. color)
-            bf._tex:SetVertexColor(1, 1, 1)
-        end
-    end
 end
 
 -- ── _CreateFlash ──────────────────────────────────────────────
@@ -641,22 +576,25 @@ function R:_CreateFlash()
     ft:SetAllPoints(flash)
     ft:SetTexture(CFG.white8x8)
     ft:SetVertexColor(1, 1, 1, 0)
-    self._fxOnUpdate = function(_, dt)
+    self._fxOnUpdate = function(dt)
         local a = select(4, ft:GetVertexColor())
         if a and a > 0.001 then
             ft:SetVertexColor(R._flashR, R._flashG, R._flashB, math.max(0, a - dt * 4))
         end
     end
-    flash:SetScript("OnUpdate", self._fxOnUpdate)
+    -- Ausblenden über GameLoop (PLAN_AUDIT_2026-11-22, G-06); der Loop-Frame hängt am Blitz und ruht mit ihm.
+    self._fxLoop = ArcadiaNexus.GameLoop.Create(nil, flash)
+    self._fxLoopOpts = { stateCheck = function() return flash:IsVisible() end }
+    self._fxLoop:Start(self._fxOnUpdate, self._fxLoopOpts)
     self._flashFrame = flash
     self._flashTex   = ft
 end
 
 function R:_SetFxDriver(active)
     local flash = self._flashFrame
-    if not flash or not self._fxOnUpdate then return end
+    if not flash or not self._fxLoop then return end
     if active then
-        flash:SetScript("OnUpdate", self._fxOnUpdate)
+        self._fxLoop:Start(self._fxOnUpdate, self._fxLoopOpts)
         flash:Show()
         return
     end
@@ -664,7 +602,7 @@ function R:_SetFxDriver(active)
     if self._flashTex then
         self._flashTex:SetVertexColor(self._flashR or 1, self._flashG or 1, self._flashB or 1, 0)
     end
-    flash:SetScript("OnUpdate", nil)
+    self._fxLoop:Stop()
     flash:Hide()
 end
 
@@ -687,6 +625,7 @@ function R:_CreateFx()
     self._mainTrail = {}
     self._extraTrails = {}
     self._shards = {}
+    self._sprites = {}
     self._pops = {}
     self._popFS = {}
     self._paddleSquashT = 0
@@ -764,6 +703,7 @@ function R:_ClearFx()
     self._mainTrail = {}
     self._extraTrails = {}
     self._shards = {}
+    self._sprites = {}
     self._pops = {}
     self._paddleSquashT = 0
     self._comboFlashT = 0
@@ -789,6 +729,9 @@ function R:_ClearFx()
     for i = 1, #(self._shardDots or {}) do
         self._shardDots[i]:Hide()
     end
+    for i = 1, #(self._spriteDots or {}) do
+        self._spriteDots[i]:Hide()
+    end
     for i = 1, #(self._popFS or {}) do
         self._popFS[i]:Hide()
     end
@@ -801,6 +744,8 @@ function R:_AcquireTrailDot(i)
     f = CreateFrame("Frame", nil, parent)
     local tex = f:CreateTexture(nil, "ARTWORK")
     tex:SetAllPoints(f)
+    SetArt(tex, "fx_glow")
+    tex:SetBlendMode("ADD")
     f._tex = tex
     self._trailDots[i] = f
     return f
@@ -820,6 +765,36 @@ function R:_SpawnShards(x, y, r, g, b, n)
     for i = 1, n do
         self._shards[#self._shards + 1] = Fx.Shard(x, y, r, g, b)
     end
+end
+
+--- Gemalter Effekt, der wächst und verblasst. art: fx_blast, fx_glow (Licht) oder fx_dust; wait: Verzögerung in s.
+function R:_SpawnSprite(art, x, y, size, r, g, b, wait)
+    if self:_ReducedMotion() then return end
+    self._sprites[#self._sprites + 1] = ArcadiaNexus.BB_Fx.Sprite(art, x, y, size, r, g, b, wait)
+end
+
+function R:_DrawSprites()
+    local Fx = ArcadiaNexus.BB_Fx
+    self._spriteDots = self._spriteDots or {}
+    for i, s in ipairs(self._sprites) do
+        local tex = self._spriteDots[i]
+        if not tex then
+            tex = self._fxLayer:CreateTexture(nil, "ARTWORK")
+            self._spriteDots[i] = tex
+        end
+        if tex._art ~= s.art then
+            tex._art = s.art
+            SetArt(tex, s.art)
+            tex:SetBlendMode(s.art == "fx_dust" and "BLEND" or "ADD")
+        end
+        local u = 1 - math.min(1, s.t / Fx.SPRITE_TTL)      -- 0 bis 1
+        local size = s.size * (0.45 + 0.55 * u)
+        tex:SetSize(size, size)
+        tex:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", s.x, -s.y)
+        tex:SetVertexColor(s.r, s.g, s.b, 1 - u * u)
+        tex:SetShown(s.t <= Fx.SPRITE_TTL)                  -- darüber: Welle ist noch nicht dran
+    end
+    for i = #self._sprites + 1, #self._spriteDots do self._spriteDots[i]:Hide() end
 end
 
 function R:_BlockCenter(row, col)
@@ -857,8 +832,11 @@ function R:_TickFx(gs, dt)
         end
     end
 
+    self:_TickWaves(dt)
     Fx.TickList(self._shards, dt)
     Fx.TickList(self._pops, dt)
+    Fx.TickList(self._sprites, dt)
+    self:_DrawSprites()
 
     if self._comboFlashT and self._comboFlashT > 0 then
         self._comboFlashT = self._comboFlashT - dt
@@ -867,7 +845,7 @@ function R:_TickFx(gs, dt)
         end
     end
 
-    local tr, tg, tb = Fx.ThemeRGB(GetThemeColor())
+    local tr, tg, tb = Fx.LAMP[1], Fx.LAMP[2], Fx.LAMP[3]
     self._edgeFlashT = self._edgeFlashT or { left = 0, right = 0, top = 0 }
     local flashTtl = Fx.EDGE_FLASH_TTL or 0.14
     for side, t in pairs(self._edgeFlashT) do
@@ -911,14 +889,13 @@ function R:_TickFx(gs, dt)
             local p = trail[i]
             local u = i / n
             local f = self:_AcquireTrailDot(used)
-            local sz = CFG.ball_size * (0.35 + u * 0.45) * (sizeMul or 1)
+            local sz = CFG.ball_size * (0.7 + u * 0.7) * (sizeMul or 1)     -- der Schein füllt nur die Bildmitte
             f:SetParent(self._fxLayer or field)
             f:SetFrameLevel((self._fxLayer and self._fxLayer:GetFrameLevel() or field:GetFrameLevel()) + 1)
             f:SetSize(sz, sz)
             f:ClearAllPoints()
             f:SetPoint("CENTER", field, "TOPLEFT", p.x, -p.y)
             if f._tex then
-                f._tex:SetTexture(THEME_PATH .. "bullet\\bullet_" .. GetThemeColor())
                 f._tex:SetVertexColor(tr, tg, tb)
                 f._tex:SetAlpha(u * 0.45 * (alphaMul or 1))
             end
@@ -945,17 +922,18 @@ function R:_TickFx(gs, dt)
                 f = CreateFrame("Frame", nil, self._fxLayer or field)
                 local tex = f:CreateTexture(nil, "ARTWORK")
                 tex:SetAllPoints(f)
-                tex:SetColorTexture(1, 1, 1, 1)
+                SetArt(tex, "fx_shard")
                 f._tex = tex
                 self._shardDots[su] = f
             end
             f:SetParent(self._fxLayer or field)
             f:SetFrameLevel((self._fxLayer and self._fxLayer:GetFrameLevel() or field:GetFrameLevel()) + 2)
-            f:SetSize(s.w or 5, s.h or 4)
+            f:SetSize(s.size, s.size)
             f:ClearAllPoints()
             f:SetPoint("CENTER", field, "TOPLEFT", s.x, -s.y)
             local a = math.max(0, (s.t or 0) / Fx.SHARD_TTL)
-            if f._tex then f._tex:SetVertexColor(s.r, s.g, s.b, a) end
+            f._tex:SetRotation(s.rot + s.spin * (Fx.SHARD_TTL - s.t))
+            f._tex:SetVertexColor(s.r, s.g, s.b, a)
             f:Show()
         end
     end
@@ -984,54 +962,44 @@ end
 
 -- ── Power-Up-Status-Bar ───────────────────────────────────────
 function R:_CreatePUBar()
-    local canvas = self._canvas
-    local UI = ArcadiaNexus.UI
-    if not canvas or not UI or not UI.CreateHudStatBox then return end
+    local hud = self._hud
+    if not hud then return end
     self._puSlots = {}
-    local n = CFG.hud_pu_slots or 3
-    for i = 1, n do
-        local box, fs = UI.CreateHudStatBox(canvas, {
-            w = CFG.hud_pu_w, h = CFG.hud_pu_h,
-            point = "CENTER", relativePoint = "CENTER",
-            x = CFG.hud_pu_x,
-            y = CFG.hud_pu_y - (i - 1) * CFG.hud_pu_stack,
-            alpha = CFG.hud_pu_alpha,
-            font = "GameFontNormalSmall",
-            shown = false,
-        })
-        local bg, fill
-        if box then
-            fs:ClearAllPoints()
-            fs:SetPoint("CENTER", box, "CENTER", 0, 3)
-            bg = box:CreateTexture(nil, "ARTWORK")
-            bg:SetSize(CFG.hud_pu_bar_w, CFG.hud_pu_bar_h)
-            bg:SetPoint("CENTER", box, "CENTER", CFG.hud_pu_bar_x, CFG.hud_pu_bar_y)
-            bg:SetColorTexture(0.2, 0.2, 0.2, 0.8)
-            bg:Hide()
-            fill = box:CreateTexture(nil, "ARTWORK", nil, 1)
-            fill:SetHeight(CFG.hud_pu_bar_h)
-            fill:SetPoint("LEFT", bg, "LEFT", 0, 0)
-            fill:SetColorTexture(1, 0.85, 0, 1)
-            fill:Hide()
-        end
-        self._puSlots[i] = { box = box, fs = fs, bg = bg, fill = fill }
+    for i = 1, CFG.pu_slots do
+        local box = CreateFrame("Frame", nil, hud)
+        box:SetSize(CFG.pu_w, CFG.band_h - 12)
+        box:SetPoint("TOPLEFT", self._fieldFrame, "BOTTOMLEFT", CFG.pu_x + (i - 1) * CFG.pu_step, -8)
+        local icon = box:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(CFG.pu_icon, CFG.pu_icon)
+        icon:SetPoint("TOP", box, "TOP", 0, -1)
+        local bg = box:CreateTexture(nil, "ARTWORK")
+        bg:SetSize(CFG.pu_w, CFG.pu_bar_h)
+        bg:SetPoint("BOTTOM", box, "BOTTOM", 0, 2)
+        bg:SetColorTexture(0.05, 0.04, 0.03, 1)
+        local fill = box:CreateTexture(nil, "ARTWORK", nil, 1)
+        fill:SetHeight(CFG.pu_bar_h)
+        fill:SetPoint("LEFT", bg, "LEFT", 0, 0)
+        box:Hide()
+        local slot = { box = box, icon = icon, fill = fill }
+        box:EnableMouse(true)
+        box:SetScript("OnEnter", function(f)
+            local loc = ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
+            GameTooltip:SetOwner(f, "ANCHOR_TOP")
+            GameTooltip:SetText(loc["pu_" .. slot.key])
+            GameTooltip:AddLine(loc.powerup_help, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        self._puSlots[i] = slot
     end
-    if self._puSlots[1] then
-        self._puBox = self._puSlots[1].box
-        self._puTimerFS = self._puSlots[1].fs
-        self._puTimerBg = self._puSlots[1].bg
-        self._puTimerFill = self._puSlots[1].fill
-    end
-    self:_RaiseHudOverField()
 end
 
 function R:_UpdatePUBar(gs)
     if not gs then return end
-    if self.state == "IDLE" and self:_DevOverlayOn() then
-        self:_FillDevPuPreview()
+    if self.state == "IDLE" and self._layoutPreview then
+        self:_FillLayoutPuPreview()
         return
     end
-    local L = ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
     local active = {}
     local timerFields = {
         { field="bigTimer",      key="big"      },
@@ -1044,32 +1012,13 @@ function R:_UpdatePUBar(gs)
         local entry = timerFields[i]
         local t = gs[entry.field]
         if t and t > 0 then
-            active[#active + 1] = { key = entry.key, t = t, def = PU_TIMER_DEF[entry.key] }
+            active[#active + 1] = { key = entry.key, t = t }
         end
     end
     table.sort(active, function(a, b) return a.t < b.t end)
-    local slots = self._puSlots or {}
-    for i = 1, #slots do
-        local s = slots[i]
+    for i, s in ipairs(self._puSlots or {}) do
         local pu = active[i]
-        if pu and pu.def then
-            local secs = math.ceil(pu.t)
-            s.fs:SetText((L["pu_" .. pu.key] or pu.key) .. " " .. secs .. "s")
-            s.fs:SetTextColor(pu.def.r, pu.def.g, pu.def.b)
-            s.box:Show()
-            if s.bg then s.bg:Show() end
-            if s.fill then
-                local frac = math.max(0, math.min(1, pu.t / pu.def.max))
-                s.fill:SetWidth(math.max(1, CFG.hud_pu_bar_w * frac))
-                s.fill:SetColorTexture(pu.def.r, pu.def.g, pu.def.b, 1)
-                s.fill:Show()
-            end
-        else
-            s.box:Hide()
-            if s.fs then s.fs:SetText("") end
-            if s.bg then s.bg:Hide() end
-            if s.fill then s.fill:Hide() end
-        end
+        if pu then self:_ShowPuSlot(s, pu.key, pu.t) else s.box:Hide() end
     end
 end
 
@@ -1080,14 +1029,18 @@ function R:_CreateKeyFrame()
     local kf = CreateFrame("Frame", nil, field)
     kf:SetAllPoints(field)
     kf:EnableKeyboard(false)
-    kf:SetPropagateKeyboardInput(true)
+    ArcadiaNexus.UI.SetKeyPropagation(kf, true)
     kf:SetScript("OnKeyDown",function(self,key)
         local E=ArcadiaNexus.BB_Engine
         local mapped=key=="A" or key=="LEFT" or key=="D" or key=="RIGHT" or key=="SPACE" or key=="P" or key=="ESCAPE"
-            or key=="F8" and R:_IsDevMode()
-        local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+        local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() or E and E:DialogOpen()
+        -- Dev-Tasten (F8) übernimmt nur ein angemeldetes Dev-Addon (PLAN_DEVMODE Schritt 7).
+        if not focus and ArcadiaNexus.DevKey and ArcadiaNexus.DevKey("BLOCKBREAKER", key) then
+            ArcadiaNexus.UI.SetKeyPropagation(self, false)
+            return
+        end
         local active=E and E.state~="IDLE" and E.state~="GAMEOVER"
-        self:SetPropagateKeyboardInput(not (mapped and active and not focus))
+        ArcadiaNexus.UI.SetKeyPropagation(self, not (mapped and active and not focus))
         if E and mapped and active then E:HandleKeyDown(key) end
     end)
     kf:SetScript("OnKeyUp",function(_,key)
@@ -1097,12 +1050,6 @@ function R:_CreateKeyFrame()
 end
 
 -- ── _CreateControls ───────────────────────────────────────────
--- Blueprint 1:1 nach AlienDefense:
---   Divider H   @ TOPLEFT (CFG.field_ofs_x, -364)   CFG.field_w x 2
---   Dropdown    @ ctrl LEFT+16
---   Divider V   @ x=160, 352, 528 relativ zu cf
---   Start-Btn   @ ctrl LEFT+176
---   Pause-Btn   @ ctrl LEFT+352  (nur PLAYING)
 function R:_CreateControls()
     local UI = ArcadiaNexus.UI
     local bar = UI.CreateGameControlsBar(self.frame, "narrow")
@@ -1201,13 +1148,14 @@ function R:_CreateSlotMenu()
         loadSlot      = function(slot) return S and S:LoadSlot(slot) end,
         deleteSlot    = function(slot) if S then S:DeleteSlot(slot) end end,
         formatInfo    = function(save, loc)
+            if not ArcadiaNexus.BB_Logic:Restore(save) then return loc.slot_old end
             local score = (ArcadiaNexus.Format and ArcadiaNexus.Format.Score(save.score or 0))
                 or tostring(save.score or 0)
             local diff=loc["diff_"..(save.difficulty or save.diff or "easy")] or save.diff or "?"
             return string.format(loc.slot_info or "Level %d · %s", save.level or 1, score).." · "..diff.." · "..(loc.lbl_lives or "Lives")..": "..tostring(save.lives or 0)
-                ..(not save.version and " · "..(loc.legacy_save or "Legacy continuation") or "")
         end,
-        isPaused      = function() return true end,
+        isPaused      = function(save) return ArcadiaNexus.BB_Logic:Restore(save) ~= nil end,
+        canContinue   = function(save) return ArcadiaNexus.BB_Logic:Restore(save) ~= nil end,
         onNewGame     = function(slot)
             local E = ArcadiaNexus.BB_Engine
             if E then E:StartGame({ slot = slot, mode = "new" }) end
@@ -1225,7 +1173,7 @@ end
 function R:ShowRunMap(overview)
     self:EnterIdleState()
     self.state="MAP"
-    if self._logoTex then self._logoTex:Hide() end
+    self:_SetStartArt(false)
     if self._startBtn then self._startBtn:Hide() end
     if self._exitBtn then self._exitBtn:Show() end
     if not self._runMap then
@@ -1252,12 +1200,11 @@ function R:ShowRunMap(overview)
                         return {unlocked=(current and not completed) or replay,
                             completed=completed or (m.timeOnly and best~=nil),text=label,lockedText=best or "—",
                             tooltipTitle=loc.lbl_level.." "..level,
-                            tooltipText=loc.map_help..(best and "\n"..loc.lbl_time..": "..best or "")..(m.legacy and "\n"..string.format(loc.map_legacy,A.Format.Score(m.legacyScore)) or "")}
+                            tooltipText=loc.map_help..(best and "\n"..loc.lbl_time..": "..best or "")}
                     end}
             end,
             onSelect=function(level) A.BB_Engine:SelectRunMap(level) end,
-            onAction=function() A.BB_Engine:ResumeRunMap() end,
-            onCancel=function() A.BB_Engine:StopGame() end})
+            onAction=function() A.BB_Engine:ResumeRunMap() end})
     end
     self._runMap:Show(overview.currentLevel)
 end
@@ -1266,7 +1213,7 @@ function R:EnterSlotMenu()
     self:HideRunMap()
     self.state = "MENU"
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._logoTex  then self._logoTex:Hide()  end
+    self:_SetStartArt(false)
     if self._startBtn then self._startBtn:Hide() end
     if self._exitBtn  then self._exitBtn:Show()  end
     if self._pauseBtn then self._pauseBtn:Hide() end
@@ -1296,106 +1243,6 @@ function R:_CreatePauseOverlay()
     self._pauseOverlay = ovl
 end
 
-function R:_CreateDevOverlay()
-    local field = self._fieldFrame
-    if not field then return end
-    local L = ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
-    local Logic = ArcadiaNexus.BB_Logic
-    local types = (Logic and Logic.PU_TYPES) or {
-        "lives", "score250", "score500", "big", "bullet", "fast", "slow", "small", "strength",
-    }
-
-    local panel = CreateFrame("Frame", nil, field, "BackdropTemplate")
-    panel:SetSize(148, 22 + (#types * 18) + 100)
-    panel:SetPoint("TOPRIGHT", field, "TOPRIGHT", -6, -8)
-    panel:SetFrameStrata("DIALOG")
-    local pauseLvl = self._pauseOverlay and self._pauseOverlay:GetFrameLevel() or field:GetFrameLevel()
-    panel:SetFrameLevel(pauseLvl + 5)
-    panel:SetBackdrop({
-        bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileEdge = true, tileSize = 16, edgeSize = 8,
-        insets = { left = 2, right = 2, top = 2, bottom = 2 },
-    })
-    panel:SetBackdropColor(0.02, 0.02, 0.04, 0.82)
-    panel:SetBackdropBorderColor(0.85, 0.7, 0.2, 0.9)
-    panel:EnableMouse(true)
-    panel:Hide()
-
-    local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    title:SetPoint("TOP", panel, "TOP", 0, -5)
-    title:SetTextColor(1, 0.82, 0)
-    title:SetText(L["dev_pu_title"] or "F8  PUs")
-
-    local function makeBtn(puType, index)
-        local btn = CreateFrame("Button", nil, panel)
-        btn:SetSize(136, 16)
-        btn:SetPoint("TOP", panel, "TOP", 0, -20 - (index - 1) * 18)
-        local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        fs:SetAllPoints(btn)
-        fs:SetJustifyH("CENTER")
-        fs:SetTextColor(0.9, 0.9, 0.85)
-        fs:SetText(L["dev_pu_" .. puType] or puType)
-        btn:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight", "ADD")
-        btn:SetScript("OnClick", function()
-            local E = ArcadiaNexus.BB_Engine
-            if E and E.DevDropPowerUp then E:DevDropPowerUp(puType) end
-        end)
-        btn:SetScript("OnEnter", function() fs:SetTextColor(1, 0.95, 0.4) end)
-        btn:SetScript("OnLeave", function() fs:SetTextColor(0.9, 0.9, 0.85) end)
-        return btn
-    end
-
-    for i = 1, #types do
-        makeBtn(types[i], i)
-    end
-    local y = -22 - #types * 18
-    local label = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    label:SetPoint("TOP", panel, "TOP", 0, y)
-    label:SetText(L["dev_level_label"] or "Level 1-100")
-
-    local input = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-    input:SetSize(46, 22)
-    input:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, y - 18)
-    input:SetAutoFocus(false)
-    input:SetNumeric(true)
-    input:SetMaxLetters(3)
-    input:SetText("1")
-    input:SetScript("OnEditFocusGained", function()
-        if R._keyFrame then R._keyFrame:EnableKeyboard(false) end
-    end)
-    input:SetScript("OnEditFocusLost", function() R:RefreshDevOverlay() end)
-    input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    local function go(level)
-        input:ClearFocus()
-        local E = ArcadiaNexus.BB_Engine
-        if E and E:DevGoToLevel(level) then input:SetText(tostring(level)) end
-    end
-    input:SetScript("OnEnterPressed", function(self) go(tonumber(self:GetText())) end)
-    panel:SetScript("OnHide", function() input:ClearFocus() end)
-    local goBtn = ArcadiaNexus.UI.CreateArcadiaButton(panel, L["dev_level_go"] or "Load", 72, 22)
-    goBtn:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -8, y - 18)
-    goBtn:SetScript("OnClick", function() go(tonumber(input:GetText())) end)
-
-    local function step(delta)
-        local E = ArcadiaNexus.BB_Engine
-        local level = E and E.gameState and E.gameState.level or tonumber(input:GetText()) or 1
-        go(math.max(1, math.min(100, level + delta)))
-    end
-    local prev = ArcadiaNexus.UI.CreateArcadiaButton(panel, "<", 60, 22)
-    prev:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, y - 44)
-    prev:SetScript("OnClick", function() step(-1) end)
-    local nextBtn = ArcadiaNexus.UI.CreateArcadiaButton(panel, ">", 60, 22)
-    nextBtn:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -8, y - 44)
-    nextBtn:SetScript("OnClick", function() step(1) end)
-    local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    hint:SetPoint("TOP", panel, "TOP", 0, y - 72)
-    hint:SetTextColor(1, 0.75, 0.3)
-    hint:SetText(L["dev_test_hint"] or "Level test: unranked")
-    self._devLevelInput = input
-    self._devOverlay = panel
-end
-
 -- ══════════════════════════════════════════════════════════════
 --  ZUSTANDSÜBERGÄNGE
 -- ══════════════════════════════════════════════════════════════
@@ -1415,9 +1262,9 @@ function R:EnterIdleState()
 
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     if self._pauseOverlay then self._pauseOverlay:Hide() end
-    if self._logoTex      then self._logoTex:Show()      end
+    self:_SetStartArt(true)
+    self:_ResetMood()
     if self._diffContainer then self._diffContainer:Show() end
-    if self._puBar        then self._puBar:SetText("")   end
     self:_HidePuSlots()
     if self._slotMenu     then self._slotMenu:Hide()     end
 
@@ -1433,14 +1280,7 @@ function R:EnterIdleState()
     if self._keyFrame then self._keyFrame:EnableKeyboard(false) end
     self:RefreshConfig()
 
-    -- HUD leeren
     self:_SetHudShown(false)
-    if self._scoreFS   then self._scoreFS:SetText("")   end
-    if self._levelFS   then self._levelFS:SetText("")   end
-    if self._livesFS   then self._livesFS:SetText("")   end
-    if self._timeFS    then self._timeFS:SetText("")    end
-    if self._endlessFS then self._endlessFS:SetText("") end
-    self:RefreshDevOverlay()
     self:_SetFxDriver(false)
 end
 
@@ -1452,14 +1292,17 @@ function R:OnGameStarted(gs)
 
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     if self._pauseOverlay then self._pauseOverlay:Hide() end
-    if self._logoTex      then self._logoTex:Hide()      end
+    self:_SetStartArt(false)
     if self._slotMenu     then self._slotMenu:Hide()     end
     if self._diffContainer then self._diffContainer:Show() end
     if self._resumeBtn    then self._resumeBtn:Hide()    end
 
     if self._startBtn then self._startBtn:Hide() end
     if self._exitBtn  then self._exitBtn:Show()  end
-    if self._pauseBtn  then self._pauseBtn:Show()  end
+    if self._pauseBtn  then
+        self._pauseBtn:SetLabel(ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")["btn_pause"] or "Pause")
+        self._pauseBtn:Show()
+    end
     if self._keyFrame  then self._keyFrame:EnableKeyboard(true) end
     self:RefreshConfig()
 
@@ -1467,32 +1310,28 @@ function R:OnGameStarted(gs)
     if self._paddleFrame then self._paddleFrame:Show() end
     self:_SetHudShown(true)
 
-    -- Theme auflösen und anwenden (random = neues Würfeln pro Spiel)
-    ResolveTheme()
-    self:ApplyTheme()
-
+    self:_ResetMood()
     self:_BuildBlocks(gs)
-    if gs.legacyContinuation and self._endlessFS then self._endlessFS:SetText(ArcadiaNexus.GetLocaleTable("BLOCKBREAKER").legacy_save) end
-    if self._scoreBox then
-        self._scoreBox:EnableMouse(true)
-        self._scoreBox:SetScript("OnEnter",function(f)
+    if self._comboHelp then
+        self._comboHelp:EnableMouse(true)
+        self._comboHelp:SetScript("OnEnter",function(f)
             if not GameTooltip then return end
             local loc=ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
             GameTooltip:SetOwner(f,"ANCHOR_TOP"); GameTooltip:SetText(loc.combo_help)
             GameTooltip:AddLine(loc.powerup_help,1,1,1,true); GameTooltip:Show()
         end)
-        self._scoreBox:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+        self._comboHelp:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
     end
     self._serveHintArmed = true
     self:UpdateHUD(gs)
     self:UpdatePhysics(gs)
-    self:RefreshDevOverlay()
 end
 
 function R:OnLevelAdvanced(gs)
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     if self._pauseOverlay then self._pauseOverlay:Hide() end
     self:_ClearExtraBalls()
+    if self._mood == "cheer" then self:_ResetMood() end      -- nach einem verlorenen Ball bleibt der Schreck kurz stehen
     -- KeyFrame reaktivieren — wurde in ShowLevelWin deaktiviert
     if self._keyFrame then self._keyFrame:EnableKeyboard(true) end
     if self._pauseBtn then self._pauseBtn:Show() end
@@ -1539,15 +1378,31 @@ function R:_MakeBlockFrame(parent, row, col, typ)
     f:SetParent(parent)
     -- Gleicher impliziter Child-Offset wie der ursprüngliche CreateFrame-am-Field-Pfad
     f:SetFrameLevel(parent:GetFrameLevel() + 1)
-    f:SetSize(CFG.block_w - 1, CFG.block_h - 1)
+    f:SetSize(CFG.block_w, CFG.block_h)
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", parent, "TOPLEFT", bx, by)
     f._row = row
     f._col = col
     f._blockType = typ
-    f._colorIdx = ((row - 1) % #BLOCK_TILES) + 1
+    f._rowIdx = row
     self:_ApplyBlockStyle(f, typ)
     return f
+end
+
+-- Bild und Splitterfarbe je Baustein. Kristalle (1, 2, 5) stehen nicht hier, sie tragen die Farbe ihrer Reihe.
+local BLOCK_LOOK = {
+    [3] = { art = "rock",   rgb = { 0.55, 0.50, 0.58 } },
+    [4] = { art = "geode",  rgb = { 1.00, 0.80, 0.25 }, glow = true },
+    [6] = { art = "blast",  rgb = { 1.00, 0.45, 0.15 } },
+    [7] = { art = "glider", rgb = { 0.35, 0.90, 0.82 } },
+    [8] = { art = "seal",   rgb = { 0.79, 0.65, 1.00 }, glow = true },
+    [9] = { art = "gate",   rgb = { 0.79, 0.65, 1.00 } },
+}
+
+local function BlockRGB(bf)
+    local look = BLOCK_LOOK[bf._blockType]
+    if look then return look.rgb[1], look.rgb[2], look.rgb[3] end
+    return ArcadiaNexus.BB_Fx.RowRGB(bf._rowIdx or 1)
 end
 
 function R:_ApplyBlockStyle(f, typ)
@@ -1555,38 +1410,20 @@ function R:_ApplyBlockStyle(f, typ)
     f:Show()
     local tex = f._tex
     if not tex then return end
-
-    local colorName = BLOCK_TILES[f._colorIdx or 1] or "blue"
-
-    if typ == 1 then
-        -- Normal: farbige Textur
-        tex:SetTexture(BLOCK_PATH .. colorName)
-        tex:SetVertexColor(1, 1, 1)
-        tex:SetAlpha(1)
-    elseif typ == 2 then
-        -- Gepanzert (noch nicht angeschlagen): normale Textur, leicht aufgehellt
-        tex:SetTexture(BLOCK_PATH .. colorName)
-        tex:SetVertexColor(1.15, 1.15, 1.15)
-        tex:SetAlpha(1)
-    elseif typ == 5 then
-        -- Angeschlagen (nach 1. Treffer): _broken Textur
-        tex:SetTexture(BLOCK_PATH .. colorName .. "_broken")
-        tex:SetVertexColor(1, 1, 1)
-        tex:SetAlpha(1)
-    elseif typ == 3 then
-        -- Unzerstörbar: grey Textur, abgedunkelt
-        tex:SetTexture(BLOCK_PATH .. "grey")
-        tex:SetVertexColor(0.5, 0.5, 0.5)
-        tex:SetAlpha(1)
-    elseif typ == 4 then
-        -- Power-Up-Block: yellow Textur, goldener Schimmer
-        tex:SetTexture(BLOCK_PATH .. "yellow")
-        tex:SetVertexColor(1.0, 0.85, 0.2)
-        tex:SetAlpha(1)
-    end
+    f._blockType = typ
+    local look = BLOCK_LOOK[typ]
+    local art = look and look.art or "crystal"
+    if typ == 3 and (f._row * 3 + f._col * 5 + f._row * f._col) % 2 == 1 then art = "rock_b" end    -- zwei Felsen gemischt
+    SetArt(tex, art)
+    if look then tex:SetVertexColor(1, 1, 1) else tex:SetVertexColor(BlockRGB(f)) end
+    tex:SetAlpha(1)
+    local ironed = typ == 2 or typ == 5
+    if ironed then SetArt(f._iron, typ == 2 and "iron_frame" or "iron_broken") end
+    f._iron:SetShown(ironed)
 end
 
 function R:_ClearBlocks()
+    self._waves = {}
     if self._blockPool then self._blockPool:ReleaseAll() end
     self._blockFrames = {}
 end
@@ -1600,10 +1437,28 @@ end
 --  PHYSICS UPDATE
 -- ══════════════════════════════════════════════════════════════
 
+--- Wanderblöcke an ihre jetzige Stelle rücken.
+function R:_MoveGliders(gs)
+    local L = ArcadiaNexus.BB_Logic
+    for row, lanes in pairs(gs.lanes or {}) do
+        for _, lane in ipairs(lanes) do
+            for col = lane.first, lane.last do
+                local bf = gs.grid[row][col] == 7 and self._blockFrames[row] and self._blockFrames[row][col]
+                if bf then
+                    local x, y = L:BlockPos(gs, row, col)
+                    bf:ClearAllPoints()
+                    bf:SetPoint("TOPLEFT", self._fieldFrame, "TOPLEFT", x, -y)
+                end
+            end
+        end
+    end
+end
+
 function R:UpdatePhysics(gs, dt)
     if not gs or not self._fieldFrame then return end
     local field = self._fieldFrame
     local L     = ArcadiaNexus.BB_Logic
+    self:_MoveGliders(gs)
 
     -- Hauptball
     if self._ballFrame then
@@ -1626,22 +1481,20 @@ function R:UpdatePhysics(gs, dt)
             self._paddleSquashT = math.max(0, self._paddleSquashT - (dt or 0))
         end
         local ph = CFG.paddle_h * (1 - squash)
-        self._paddleFrame:SetSize(gs.paddleW or CFG.paddle_w, ph)
-        local py = L and L.PADDLE_Y or 345
+        local pad = CFG.paddle_pad
+        self._paddleFrame:SetSize((gs.paddleW or CFG.paddle_w) + 2 * pad, ph)
+        local py = L and L.PADDLE_Y or 336
         self._paddleFrame:ClearAllPoints()
-        self._paddleFrame:SetPoint("TOPLEFT", field, "TOPLEFT", gs.paddleX, -py)
-        local pt = self._paddleFrame._tex
-        if pt then
-            if gs.strengthTimer and gs.strengthTimer > 0 then
-                pt:SetVertexColor(1.00, 0.85, 0.20)
-            elseif gs.fastTimer and gs.fastTimer > 0 then
-                pt:SetVertexColor(1.00, 0.55, 0.18)
-            elseif gs.bigTimer and gs.bigTimer > 0 then
-                pt:SetVertexColor(0.45, 0.85, 1.00)
-            else
-                pt:SetVertexColor(1, 1, 1)
-            end
+        self._paddleFrame:SetPoint("TOPLEFT", field, "TOPLEFT", gs.paddleX - pad, pad - py)
+        local pr, pg, pb = 1, 1, 1
+        if gs.strengthTimer and gs.strengthTimer > 0 then
+            pr, pg, pb = 1.00, 0.85, 0.20
+        elseif gs.fastTimer and gs.fastTimer > 0 then
+            pr, pg, pb = 1.00, 0.55, 0.18
+        elseif gs.bigTimer and gs.bigTimer > 0 then
+            pr, pg, pb = 0.45, 0.85, 1.00
         end
+        for _, part in ipairs(self._paddleFrame._parts) do part:SetVertexColor(pr, pg, pb) end
         if self._serveHintFS then
             if gs.ballDocked and self._serveHintArmed then
                 local L = ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
@@ -1669,12 +1522,6 @@ function R:UpdatePhysics(gs, dt)
         -- Gleicher Offset wie Hauptball/Paddle (CreateFrame-Kinder von _fieldFrame)
         bf:SetFrameLevel(field:GetFrameLevel() + 1)
         bf:SetSize(CFG.ball_size, CFG.ball_size)
-        if bf._tex then
-            bf._tex:SetTexture(THEME_PATH .. "bullet\\bullet_" .. GetThemeColor())
-            bf._tex:SetTexCoord(0, 1, 0, 1)
-            bf._tex:SetVertexColor(1, 1, 1)
-            bf._tex:SetAlpha(1)
-        end
         bf:Show()
         self._extraBalls[#self._extraBalls+1] = bf
     end
@@ -1692,8 +1539,8 @@ function R:UpdatePhysics(gs, dt)
     local drops = gs.droppedPUs or {}
     while #self._puDropPool < #drops do
             local pf = CreateFrame("Frame", nil, field)
-        pf:SetSize(CFG.pu_drop_w, CFG.pu_drop_h)
-        pf:SetFrameLevel(field:GetFrameLevel() + 12)
+        pf:SetSize(CFG.pu_drop, CFG.pu_drop)
+        pf:SetFrameLevel(field:GetFrameLevel() + 8)
         local pt = pf:CreateTexture(nil, "ARTWORK")
         pt:SetAllPoints(pf)
         pf._tex = pt
@@ -1703,12 +1550,14 @@ function R:UpdatePhysics(gs, dt)
     for i, pf in ipairs(self._puDropPool) do
         if i <= #drops then
             local pu = drops[i]
-            local path = GetPUTexPath(pu.type)
-            if path and pf._tex then pf._tex:SetTexture(path) end
-            pf:SetFrameLevel(field:GetFrameLevel() + 12)
+            if pf._type ~= pu.type then
+                pf._type = pu.type
+                SetArt(pf._tex, "pu_" .. pu.type)
+            end
+            pf:SetFrameLevel(field:GetFrameLevel() + 8)
             pf:ClearAllPoints()
             pf:SetPoint("CENTER", field, "TOPLEFT",
-                pu.x + CFG.pu_drop_ofs_x, -(pu.y) + CFG.pu_drop_ofs_y)
+                pu.x, -pu.y)
             pf:Show()
         else
             pf:Hide()
@@ -1724,67 +1573,63 @@ end
 -- ══════════════════════════════════════════════════════════════
 
 function R:UpdateHUD(gs)
-    if not gs then return end
+    if not gs or not self._hud then return end
     local L = ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
-
-    if self._scoreFS then
-        local comboTxt = ""
-        if (gs.comboCount or 0) >= 2 then
-            comboTxt = "  |cffffd200" .. (L.lbl_combo or "Combo") .. ": " .. tostring(gs.comboCount) .. "|r"
-        end
-        self._scoreFS:SetText(
-            (L["lbl_level"] or "Level") .. ": " .. tostring(gs.level) ..
-            "   " ..
-            (L["lbl_score"] or "Punkte") .. ": " .. tostring(gs.score) ..
-            comboTxt .. "  " .. (L.lbl_balls or "Balls") .. ": " .. tostring((gs.ballActive and 1 or 0)+#gs.balls) .. (gs.devPlaytest and "  |cffffaa00DEV|r" or ""))
-    end
-
-    if self._endlessFS then
-        if gs.legacyContinuation then
-            self._endlessFS:SetText(L.legacy_save .. " · " .. (L.legacy_points or "Old points") .. ": " .. tostring(gs.legacyScore or 0))
-        elseif gs.endlessMode then
-            self._endlessFS:SetText("|cff999999(" .. (L["lbl_endless"] or "Endlos") .. ")|r")
-        else
-            self._endlessFS:SetText("")
-        end
-    end
-
-    if self._livesFS then
-        local hearts = ""
-        for i = 1, gs.lives do
-            hearts = hearts .. "|T" .. HEART_PATH .. ":14:14|t"
-        end
-        if gs.lives == 0 then hearts = "|cffff44440|r" end
-        self._livesFS:SetText(hearts)
-    end
-
-    if self._timeFS then
-        self._timeFS:SetText(
-            (L["lbl_time"] or "Zeit") .. ": " ..
-            ArcadiaNexus.Format.SecondsMMSS(gs.elapsedSecs or 0))
-    end
+    local def = ArcadiaNexus.BB_Logic:LevelEntry(gs)
+    local name = def and (def[L.level_name_field] or def.name_de)
+    self._levelFS:SetText(L.lbl_level .. " " .. gs.level .. (name and " · " .. name or ""))
+    self._scoreFS:SetText(L.lbl_score .. ": " .. ArcadiaNexus.Format.Score(gs.score))
+    self._timeFS:SetText(L.lbl_time .. ": " .. ArcadiaNexus.Format.SecondsMMSS(gs.elapsedSecs or 0))
+    self:_SetHearts(gs.lives)
+    self._comboFS:SetText((gs.comboCount or 0) >= 2 and L.lbl_combo .. ": " .. gs.comboCount or "")
+    self._ballsFS:SetText(L.lbl_balls .. ": " .. (gs.ballActive and 1 or 0) + #gs.balls)
+    self._endlessFS:SetText(gs.devPlaytest and "|cffffaa00DEV|r" or gs.endlessMode and L.lbl_endless or "")
 end
 
 -- ══════════════════════════════════════════════════════════════
 --  BLOCK-EVENTS
 -- ══════════════════════════════════════════════════════════════
 
-function R:OnBlockBroken(row, col, blockType, gs, points)
+--- Zerstörte Blöcke sind im Zustand sofort weg. Die Wellen einer Sprengung zeigt das Spiel nacheinander.
+function R:OnBlockBroken(act, gs)
+    if act.wave > 0 and not self:_ReducedMotion() then
+        self._waves[#self._waves + 1] = { t = act.wave * CFG.wave_delay, act = act, combo = gs.comboCount }
+    else
+        self:_ShowBroken(act, gs.comboCount)
+    end
+end
+
+function R:_TickWaves(dt)
+    local waves = self._waves or {}
+    for i = #waves, 1, -1 do
+        waves[i].t = waves[i].t - dt
+        if waves[i].t <= 0 then self:_ShowBroken(table.remove(waves, i)) end
+    end
+end
+
+function R:_ShowBroken(act, combo)
+    if act.act then act, combo = act.act, act.combo end
+    local row, col, points = act.row, act.col, act.points
     local bf = self._blockFrames[row] and self._blockFrames[row][col]
-    local tile = BLOCK_TILES[(bf and bf._colorIdx) or 1] or "blue"
+    local r, g, b = 1, 0.85, 0.3
     if bf then
+        r, g, b = BlockRGB(bf)
         if self._blockPool then self._blockPool:Release(bf) end
         self._blockFrames[row][col] = nil
     end
-    local cx, cy = self:_BlockCenter(row, col)
+    local cx, cy = act.x, act.y
     local Fx = ArcadiaNexus.BB_Fx
-    local r, g, b = 1, 0.85, 0.3
-    if Fx then r, g, b = Fx.TileRGB(tile) end
     self:_SpawnShards(cx, cy, r, g, b, 6)
+    local look = BLOCK_LOOK[act.blockType]
+    if look and look.glow then
+        self:_SpawnSprite("fx_glow", cx, cy, 56, r, g, b)
+    elseif act.blockType == 2 or act.blockType == 5 then
+        self:_SpawnSprite("fx_dust", cx, cy, 34, 1, 1, 1)
+    end
     if points and points > 0 then
         self:_SpawnPop(cx, cy, "+" .. tostring(points), 1, 0.92, 0.45)
     end
-    local combo = gs and gs.comboCount or 0
+    combo = act.wave == 0 and combo or 0
     if combo >= 3 then
         self:_SpawnPop(cx, cy - 14, (ArcadiaNexus.GetLocaleTable("BLOCKBREAKER").lbl_combo or "Combo") .. ": " .. tostring(combo), 1, 0.75, 0.2)
     end
@@ -1795,6 +1640,28 @@ function R:OnBlockBroken(row, col, blockType, gs, points)
             self._comboFlashFS:Show()
             self._comboFlashT = (Fx and Fx.COMBO_FLASH_TTL) or 0.85
         end
+        if combo % 10 == 0 then self:_React("cheer") end
+    end
+end
+
+--- Sprengung: gemalte Explosion in ihrer Welle, dazu Funken.
+function R:OnBlast(act)
+    self:_SpawnSprite("fx_blast", act.x, act.y, 110, 1, 1, 1, act.wave * CFG.wave_delay)
+    self:_SpawnShards(act.x, act.y, 1, 0.75, 0.2, 10)
+end
+
+--- Alle Siegel gebrochen: Tore verschwinden mit Funken.
+function R:OnGateOpen(gs)
+    for row = 1, gs.levelRows do
+        for col, bf in pairs(self._blockFrames[row] or {}) do
+            if bf._blockType == 9 then
+                local x, y = self:_BlockCenter(row, col)
+                self:_SpawnShards(x, y, 0.75, 0.6, 1, 3)
+                self:_SpawnSprite("fx_dust", x, y, 34, 0.8, 0.7, 1)
+                self._blockPool:Release(bf)
+                self._blockFrames[row][col] = nil
+            end
+        end
     end
 end
 
@@ -1803,10 +1670,7 @@ function R:OnBlockDamaged(row, col, newTyp, gs)
     if not bf then return end
     self:_ApplyBlockStyle(bf, newTyp)
     local cx, cy = self:_BlockCenter(row, col)
-    local tile = BLOCK_TILES[bf._colorIdx or 1] or "grey"
-    local Fx = ArcadiaNexus.BB_Fx
-    local r, g, b = 0.8, 0.8, 0.8
-    if Fx then r, g, b = Fx.TileRGB(tile) end
+    local r, g, b = BlockRGB(bf)
     self:_SpawnShards(cx, cy, r, g, b, 2)
 end
 
@@ -1820,9 +1684,7 @@ function R:OnBallLaunched(gs)
     self._serveHintArmed = false
     if self._serveHintFS then self._serveHintFS:Hide() end
     local Fx = ArcadiaNexus.BB_Fx
-    local r, g, b = 0.4, 0.7, 1
-    if Fx then r, g, b = Fx.ThemeRGB(GetThemeColor()) end
-    self:_SpawnShards(gs.ballX, gs.ballY, r, g, b, 7)
+    self:_SpawnSprite("fx_glow", gs.ballX, gs.ballY, 48, Fx.LAMP[1], Fx.LAMP[2], Fx.LAMP[3])
     self._mainTrail = {}
 end
 
@@ -1833,10 +1695,15 @@ function R:OnWallHit(side, gs)
     self._edgeFlashT[side] = (Fx and Fx.EDGE_FLASH_TTL) or 0.14
 end
 
+--- Ball verloren: kurzer Schreck, beim letzten Leben bleibt er bis zum Ende der Partie.
+function R:OnLifeLost(gs)
+    if gs.phase == "GAMEOVER" then self:_SetMood("shock") else self:_React("shock") end
+end
+
 function R:OnLevelClear(gs)
     local Fx = ArcadiaNexus.BB_Fx
-    local r, g, b = 1, 0.85, 0.3
-    if Fx then r, g, b = Fx.ThemeRGB(GetThemeColor()) end
+    local r, g, b = Fx.LAMP[1], Fx.LAMP[2], Fx.LAMP[3]
+    self:_SetMood("cheer")
     local cx = CFG.field_w / 2
     local cy = CFG.field_h / 2
     local n = (Fx and Fx.CLEAR_BURST) or 16
@@ -1862,8 +1729,8 @@ function R:OnPowerUpCollected(puType, gs)
     local label = (L and L["pu_" .. puType]) or puType
     local px = (gs.paddleX or 0) + (gs.paddleW or 80) / 2
     local Logic = ArcadiaNexus.BB_Logic
-    local py = (Logic and Logic.PADDLE_Y or 425) - 18
-    self:_SpawnShards(px, py, r, g, b, 8)
+    local py = (Logic and Logic.PADDLE_Y or 336) - 18
+    self:_SpawnSprite("fx_glow", px, py + 18, 64, r, g, b)
     self:_SpawnPop(px, py, label, r, g, b)
 end
 function R:OnPowerUpExpired(puType, gs)           end
@@ -1897,7 +1764,7 @@ local function CampaignResult(L, gs, onNext, nextLabel)
     local E=ArcadiaNexus.BB_Engine
     return ArcadiaNexus.UI.ResultDialogButtons.Campaign(L, onNext,
         function() E:ResultToMap(gs) end,
-        function() if gs.devPlaytest then E:DevGoToLevel(gs.level) else E:ReplayFromResult(gs) end end,
+        function() if gs.devPlaytest then E:DevGoToLevel(gs.level,gs.levelDef) else E:ReplayFromResult(gs) end end,
         function() if gs.practice then E:PracticeStop() else E:StopGame() end end,
         nextLabel)
 end
@@ -1913,11 +1780,11 @@ function R:ShowGameOver(gs)
         score=gs.score,result=gs.runResult or "LOSS",difficulty=gs.difficulty,L=L,
         gameId=not gs.devPlaytest and "BLOCKBREAKER" or nil,hideHighscore=gs.devPlaytest==true,
         xp=data.awardedXP or 0,gold=data.awardedGold or 0,
-        subtitle=gs.devPlaytest and L.dev_test_hint or gs.legacyContinuation and L.legacy_save or nil,
+        subtitle=gs.devPlaytest and L.dev_test_hint or nil,
         lines={(L.lbl_level or "Level")..": "..gs.level},
         isCurrent=function() return E.gameState==gs and E.state=="GAMEOVER" end,
         buttons=not gs.devPlaytest and CampaignResult(L, gs, nil) or nil,
-        onRetry=gs.devPlaytest and function() E:DevGoToLevel(gs.level) end or nil,
+        onRetry=gs.devPlaytest and function() E:DevGoToLevel(gs.level,gs.levelDef) end or nil,
         onExit=gs.devPlaytest and function() E:StopGame() end or nil,
     })
 end
@@ -1949,7 +1816,7 @@ function R:ShowLevelWin(gs)
         gameId=regularWin and not gs.devPlaytest and "BLOCKBREAKER" or nil,
         hideHighscore=not regularWin or gs.devPlaytest==true,
         xp=regularWin and (data.awardedXP or 0) or 0,gold=regularWin and (data.awardedGold or 0) or 0,
-        subtitle=gs.devPlaytest and L.dev_test_hint or gs.legacyContinuation and L.legacy_save or L.level_no_reward,
+        subtitle=gs.devPlaytest and L.dev_test_hint or L.level_no_reward,
         lines={(L.lbl_level or "Level")..": "..gs.level,(L.lbl_level_score or "Level score")..": "..(perf.score or 0)},
         isCurrent=function() return E.gameState==gs and E.state=="LEVEL_CLEAR" and gs.clearReady end,
         buttons=CampaignResult(L, gs, function() E:ContinueToNextLevel(gs) end, gs.level==100 and L.btn_endless or nil),

@@ -48,6 +48,12 @@ local function Loc()
     return ArcadiaNexus.GetLocaleTable(GAME_ID)
 end
 
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+
 function E:_CancelIdleHint()
     _idleGuard:Cancel()
     local R = ArcadiaNexus.AJ_Renderer
@@ -114,6 +120,91 @@ local function CopyInv(src)
     return t
 end
 
+-- Bestenlisten-Score: Schwer × 1,5 (GDD §3.3, nur Bestenliste). Engine und Ergebnisvertrag rechnen gleich.
+function E.LeaderboardScore(rawScore, difficulty)
+    if difficulty == "hard" then return math.floor(rawScore * 1.5 + 0.5) end
+    return rawScore
+end
+
+-- ============================================================
+-- Buchung über den Ergebnisvertrag (Results.lua; PLAN_AUDIT_2026-11-22, 5.4, K-14)
+-- ============================================================
+-- Kampagne (Sterne, freigeschaltetes Level), Statistik und Spielstand schreibt E.ApplyBooking innerhalb der Buchung
+-- (Vertrag: ownsSettings + apply). Vorher schrieb _HandleLevelComplete sie vor dem GAME_RESULT; ein Fehler hinterließ
+-- eine Teilbuchung. Die Engine gibt nur feste Eingaben mit (data.aj), damit eine spätere Nachbuchung dasselbe schreibt.
+E._pendingResults = {}
+
+function E:RetryPending()
+    local keep = {}
+    for _, data in ipairs(self._pendingResults) do
+        data.processed = nil
+        ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+        if not data.processed then keep[#keep + 1] = data end
+    end
+    self._pendingResults = keep
+    return #keep == 0
+end
+
+function E:_Book(data)
+    self:RetryPending()
+    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    if not data.processed then
+        self._pendingResults[#self._pendingResults + 1] = data
+        GH_LogError("AzerothJewels", "Ergebnis nicht gebucht, wird erneut versucht")
+    end
+    return data
+end
+
+--- Schreibschritte einer Buchung (aufgerufen von Results.lua apply, nur bei der ersten Buchung eines Laufs).
+--- WIN = Level bzw. Endlos-Welle geschafft, LOSS = Game Over. Füllt die abgeleiteten Werte in work.stats/work.
+function E.ApplyBooking(work)
+    local Settings, Levels, CP = ArcadiaNexus.AJ_Settings, ArcadiaNexus.AJ_Levels, ArcadiaNexus.CampaignProgress
+    local a = work.aj
+    if work.result == "LOSS" then
+        Settings:AddStats(a.add)
+        local totals = Settings:GetStats()
+        work.stats.levelsCompleted, work.stats.endlessBestWave = totals.totalLevels, totals.endlessBestWave
+        return
+    end
+    local prevSave = Settings:LoadSlot(a.slot) or {}
+    local campaign = Settings:Campaign(prevSave, Levels.COUNT)
+    local previousCleared = campaign.clearedLevel
+    local best, gainedStars = 0, 0
+    if not a.endless then
+        local _
+        best, _, gainedStars = CP.RecordLevel(campaign, a.level, a.grade, { levelCount = Levels.COUNT, maxStars = 3 })
+    end
+    local cursor = tonumber(prevSave.level) or 1
+    if not a.endless and a.level >= previousCleared then cursor = a.level + 1 end
+    local runScore = (prevSave.endlessRunScore or 0) + (a.endless and work.rawScore or 0)
+    if a.endless then
+        Settings:NoteEndlessBest(a.wave)
+        Settings:AddStats({ totalEndlessWaves = 1 })
+    end
+    local add = {}
+    for k, v in pairs(a.add) do add[k] = v end
+    add.totalLevels, add.totalStars = a.endless and 0 or 1, gainedStars
+    Settings:AddStats(add)
+    local totals = Settings:GetStats()
+    Settings:SaveSlot(a.slot, {
+        level        = cursor,
+        clearedLevel = campaign.clearedLevel,
+        totalScore   = a.totalScore,
+        difficulty   = work.difficulty,
+        timerActive  = a.timerActive,
+        powerUps     = a.powerUps,
+        progress     = a.progress,
+        stars        = campaign.stars,
+        endlessWave     = a.endless and (a.wave + 1) or (prevSave.endlessWave or 0),
+        endlessRunScore = a.endless and runScore or (prevSave.endlessRunScore or 0),
+    })
+    work.bestStars, work.endlessRunScore = best, runScore
+    work.stats.levelsCompleted = totals.totalLevels
+    work.stats.bestStars = best
+    work.stats.totalStars = totals.totalStars
+    work.stats.endlessBestWave = totals.endlessBestWave
+end
+
 local function GetHighScore(difficulty)
     local SM = ArcadiaNexus.ScoreManager
     if SM then return SM:GetBestScore(GAME_ID, difficulty) end
@@ -136,7 +227,7 @@ end
 
 function E:_TickTime(dt)
     local gs = self.gameState
-    if not gs or not gs.timerActive or gs.gameOver then return end
+    if not gs or not gs.timerActive or gs.gameOver or self:DialogOpen() then return end
     local Logic = ArcadiaNexus.AJ_Logic
     local R     = ArcadiaNexus.AJ_Renderer
 
@@ -176,6 +267,7 @@ function E:StartGame(config)
     if not Logic or not Levels or not Renderer or not Settings or not PU then return end
 
     config = config or {}
+    self:RetryPending() -- offene Buchungen vor dem Lesen des Spielstands (sie schreiben ihn)
     local slot = config.slot or Settings:GetActiveSlot()
     if slot < 1 or slot > Settings.MAX_SLOTS then return end
 
@@ -210,7 +302,15 @@ function E:StartGame(config)
         return
     end
 
-    local requested = config.level or save.level or 1
+    -- „Fortsetzen“ ohne Level: Es geht dort weiter, wo unterbrochen wurde, auch in einem älteren Level oder im
+    -- Endlos-Modus (Audit 1.3.0, N-063).
+    local paused = not config.level and not config.endless and not config.skipMid and Settings:LoadMidLevel(slot)
+    local pausedLogic = paused and paused.logic
+    if pausedLogic and pausedLogic.endless then
+        return self:StartEndless({ slot = slot, wave = pausedLogic.endlessWave })
+    end
+
+    local requested = config.level or pausedLogic and pausedLogic.level or save.level or 1
     if config.endless then
         return self:StartEndless(config)
     end
@@ -239,6 +339,7 @@ function E:StartGame(config)
         if not sid then return false end
         E._sessionId = sid
     end
+    self._runId = ArcadiaNexus.LocalResults:NewRun(GAME_ID) -- je Levelversuch (K-14)
 
     Settings:SetActiveSlot(slot)
     self.activeSlot = slot
@@ -254,7 +355,9 @@ function E:StartGame(config)
     if mid and mid.logic and mid.logic.endless then
         mid = nil
     end
+    local resumedMid = false
     if mid and mid.logic and mid.logic.level == levelNum then
+        resumedMid = true
         self.gameState = Logic:Deserialize(mid.logic)
         self.powerUps  = PU:NewState(mid.powerUps or save.powerUps,
                                      mid.progress or save.progress)
@@ -285,6 +388,23 @@ function E:StartGame(config)
         self:_StartTimeMode()
     end
     self:_ArmIdleHint()
+    if resumedMid then self:_SettleResumedBoard() end
+end
+
+--- Nach dem Fortsetzen eines unterbrochenen Levels (PLAN_AUDIT_2026-11-22, G-05): SaveAndPause friert auch mitten in
+--- einer Kaskade ein (leere Zellen, offene Treffer). Schwerkraft und Auflösung werden nachgeholt, dann wie nach
+--- jedem stabilen Board Ziel, Züge, Zeit und Softlock geprüft. Ein stabiles Board bleibt unverändert.
+function E:_SettleResumedBoard()
+    local gs, Logic, R = self.gameState, ArcadiaNexus.AJ_Logic, ArcadiaNexus.AJ_Renderer
+    if not gs or not Logic then return end
+    Logic:ApplyGravity(gs)
+    Logic:ResolveUntilStable(gs)
+    gs.comboCount = 0
+    if R then
+        if R.DrawGrid then R:DrawGrid(gs) end
+        if R.UpdateHUD then R:UpdateHUD(gs) end
+    end
+    self:_CheckEndOfTurn(gs)
 end
 
 -- Endlos nach Kampagne 100. config: slot, wave, skipMid, startPowerUps, resetRun
@@ -297,6 +417,7 @@ function E:StartEndless(config)
     if not Logic or not Levels or not Renderer or not Settings or not PU then return end
 
     config = config or {}
+    self:RetryPending() -- offene Buchungen vor dem Lesen des Spielstands (sie schreiben ihn)
     local slot = config.slot or self.activeSlot or Settings:GetActiveSlot()
     local save = Settings:LoadSlot(slot)
     if not save or (save.clearedLevel or 0) < Levels.COUNT then
@@ -316,6 +437,7 @@ function E:StartEndless(config)
         if not sid then return false end
         E._sessionId = sid
     end
+    self._runId = ArcadiaNexus.LocalResults:NewRun(GAME_ID) -- je Endlos-Welle (K-14)
     if config.resetRun then
         save.endlessWave = 1
         save.endlessRunScore = 0
@@ -339,7 +461,9 @@ function E:StartEndless(config)
     end
 
     local mid = (not config.skipMid) and Settings:LoadMidLevel(slot) or nil
+    local resumedMid = false
     if mid and mid.logic and mid.logic.endless and mid.logic.endlessWave == wave then
+        resumedMid = true
         self.gameState = Logic:Deserialize(mid.logic)
         self.powerUps  = PU:NewState(mid.powerUps or save.powerUps,
                                      mid.progress or save.progress)
@@ -376,12 +500,14 @@ function E:StartEndless(config)
         self:_StartTimeMode()
     end
     self:_ArmIdleHint()
+    if resumedMid then self:_SettleResumedBoard() end
 end
 
 -- ============================================================
 -- StopGame (Framework-Pflicht)
 -- ============================================================
 function E:StopGame()
+    self:RetryPending()
     if E._sessionId then
         ArcadiaNexus.Lifecycle:EndGame(GAME_ID, E._sessionId)
         E._sessionId = nil
@@ -405,6 +531,7 @@ end
 -- Fortschritt speichern, danach Session beenden und _sessionId freigeben.
 -- ============================================================
 function E:SaveAndPause()
+    self:RetryPending() -- vor dem Speichern, damit ein nachgebuchter Levelsieg den Stand zuerst schreibt
     if E._sessionId then
         ArcadiaNexus.Lifecycle:PauseGame(GAME_ID, E._sessionId)
     end
@@ -485,7 +612,7 @@ end
 
 -- Ziehen auf den Nachbarn (Klick-Auswahl bleibt separat).
 function E:OnCellDrag(r1, c1, r2, c2)
-    if E.state == "POWERUP_TARGETING" or E.state ~= "PLAYING" then return end
+    if E.state == "POWERUP_TARGETING" or E.state ~= "PLAYING" or self:DialogOpen() then return end
     self:_CancelIdleHint()
     local gs = self.gameState
     if not gs or gs.gameOver then return end
@@ -495,6 +622,7 @@ function E:OnCellDrag(r1, c1, r2, c2)
 end
 
 function E:OnCellClick(row, col, button, isShift)
+    if self:DialogOpen() then return end
     if E.state == "POWERUP_TARGETING" then
         if button == "RightButton" then
             self:CancelTargeting()
@@ -666,7 +794,7 @@ end
 -- PowerUps
 -- ============================================================
 function E:OnPowerUpClick(id)
-    if E.state ~= "PLAYING" and E.state ~= "POWERUP_TARGETING" then return end
+    if E.state ~= "PLAYING" and E.state ~= "POWERUP_TARGETING" or self:DialogOpen() then return end
     self:_CancelIdleHint()
     local PU = ArcadiaNexus.AJ_PowerUps
     local R  = ArcadiaNexus.AJ_Renderer
@@ -811,87 +939,52 @@ function E:_HandleLevelComplete()
 
     local isEndless = gs.endless == true
     local isFinal = (not isEndless) and gs.level >= Levels.COUNT
+    local grade = isEndless and 0 or Logic:GradeStars(gs)
+    local wave = gs.endlessWave or 0
     self.totalScore = self.totalScore + gs.score
 
-    local prevSave = Settings:LoadSlot(self.activeSlot) or {}
-    local CP = ArcadiaNexus.CampaignProgress
-    local campaign = Settings:Campaign(prevSave, Levels.COUNT)
-    local previousCleared = campaign.clearedLevel
-    local grade, gainedStars = 0, 0
-    if not isEndless then
-        grade = Logic:GradeStars(gs)
-        local best
-        best, _, gainedStars = CP.RecordLevel(campaign, gs.level, grade,
-            { levelCount=Levels.COUNT, maxStars=3 })
-        gs.lastStars = grade
-        gs.bestStars = best
-    else
-        gs.lastStars = 0
-        gs.bestStars = 0
-    end
-
-    local cleared = campaign.clearedLevel
-    local cursor = tonumber(prevSave.level) or 1
-    if not isEndless and gs.level >= previousCleared then
-        cursor = gs.level + 1
-    end
-
-    local wave = gs.endlessWave or 0
-    local runScore = (prevSave.endlessRunScore or 0) + (isEndless and gs.score or 0)
-    if isEndless then
-        gs.endlessRunScore = runScore
-        Settings:NoteEndlessBest(wave)
-        Settings:AddStats({ totalEndlessWaves = 1 })
-    end
-
-    Settings:AddStats({
-        totalLevels   = isEndless and 0 or 1,
-        totalPowerUps = gs.stats.powerUpsUsed,
-        totalIce      = gs.stats.iceDestroyed,
-        totalTimeWins = (not isEndless and gs.timerActive) and 1 or 0,
-        totalCombo5   = (gs.maxCombo >= 5) and 1 or 0,
-        totalStars    = gainedStars,
-    })
-    local totals = Settings:GetStats()
-
-    Settings:SaveSlot(self.activeSlot, {
-        level        = cursor,
-        clearedLevel = cleared,
-        totalScore   = self.totalScore,
-        difficulty   = gs.difficulty,
-        timerActive  = gs.timerActive,
-        powerUps     = self.powerUps.inv,
-        progress     = self.powerUps.progress,
-        stars        = campaign.stars,
-        endlessWave     = isEndless and (wave + 1) or (prevSave.endlessWave or 0),
-        endlessRunScore = isEndless and runScore or (prevSave.endlessRunScore or 0),
-    })
-
-    -- Leaderboard-Score: hard × 1,5 (GDD §3.3 – nur Leaderboard)
-    local lbScore = gs.score
-    if gs.difficulty == "hard" then
-        lbScore = math.floor(lbScore * 1.5 + 0.5)
-    end
-
-    ArcadiaNexus.Engine:Emit("GAME_RESULT", {
-        gameId     = GAME_ID,
-        difficulty = gs.difficulty,
-        score      = lbScore,
-        result     = "WIN",
-        stats      = {
-            levelReached    = gs.level,
-            levelsCompleted = totals.totalLevels,
-            maxCombo        = gs.maxCombo,
-            powerUpsUsed    = gs.stats.powerUpsUsed,
-            iceDestroyed    = gs.stats.iceDestroyed,
-            timeMode        = gs.timerActive,
-            stars           = gs.lastStars,
-            bestStars       = gs.bestStars,
-            totalStars      = totals.totalStars,
-            endlessWave     = isEndless and wave or nil,
-            endlessBestWave = totals.endlessBestWave,
+    -- Kampagne, Statistik und Spielstand schreibt E.ApplyBooking innerhalb der Buchung (K-14).
+    local data = self:_Book({
+        gameId      = GAME_ID,
+        difficulty  = gs.difficulty,
+        runId       = self._runId,
+        ruleVersion = 1,
+        rawScore    = gs.score,
+        score       = E.LeaderboardScore(gs.score, gs.difficulty),
+        result      = "WIN",
+        aj          = {
+            slot        = self.activeSlot,
+            level       = gs.level,
+            endless     = isEndless,
+            wave        = wave,
+            grade       = grade,
+            totalScore  = self.totalScore,
+            timerActive = gs.timerActive and true or false,
+            powerUps    = CopyInv(self.powerUps and self.powerUps.inv),
+            progress    = CopyInv(self.powerUps and self.powerUps.progress),
+            add         = {
+                totalPowerUps = gs.stats.powerUpsUsed,
+                totalIce      = gs.stats.iceDestroyed,
+                totalTimeWins = (not isEndless and gs.timerActive) and 1 or 0,
+                totalCombo5   = (gs.maxCombo >= 5) and 1 or 0,
+            },
+        },
+        stats       = {
+            levelReached = gs.level,
+            maxCombo     = gs.maxCombo,
+            powerUpsUsed = gs.stats.powerUpsUsed,
+            iceDestroyed = gs.stats.iceDestroyed,
+            timeMode     = gs.timerActive,
+            stars        = grade,
+            endlessWave  = isEndless and wave or nil,
         },
     })
+    gs.lastStars = grade
+    gs.bestStars = isEndless and 0 or (data.bestStars or grade)
+    if isEndless then
+        local prevSave = ArcadiaNexus.AJ_Settings:LoadSlot(self.activeSlot) or {}
+        gs.endlessRunScore = data.endlessRunScore or ((prevSave.endlessRunScore or 0) + gs.score)
+    end
 
     PlayAJ("win")
     if R then
@@ -909,6 +1002,7 @@ function E:OpenMap(slot, focusLevel)
     local Settings = ArcadiaNexus.AJ_Settings
     local Renderer = ArcadiaNexus.AJ_Renderer
     if not Settings or not Renderer then return end
+    self:RetryPending() -- offene Buchungen vor dem Lesen des Spielstands (sie schreiben ihn)
     slot = slot or self.activeSlot or Settings:GetActiveSlot()
     local save = Settings:LoadSlot(slot)
     if not save then return end
@@ -981,18 +1075,6 @@ function E:ContinueToNextLevel()
     })
 end
 
-function E:ContinueCampaign()
-    local Settings = ArcadiaNexus.AJ_Settings
-    local Levels   = ArcadiaNexus.AJ_Levels
-    if not Settings or not Levels or not self.activeSlot then return end
-    local save = Settings:LoadSlot(self.activeSlot)
-    if not save then return end
-    local nextLevel = math.max((save.clearedLevel or save.level or 1) + 1, 1)
-    if nextLevel > Levels.COUNT then nextLevel = Levels.COUNT end
-    save.midLevel = nil
-    self:OpenMap(self.activeSlot, nextLevel)
-end
-
 function E:RestartLevel()
     if self._playingEndless or (self.gameState and self.gameState.endless) then
         local wave = self.gameState and self.gameState.endlessWave or 1
@@ -1039,33 +1121,33 @@ function E:_HandleGameOver()
         save.timestamp = time()
     end
 
-    Settings:AddStats({
+    local add = {
         totalPowerUps = gs.stats.powerUpsUsed,
         totalIce      = gs.stats.iceDestroyed,
         totalCombo5   = (gs.maxCombo >= 5) and 1 or 0,
-    })
-
+    }
     if _moveCount > 0 or gs.score > 0 then
-        local lbScore = gs.score
-        if gs.difficulty == "hard" then
-            lbScore = math.floor(lbScore * 1.5 + 0.5)
-        end
-        ArcadiaNexus.Engine:Emit("GAME_RESULT", {
-            gameId     = GAME_ID,
-            difficulty = gs.difficulty,
-            score      = lbScore,
-            result     = "LOSS",
-            stats      = {
-                levelReached    = gs.level,
-                levelsCompleted = Settings:GetStats().totalLevels,
-                maxCombo        = gs.maxCombo,
-                powerUpsUsed    = gs.stats.powerUpsUsed,
-                iceDestroyed    = gs.stats.iceDestroyed,
-                timeMode        = gs.timerActive,
-                endlessWave     = gs.endless and gs.endlessWave or nil,
-                endlessBestWave = Settings:GetStats().endlessBestWave,
+        -- Statistik zählt E.ApplyBooking innerhalb der Buchung (K-14).
+        self:_Book({
+            gameId      = GAME_ID,
+            difficulty  = gs.difficulty,
+            runId       = self._runId,
+            ruleVersion = 1,
+            rawScore    = gs.score,
+            score       = E.LeaderboardScore(gs.score, gs.difficulty),
+            result      = "LOSS",
+            aj          = { level = gs.level, add = add },
+            stats       = {
+                levelReached = gs.level,
+                maxCombo     = gs.maxCombo,
+                powerUpsUsed = gs.stats.powerUpsUsed,
+                iceDestroyed = gs.stats.iceDestroyed,
+                timeMode     = gs.timerActive,
+                endlessWave  = gs.endless and gs.endlessWave or nil,
             },
         })
+    else
+        Settings:AddStats(add) -- ohne Zug und Punkte kein Ergebnis, nur die Statistik (wie bisher)
     end
 
     PlayAJ("loss")

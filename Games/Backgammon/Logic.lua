@@ -1,5 +1,6 @@
 -- Pure standard backgammon. Seat 1 moves 24 -> 1; seat 2 moves 1 -> 24.
 -- Bar is source 0; bearing off is destination 0. Never infer rules in the UI.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = ArcadiaNexus
 A.BG_Logic = {}
 local L = A.BG_Logic

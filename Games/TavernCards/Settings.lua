@@ -12,7 +12,7 @@ S.Defaults = {
     gameMode        = "single",
     pointTarget     = 500,
     theme           = "neutral",
-    playerCharacter = "thrall",
+    playerCharacter = "innkeeper",
     randomPlayerCharacter = false,
     showCardTooltips = true,
     showHouseRulesButton = true,
@@ -69,12 +69,16 @@ function S:Get(key)
             out[k] = st[k] or v
         end
         -- The leaderboard owns completed-game W/L. Retain historical action counters as stored.
-        local entries=ArcadiaNexusDB.leaderboard and ArcadiaNexusDB.leaderboard.TAVERNCARDS
+        local SM=ArcadiaNexus.ScoreManager
+        local entries=SM and SM.GetAllEntries and SM:GetAllEntries("TAVERNCARDS")
         if entries and next(entries) then
             out.played=0; out.won=0; out.lost=0
             for _,entry in pairs(entries) do out.played=out.played+((tonumber(entry.gamesPlayed) or 0)>0 and tonumber(entry.gamesPlayed) or (entry.wins or 0)+(entry.losses or 0)+(entry.draws or 0)); out.won=out.won+(entry.wins or 0); out.lost=out.lost+(entry.losses or 0) end
         end
         return out
+    end
+    if key == "playerCharacter" then   -- auch Figuren aus 1.2.4
+        return ArcadiaNexus.TC_Guests:Map(db.playerCharacter) or self.Defaults.playerCharacter
     end
     if db[key] ~= nil then return db[key] end
     return self.Defaults[key]
@@ -116,11 +120,7 @@ S.MAX_SLOTS=3
 local function Slot(slot) return type(slot)=="number" and slot==math.floor(slot) and slot>=1 and slot<=3 end
 function S:EnsureSlots()
     local db=GetDB(); db.slots=db.slots or {}; if not Slot(db.activeSlot) then db.activeSlot=1 end
-    if db.pausedState and not db._slotsMigrated and not db._slotsMigrationBlocked and not db.slots[1] then
-        local ok,gs=pcall(ArcadiaNexus.TC_Logic.MigrateSave,ArcadiaNexus.TC_Logic,db.pausedState)
-        if not ok then gs=nil end
-        if gs then db.slots[1]=gs; db.pausedState=nil; db._slotsMigrated=true else db._slotsMigrationBlocked=true end
-    elseif not db.pausedState then db._slotsMigrated=true end
+    -- Altformat pausedState (1.2.x) wird nicht mehr nach Slot 1 umgestellt (Altformate Stufe A).
     return db.slots
 end
 function S:GetActiveSlot() self:EnsureSlots(); return GetDB().activeSlot end
@@ -128,17 +128,15 @@ function S:SetActiveSlot(slot) if not Slot(slot) then return false end; GetDB().
 function S:LoadSlot(slot) slot=slot or self:GetActiveSlot(); return Slot(slot) and self:EnsureSlots()[slot] or nil end
 function S:SaveGame(gs)
     local E=ArcadiaNexus.TC_Engine; local slot=E.activeSlot or self:GetActiveSlot()
-    self:EnsureSlots()[slot]=ArcadiaNexus.TC_Logic:CloneGameState(gs)
+    local save=ArcadiaNexus.TC_Logic:CloneGameState(gs)
+    save.timestamp=time and time() or 0 -- Datum im Slot-Menü (Audit 1.3.0, N-034)
+    self:EnsureSlots()[slot]=save
 end
 function S:DeleteSlot(slot)
     local E=ArcadiaNexus.TC_Engine
     if not Slot(slot) or E.gameState and E.activeSlot==slot then return false end
     self:EnsureSlots()[slot]=nil; ArcadiaNexus.LocalResults:Prune(); return true
 end
-function S:SavePausedState(gs) self:SaveGame(gs) end
-function S:LoadPausedState() return self:LoadSlot() end
--- Kept as a no-op for older UI callers; only explicit slot deletion removes a save.
-function S:ClearPausedState() end
 
 function S:Reset()
     for k, v in pairs(self.Defaults) do

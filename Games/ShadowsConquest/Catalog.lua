@@ -1,4 +1,5 @@
 -- Catalog v2, minimum paths independently proved offline.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 A.SC_Catalog={version=2,easy={},normal={},hard={}}
 local C=A.SC_Catalog

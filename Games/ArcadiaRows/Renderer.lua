@@ -1,9 +1,11 @@
 --[[
     ArcadiaNexus
     Games/ArcadiaRows/Renderer.lua
-    Version: 3.1.0
+    Version: 4.0.0 (Schatzkammer, docs/GDD/ArcadiaRows/01_GDD.md)
 
-    Feel: Fall-Animation, Geisterstein, Zug-HUD, Drohungen, Brett-Look (Platte + Stege).
+    Aufbau von hinten nach vorn: Tresor (ar_vault), Münzen im Schacht, Frontplatte (ar_plate), Markierungen,
+    Funken und Lichtstreif, Rahmen (ar_frame) mit der Zuganzeige. Neben der Platte: eigene Münze, Gegner und Schlösser der Serie.
+    Der Schacht beschneidet seine Kinder: Münzen kommen oben unter der Kopfzeile hervor und fallen bei Pop-out unten heraus.
     MATCH: nur Public-lastMove animieren; keine KI, kein Best-of-3.
 ]]
 
@@ -13,26 +15,20 @@ ArcadiaNexus.AR_Renderer = {}
 local Renderer = ArcadiaNexus.AR_Renderer
 
 local CFG = {
-    field_ofs_x      = 16,
-    field_ofs_y      = 5,
+    -- Öffnung des Fensters auf der Leinwand, alle Lagen darunter gelten in der Öffnung
+    field_x      = 20,
+    field_y      = 36,
     field_w      = 560,
-    field_h      = 484,
+    field_h      = 436,
     board_cols   = 7,
     board_rows   = 6,
-    cell_pad     = 0,
-    grid_w       = 510,
-    grid_h       = 400,
-    grid_ox      = 3,
-    grid_oy      = 5,
-    bg_w         = 670,
-    bg_h         = 540,
-    bg_ofs_x     = 0,
-    bg_ofs_y     = 0,
-    bg_alpha     = 1,
-    border_w     = 794,
-    border_h     = 547,
-    border_ofs_x = 0,
-    border_ofs_y = 4,
+    grid_x       = 63,
+    grid_y       = 30,
+    cell         = 62,           -- Feld der Frontplatte
+    mark         = 84,           -- Schein und Glutring um ein Fenster (Fenster 56)
+    coin         = 56,           -- Texturgröße, die Münze selbst misst 52
+    shaft_h      = 402,          -- Schacht ab Oberkante der Öffnung
+    num_y        = 419,          -- Spaltenzahlen, Mitte der Messingleiste
     dd_w         = 120,
     btn_w        = 144,
     btn_h        = 32,
@@ -43,54 +39,49 @@ local CFG = {
     sound_pop    = 863,
     drop_bounce    = 0.14,
     drop_bounce_px = 8,
-    logo_w       = 512,
-    logo_h       = 512,
+    flap_w       = 60,
+    flap_h       = 30,
+    spark        = 90,
+    spark_time   = 0.35,
+    win_step     = 0.12,         -- Abstand, in dem die Münzen der Gewinnreihe aufleuchten
+    beam_h       = 28,
+    frame_w      = 620,          -- Rahmen um das ganze Fenster
+    frame_h      = 514,
+    -- Seitenstreifen, Lage in der Öffnung
+    side_you_x   = 28,
+    side_foe_x   = 532,
+    side_y       = 170,
+    lock_y       = 225,
+    lock_dx      = 14,
+    lock_size    = 26,
+    foe_size     = 54,
+    hud_y        = 235,          -- Mitte der Kopfzeile, ab Mitte der Leinwand
+    hud_goal_x   = 240,
+    logo_w       = 320,
+    logo_h       = 320,
     logo_ofs_x   = 0,
-    logo_ofs_y   = -20,
-    hud_turn_w     = 200,
-    hud_turn_h     = 26,
-    hud_turn_x     = -150,
-    hud_turn_y     = 228,
-    hud_turn_alpha = 0.75,
-    hud_series_w     = 124,
-    hud_series_h     = 26,
-    hud_series_x     = 196,
-    hud_series_y     = 228,
-    hud_series_alpha = 0.75,
+    logo_ofs_y   = 0,
     drop_base      = 0.10,
     drop_per_row   = 0.055,
-    hole_frac      = 0.70,
-    stone_frac     = 0.82,
-    rib_w          = 7,
     pop_slide      = 0.22,
-    plate_r        = 0.10,
-    plate_g        = 0.14,
-    plate_b        = 0.28,
-    rib_r          = 0.16,
-    rib_g          = 0.22,
-    rib_b          = 0.42,
-    rib_a          = 1,
-    well_r         = 0.03,
-    well_g         = 0.03,
-    well_b         = 0.06,
 }
 
-local AR_ASSETS = {
-    logo = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArcadiaRows\\assets\\logo\\logo_ar",
+local ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArcadiaRows\\assets\\"
+local LOGO = ASSET .. "ar_logo"
+local FOE = { easy = "ar_foe_trogg", normal = "ar_foe_gnome", hard = "ar_foe_dwarf" }
+
+-- Markierungen um ein Fenster (GDD §6): Farbe und Deckung des Scheins; "warn" ist ein eigenes, gezacktes Bild
+local MARKS = {
+    own   = { 1, 0.82, 0.35, 1 },
+    warn  = { 1, 1, 1, 1 },
+    hint  = { 0.35, 1, 0.45, 1 },
+    last  = { 0.62, 0.88, 1, 1 },
+    pop   = { 1, 0.55, 0.15, 1 },
+    slide = { 1, 0.55, 0.15, 0.45 },
+    hover = { 0.75, 0.85, 1, 0.35 },
+    WIN   = { 1, 0.82, 0.35, 1 },
+    LOSS  = { 1, 0.28, 0.18, 1 },
 }
-
-local DBG_SHOW_GRID      = true
-local DBG_SHOW_DISCS     = true
-local DBG_SHOW_HIGHLIGHT = true
-
-local function ChipMetrics(cellW, cellH)
-    local span = math.min(cellW, cellH)
-    local hole = math.floor(span * (CFG.hole_frac or 0.70))
-    if hole < 12 then hole = 12 end
-    local stone = math.floor(hole * (CFG.stone_frac or 0.82))
-    if stone < 8 then stone = 8 end
-    return hole, stone
-end
 
 local function ChipTopLeft(offX, offY, cellW, cellH, col, row, size)
     local cx = offX + (col - 0.5) * cellW
@@ -98,24 +89,19 @@ local function ChipTopLeft(offX, offY, cellW, cellH, col, row, size)
     return cx - size / 2, cy - size / 2
 end
 
-local function CircleMask(parent, tex, slot)
-    if not tex or not tex.AddMaskTexture then return end
-    local mask = parent[slot]
-    if not mask then
-        mask = parent:CreateMaskTexture(nil, "ARTWORK")
-        mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask",
-            "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        tex:AddMaskTexture(mask)
-        parent[slot] = mask
-    end
-    mask:SetAllPoints(tex)
+local function Art(parent, layer, name)
+    local tex = parent:CreateTexture(nil, layer)
+    tex:SetTexture(ASSET .. name, "CLAMP", "CLAMP", "TRILINEAR")
+    return tex
 end
 
-local function EnsureWell(f)
-    if f.well then return end
-    local well = f:CreateTexture(nil, "BACKGROUND")
-    f.well = well
-    CircleMask(f, well, "wellMask")
+local function SetMark(row, col, kind)
+    local tex, look = Renderer._marks[row][col], MARKS[kind]
+    tex:SetShown(look ~= nil)
+    if not look then return end
+    tex:SetTexture(ASSET .. (kind == "warn" and "ar_fx_warn" or "ar_fx_glow"), "CLAMP", "CLAMP", "TRILINEAR")
+    tex:SetVertexColor(look[1], look[2], look[3])
+    tex:SetAlpha(look[4])
 end
 
 local function DropLoop()
@@ -140,64 +126,18 @@ local function CreateCellPool()
         name = "ArcadiaRows.Cells",
         create = function(poolParent)
             poolParentRef = poolParent
-            local f = CreateFrame("Frame", nil, poolParent, "BackdropTemplate")
-            f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-            local well = f:CreateTexture(nil, "BACKGROUND")
-            f.well = well
-            if well.AddMaskTexture then
-                local wmask = f:CreateMaskTexture(nil, "BACKGROUND")
-                wmask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask",
-                    "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-                well:AddMaskTexture(wmask)
-                f.wellMask = wmask
-            end
+            local f = CreateFrame("Frame", nil, poolParent)
             local disc = f:CreateTexture(nil, "ARTWORK")
+            disc:SetSize(CFG.coin, CFG.coin)
+            disc:SetPoint("CENTER")
             f.disc = disc
-            if disc.AddMaskTexture then
-                local mask = f:CreateMaskTexture(nil, "ARTWORK")
-                mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask",
-                    "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-                disc:AddMaskTexture(mask)
-                f.discMask = mask
-            end
-            local pulse = disc:CreateAnimationGroup()
-            pulse:SetLooping("BOUNCE")
-            local fade = pulse:CreateAnimation("Alpha")
-            fade:SetFromAlpha(0.45)
-            fade:SetToAlpha(1)
-            fade:SetDuration(0.45)
-            fade:SetSmoothing("IN_OUT")
-            f.discPulse = pulse
-            local text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-            text:SetPoint("CENTER")
-            f.text = text
-            local atlTex = f:CreateTexture(nil, "OVERLAY")
-            atlTex:Hide()
-            if atlTex.AddMaskTexture then
-                local atlMask = f:CreateMaskTexture(nil, "OVERLAY")
-                atlMask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask",
-                    "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-                atlTex:AddMaskTexture(atlMask)
-                f.atlMask = atlMask
-            end
-            f.atlTex = atlTex
             return f
         end,
         onRelease = function(f)
-            if f.discPulse then f.discPulse:Stop() end
-            if f.disc then
-                f.disc:SetAlpha(1)
-                f.disc:SetTexCoord(0, 1, 0, 1)
-                f.disc:SetTexture("Interface\\Buttons\\WHITE8X8")
-                f.disc:SetVertexColor(0.1, 0.1, 0.1, 1)
-            end
-            if f.well then
-                f.well:SetVertexColor(CFG.well_r, CFG.well_g, CFG.well_b, 1)
-            end
+            f.disc:SetAlpha(1)
+            f.disc:Hide()
             f:Hide()
             f:ClearAllPoints()
-            if f.text then f.text:SetText("") end
-            if f.atlTex then f.atlTex:Hide(); f.atlTex:SetTexture(nil); f.atlTex:SetAlpha(1) end
             if poolParentRef then f:SetParent(poolParentRef) end
         end,
     })
@@ -214,20 +154,6 @@ local function CreatePopFlyerPool()
             local disc = fl:CreateTexture(nil, "ARTWORK")
             disc:SetAllPoints(fl)
             fl.disc = disc
-            if disc.AddMaskTexture then
-                local mask = fl:CreateMaskTexture(nil, "ARTWORK")
-                mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask",
-                    "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-                mask:SetAllPoints(disc)
-                disc:AddMaskTexture(mask)
-                fl.discMask = mask
-            end
-            local atl = fl:CreateTexture(nil, "OVERLAY")
-            atl:Hide()
-            atl:SetAllPoints(fl)
-            fl.atlTex = atl
-            fl.text = fl:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-            fl.text:SetPoint("CENTER")
             return fl
         end,
         onRelease = function(fl)
@@ -271,15 +197,13 @@ Renderer.dropdown       = nil
 Renderer.startBtn       = nil
 Renderer.cellButtons    = {}
 Renderer.colHitFrames   = {}
-Renderer.cellW          = 0
-Renderer.cellH          = 0
 Renderer.state          = "IDLE"
 Renderer.lastResult     = nil
 Renderer.selectedDiff    = "easy"
 Renderer.selectedStarter = "you"
 Renderer.selectedMode    = "play"
-Renderer.winLineFrame   = nil
-Renderer.winLineTexture = nil
+Renderer._winKey        = nil
+Renderer._lit           = {}
 Renderer._logoTex       = nil
 Renderer._hoverCol      = nil
 Renderer._popShift      = false
@@ -333,135 +257,164 @@ local function PopPreviewCol(board)
     return nil
 end
 
-local function ApplyDiscColor(btn, r, g, b, a)
-    if not btn or not btn.disc then return end
-    btn.disc:SetTexCoord(0, 1, 0, 1)
-    btn.disc:SetTexture("Interface\\Buttons\\WHITE8X8")
-    btn.disc:SetVertexColor(r or 1, g or 1, b or 1, a or 1)
+local function ApplySymbol(btn, symbol, alpha)
+    local disc = btn.disc
+    disc:SetShown(symbol ~= nil)
+    if not symbol then return end
+    disc:SetTexture(symbol.path, "CLAMP", "CLAMP", "TRILINEAR")
+    disc:SetAlpha(alpha or 1)
 end
 
-local function ApplySymbol(btn, symbolDef, alpha)
-    if not DBG_SHOW_DISCS then return end
-    alpha = alpha or 1
-    if btn.atlTex then btn.atlTex:Hide() end
-    if not symbolDef then
-        if btn.disc then btn.disc:Hide() end
-        if btn.text then btn.text:SetText("") end
-        return
-    end
-    if btn.disc then btn.disc:Show() end
-
-    if symbolDef.mode == "SPRITE" then
-        btn.disc:SetTexture(symbolDef.path)
-        btn.disc:SetTexCoord(symbolDef.left, symbolDef.right, symbolDef.top, symbolDef.bottom)
-        btn.disc:SetVertexColor(1, 1, 1, alpha)
-        if btn.text then btn.text:SetText("") end
-    else
-        ApplyDiscColor(btn, symbolDef.r or 1, symbolDef.g or 1, symbolDef.b or 1, alpha)
-        if btn.text then btn.text:SetText("") end
-    end
-end
-
-local function ResolveSymbols()
-    if ArcadiaNexus.AR_SymbolResolver then
-        return ArcadiaNexus.AR_SymbolResolver:Resolve()
-    end
-    return {
-        player1 = { mode = "TEXT", r = 1.00, g = 0.85, b = 0.00 },
-        player2 = { mode = "TEXT", r = 1.00, g = 0.15, b = 0.15 },
-    }
+local function ResolveSymbols(board)
+    return ArcadiaNexus.AR_SymbolResolver:Resolve(board and board.localSeat)
 end
 
 function Renderer:_CreateLogo()
     local UI = ArcadiaNexus.UI
     self._logoTex = UI.CreateGameLogo(
         self.playfield,
-        AR_ASSETS.logo,
+        LOGO,
         { w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_ofs_x, y = CFG.logo_ofs_y }
     )
 end
 
 function Renderer:_CreateHud()
-    if self._turnBox then return end
-    local UI = ArcadiaNexus.UI
-    local canvas = self._canvas
-    local L = ArcadiaNexus.GetLocaleTable("ARCADIAROWS")
-    if not UI or not UI.CreateHudStatBox or not canvas then return end
-    self._turnBox, self.turnFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_turn_w, h = CFG.hud_turn_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_turn_x, y = CFG.hud_turn_y,
-        alpha = CFG.hud_turn_alpha,
-        text = L["hud_your_turn"] or "Dein Zug",
-        shown = false,
-    })
-    self._seriesBox, self.seriesFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_series_w, h = CFG.hud_series_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_series_x, y = CFG.hud_series_y,
-        alpha = CFG.hud_series_alpha,
-        text = "0 : 0",
-        shown = false,
-    })
+    local border = self._borderFrame
+    local turn = border:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    turn:SetPoint("CENTER", self._canvas, "CENTER", 0, CFG.hud_y)
+    self.turnFS = turn
+    local goal = border:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    goal:SetPoint("RIGHT", self._canvas, "CENTER", CFG.hud_goal_x, CFG.hud_y)
+    self.goalFS = goal
 end
 
-function Renderer:_SetHudVisible(visible)
-    if self._turnBox then
-        if visible then self._turnBox:Show() else self._turnBox:Hide() end
+function Renderer:_CreateSides()
+    local side = CreateFrame("Frame", nil, self.playfield)
+    side:SetAllPoints(self.playfield)
+    side:SetFrameLevel(self.playfield:GetFrameLevel() + 2)
+    self._side = side
+    local function Image(size, x, y)
+        local tex = side:CreateTexture(nil, "ARTWORK")
+        tex:SetSize(size, size)
+        tex:SetPoint("CENTER", side, "TOPLEFT", x, -y)
+        return tex
     end
+    self._ownCoin = Image(CFG.coin, CFG.side_you_x, CFG.side_y)
+    self._foe = Image(CFG.foe_size, CFG.side_foe_x, CFG.side_y)
+    self._locks = { you = {}, opp = {} }
+    for who, x in pairs({ you = CFG.side_you_x, opp = CFG.side_foe_x }) do
+        for i = 1, 2 do
+            self._locks[who][i] = Image(CFG.lock_size, x + (i * 2 - 3) * CFG.lock_dx, CFG.lock_y)
+        end
+    end
+    self._foeAnim = CreateFrame("Frame", nil, side)
+end
+
+--- Frisch geöffnetes Schloss: kurz groß, dann auf normale Größe.
+function Renderer:_PopLock(tex)
+    local elapsed = 0
+    ArcadiaNexus.GameLoop.Animate(self._side, function(dt)
+        elapsed = elapsed + dt
+        local p = math.min(1, elapsed / 0.3)
+        local s = CFG.lock_size * (1.9 - 0.9 * p)
+        tex:SetSize(s, s)
+        return p < 1
+    end)
+end
+
+--- Gegen die KI sitzt rechts die Figur der Schwierigkeit, im Mehrspieler liegt dort die Münze des Gegners.
+function Renderer:_RefreshSides(board)
     local E = ArcadiaNexus.AR_Engine
-    local mp = E and E.mode and E.mode ~= "hotseat"
-    if self._seriesBox then
-        if visible and not mp then self._seriesBox:Show() else self._seriesBox:Hide() end
+    local mp = E.mode ~= "hotseat"
+    local cfg = E.activeGame and E.activeConfig or { aiDifficulty = self.selectedDiff, playMode = self.selectedMode }
+    local symbols = ResolveSymbols(board)
+    local own, other = symbols.player1, symbols.player2
+    if board and board.localSeat == 2 then own, other = other, own end
+    self._side:Show()
+    self._ownCoin:SetTexture(own.path, "CLAMP", "CLAMP", "TRILINEAR")
+    local size = mp and CFG.coin or CFG.foe_size
+    self._foe:SetSize(size, size)
+    local foe = ASSET .. (FOE[cfg.puzzleDiff or cfg.aiDifficulty] or FOE.normal)
+    self._foe:SetTexture(mp and other.path or foe, "CLAMP", "CLAMP", "TRILINEAR")
+
+    -- Die Engine zählt den Sieg schon beim Zug, das Schloss springt erst auf, wenn die Münze liegt
+    if self._animating then return end
+    local series = E:GetSeries()
+    for who, locks in pairs(self._locks) do
+        local won = E.activeGame and series[who] or 0
+        for i, tex in ipairs(locks) do
+            local open = won >= i
+            tex:SetShown(not mp and cfg.playMode ~= "puzzle")
+            tex:SetTexture(ASSET .. (open and "ar_lock_open" or "ar_lock_closed"), "CLAMP", "CLAMP", "TRILINEAR")
+            if open and tex._open == false then self:_PopLock(tex) end
+            tex._open = open
+        end
     end
 end
+
+--- Der Gegner wippt, solange die KI überlegt.
+function Renderer:_SetThinking(on)
+    if self._thinking == on then return end
+    self._thinking = on
+    local function Place(y)
+        self._foe:SetPoint("CENTER", self._side, "TOPLEFT", CFG.side_foe_x, -CFG.side_y + y)
+    end
+    if not on then
+        ArcadiaNexus.GameLoop.StopAnimation(self._foeAnim)
+        Place(0)
+        return
+    end
+    local elapsed = 0
+    ArcadiaNexus.GameLoop.Animate(self._foeAnim, function(dt)
+        elapsed = elapsed + dt
+        Place(3 * math.abs(math.sin(elapsed * 8)))
+        return true
+    end)
+end
+
+function Renderer:_ClearHud()
+    self.turnFS:SetText("")
+    self.goalFS:SetText("")
+    self:_SetThinking(false)
+end
+
+local RESULT_TEXT = { WIN = "result_win", LOSS = "result_loss", DRAW = "result_draw" }
 
 function Renderer:_UpdateHud(board)
+    if not board then return end
     local L = ArcadiaNexus.GetLocaleTable("ARCADIAROWS")
-    local E = ArcadiaNexus.AR_Engine
-    if not board or not self.turnFS then return end
-    local mp = E and E.mode and E.mode ~= "hotseat"
-    local myTurn = not board.gameOver and board.turn == (board.localSeat or 1)
+    local mp = ArcadiaNexus.AR_Engine.mode ~= "hotseat"
+    local puzzle = board.playMode == "puzzle"
+    self:_RefreshSides(board)
+
+    local thinking = false
     if board.gameOver then
-        self.turnFS:SetText("")
-        if self._turnBox then self._turnBox:Hide() end
+        local key = RESULT_TEXT[board.result]
+        if puzzle then key = board.result == "WIN" and "result_puzzle_win" or "result_puzzle_loss" end
+        self.turnFS:SetText(not self._animating and L[key] or "")
+    elseif board.turn == (board.localSeat or 1) then
+        self.turnFS:SetText(L["hud_your_turn"])
+    elseif mp then
+        self.turnFS:SetText(L["hud_opp_turn"])
     else
-        if self._turnBox then self._turnBox:Show() end
-        if myTurn then
-            self.turnFS:SetText(L["hud_your_turn"] or "Dein Zug")
-        elseif mp then
-            self.turnFS:SetText(L["hud_opp_turn"] or "Gegner denkt…")
-        else
-            self.turnFS:SetText(L["hud_ai_turn"] or "KI denkt…")
-        end
+        self.turnFS:SetText(L["hud_ai_turn"])
+        thinking = true
     end
-    if mp then
-        if self._seriesBox then self._seriesBox:Hide() end
-        return
+    self:_SetThinking(thinking)
+
+    local goal = ""
+    if puzzle and not mp and not board.gameOver then
+        local winIn, ply = board.winIn or 1, board.playerPly or 0
+        goal = ply > 0 and string.format(L["hud_win_left"], math.max(0, winIn - ply)) or string.format(L["hud_win_in"], winIn)
     end
-    if board.playMode == "puzzle" then
-        local left = math.max(0, (board.winIn or 1) - (board.playerPly or 0))
-        if self.seriesFS then
-            if (board.playerPly or 0) > 0 then
-                self.seriesFS:SetText(string.format(L["hud_win_left"] or "Noch %d", left))
-            else
-                self.seriesFS:SetText(string.format(L["hud_win_in"] or "Gewinn in %d", board.winIn or 1))
-            end
-        end
-        if self._seriesBox then self._seriesBox:Show() end
-        return
-    end
-    local s = E and E.GetSeries and E:GetSeries()
-    if self.seriesFS and s then
-        self.seriesFS:SetText(string.format("%d : %d", s.you or 0, s.opp or 0))
-        if self._seriesBox then self._seriesBox:Show() end
-    end
+    self.goalFS:SetText(goal)
 end
 
 function Renderer:Init()
     self:CreateMainFrame()
     self:CreatePlayfield()
     self:_CreateLogo()
+    self:_CreateSides()
     self:_CreateHud()
     self:CreateControls()
     self:EnterIdleState()
@@ -477,7 +430,6 @@ function Renderer:Init()
         Renderer._hintOn = false
         Renderer._hintCol = nil
         if Renderer._logoTex then Renderer._logoTex:Hide() end
-        Renderer:_SetHudVisible(true)
         Renderer:RenderBoard(board)
         Renderer:UpdateStartButton()
         Renderer:_RefreshSeg3()
@@ -507,7 +459,7 @@ end
 
 function Renderer:CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub.GetGamesPanel()
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
         outerName = "ArcadiaNexus_AR_Container",
         designW   = 600,
@@ -534,53 +486,16 @@ function Renderer:CreateMainFrame()
 end
 
 function Renderer:_EnsureFxLayers()
-    local pf = self.playfield
-    if not pf then return end
-    if not self._ghost then
-        local g = CreateFrame("Frame", nil, pf)
-        g:SetFrameLevel(pf:GetFrameLevel() + 18)
-        g:Hide()
-        local disc = g:CreateTexture(nil, "ARTWORK")
-        disc:SetAllPoints(g)
-        g.disc = disc
-        if disc.AddMaskTexture then
-            local mask = g:CreateMaskTexture(nil, "ARTWORK")
-            mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask",
-                "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-            mask:SetAllPoints(disc)
-            disc:AddMaskTexture(mask)
-            g.discMask = mask
-        end
-        local atl = g:CreateTexture(nil, "OVERLAY")
-        atl:Hide()
-        atl:SetAllPoints(g)
-        g.atlTex = atl
-        g.text = g:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        g.text:SetPoint("CENTER")
-        self._ghost = g
+    local function Coin()
+        local f = CreateFrame("Frame", nil, self._shaft)
+        f:SetFrameLevel(self._shaft:GetFrameLevel() + 2)
+        f:Hide()
+        f.disc = f:CreateTexture(nil, "ARTWORK")
+        f.disc:SetAllPoints(f)
+        return f
     end
-    if not self._flyer then
-        local fl = CreateFrame("Frame", nil, pf)
-        fl:SetFrameLevel(pf:GetFrameLevel() + 18)
-        fl:Hide()
-        local disc = fl:CreateTexture(nil, "ARTWORK")
-        disc:SetAllPoints(fl)
-        fl.disc = disc
-        if disc.AddMaskTexture then
-            local mask = fl:CreateMaskTexture(nil, "ARTWORK")
-            mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask",
-                "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-            mask:SetAllPoints(disc)
-            disc:AddMaskTexture(mask)
-        end
-        local atl = fl:CreateTexture(nil, "OVERLAY")
-        atl:Hide()
-        atl:SetAllPoints(fl)
-        fl.atlTex = atl
-        fl.text = fl:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        fl.text:SetPoint("CENTER")
-        self._flyer = fl
-    end
+    self._ghost = self._ghost or Coin()
+    self._flyer = self._flyer or Coin()
 end
 
 local COL_KEYS = {
@@ -605,9 +520,9 @@ function Renderer:_EnsureKeyFrame()
     kf:SetAllPoints(self.playfield)
     kf:EnableMouse(false)
     kf:EnableKeyboard(false)
-    kf:SetPropagateKeyboardInput(true)
+    ArcadiaNexus.UI.SetKeyPropagation(kf, true)
     kf:SetScript("OnKeyDown", function(frame, key)
-        frame:SetPropagateKeyboardInput(true)
+        ArcadiaNexus.UI.SetKeyPropagation(frame, true)
         if key == "LSHIFT" or key == "RSHIFT" or key == "SHIFT" then
             Renderer:_RefreshPopPreview()
             return
@@ -616,6 +531,7 @@ function Renderer:_EnsureKeyFrame()
         local col = COL_KEYS[key]
         if not col then return end
         local E = ArcadiaNexus.AR_Engine
+        if ArcadiaNexus.UI.DialogTakesKey(frame, key) then return end
         if not E or Renderer._animating or E._busy then return end
         local st = E.GetBoardState and E:GetBoardState()
         if not st or st.gameOver then return end
@@ -625,25 +541,26 @@ function Renderer:_EnsureKeyFrame()
         local wantPop = IsShiftKeyDown and IsShiftKeyDown()
         if wantPop then
             if mp or not st.popOut then return end
-            frame:SetPropagateKeyboardInput(false)
+            ArcadiaNexus.UI.SetKeyPropagation(frame, false)
             if E.HandlePlayerPopOut then E:HandlePlayerPopOut(col) end
             return
         end
-        frame:SetPropagateKeyboardInput(false)
+        ArcadiaNexus.UI.SetKeyPropagation(frame, false)
         E:HandlePlayerMove(col)
     end)
     kf:SetScript("OnKeyUp", function(frame, key)
-        frame:SetPropagateKeyboardInput(true)
+        ArcadiaNexus.UI.SetKeyPropagation(frame, true)
         if key == "LSHIFT" or key == "RSHIFT" or key == "SHIFT" then
             Renderer:_RefreshPopPreview()
         end
     end)
-    kf:SetScript("OnUpdate", function()
-        if Renderer.state ~= "PLAYING" or Renderer._animating then return end
+    -- Shift-Vorschau über GameLoop (PLAN_AUDIT_2026-11-22, G-06); der Loop-Frame hängt am Tastatur-Frame.
+    self._shiftLoop = ArcadiaNexus.GameLoop.Create(nil, kf)
+    self._shiftLoop:Start(function()
         local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
         if shift == Renderer._popShift then return end
         Renderer:_RefreshPopPreview()
-    end)
+    end, { stateCheck = function() return Renderer.state == "PLAYING" and not Renderer._animating end })
     self._keyFrame = kf
 end
 
@@ -661,7 +578,6 @@ function Renderer:_SetKeyboard(enable)
 end
 
 function Renderer:_SyncHoverFromMouse()
-    if self._padHover then return end
     local over = nil
     for col = 1, #self.colHitFrames do
         local hit = self.colHitFrames[col]
@@ -677,34 +593,65 @@ function Renderer:CreatePlayfield()
     if self.playfield then return end
 
     local canvas = self._canvas
-    local pf = CreateFrame("Frame", nil, canvas, "BackdropTemplate")
+    local pf = CreateFrame("Frame", nil, canvas)
     pf:SetSize(CFG.field_w, CFG.field_h)
-    pf:SetPoint("TOP", canvas, "TOP", 0, CFG.field_ofs_y)
-    pf:SetBackdrop({
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        edgeSize = 1,
-        insets   = { left=1, right=1, top=1, bottom=1 },
-    })
-    pf:SetBackdropBorderColor(0.2, 0.2, 0.4, 0)
-
-    local bgTex = pf:CreateTexture(nil, "BACKGROUND", nil, -1)
-    bgTex:SetSize(CFG.bg_w, CFG.bg_h)
-    bgTex:SetPoint("CENTER", pf, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    bgTex:SetTexture("Interface\\AddOns\\ArcadiaNexus\\Games\\ArcadiaRows\\assets\\background\\background_ar")
-    bgTex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = bgTex
-
-    local borderFrame = CreateFrame("Frame", nil, pf)
-    borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    borderFrame:SetPoint("CENTER", pf, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    borderFrame:SetFrameLevel(pf:GetFrameLevel() + 100)
-    borderFrame:EnableMouse(false)
-    local borderTex = borderFrame:CreateTexture(nil, "ARTWORK")
-    borderTex:SetAllPoints(borderFrame)
-    borderTex:SetTexture("Interface\\AddOns\\ArcadiaNexus\\Games\\ArcadiaRows\\assets\\border\\border_ar")
-    self._borderFrame = borderFrame
-
+    pf:SetPoint("TOPLEFT", canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    Art(pf, "BACKGROUND", "ar_vault"):SetAllPoints(pf)
     self.playfield = pf
+
+    local gridW, gridH = CFG.board_cols * CFG.cell, CFG.board_rows * CFG.cell
+    local shaft = CreateFrame("Frame", nil, pf)
+    shaft:SetSize(gridW, CFG.shaft_h)
+    shaft:SetPoint("TOPLEFT", pf, "TOPLEFT", CFG.grid_x, 0)
+    shaft:SetFrameLevel(pf:GetFrameLevel() + 1)
+    shaft:SetClipsChildren(true)
+    self._shaft = shaft
+
+    -- Ein gekacheltes Bild statt 42 Texturen: keine Haarlinien zwischen den Feldern bei krummer Skalierung
+    local plate = CreateFrame("Frame", nil, pf)
+    plate:SetSize(gridW, gridH)
+    plate:SetPoint("TOPLEFT", pf, "TOPLEFT", CFG.grid_x, -CFG.grid_y)
+    plate:SetFrameLevel(pf:GetFrameLevel() + 10)
+    plate:Hide()
+    local plateTex = plate:CreateTexture(nil, "ARTWORK")
+    plateTex:SetTexture(ASSET .. "ar_plate", "REPEAT", "REPEAT", "TRILINEAR")
+    plateTex:SetTexCoord(0, CFG.board_cols, 0, CFG.board_rows)
+    plateTex:SetAllPoints(plate)
+    self._plate = plate
+
+    -- Markierungen, Funken und Lichtstreif hängen an der Platte und verschwinden mit ihr
+    local function Layer(level)
+        local f = CreateFrame("Frame", nil, plate)
+        f:SetAllPoints(plate)
+        f:SetFrameLevel(plate:GetFrameLevel() + level)
+        return f
+    end
+    self._markFrame = Layer(2)
+    self._marks = {}
+    for row = 1, CFG.board_rows do
+        self._marks[row] = {}
+        for col = 1, CFG.board_cols do
+            local tex = self._markFrame:CreateTexture(nil, "ARTWORK")
+            tex:SetSize(CFG.mark, CFG.mark)
+            tex:SetPoint("CENTER", plate, "TOPLEFT", (col - 0.5) * CFG.cell, -(row - 0.5) * CFG.cell)
+            tex:Hide()
+            self._marks[row][col] = tex
+        end
+    end
+    self._sparkFrame = Layer(4)
+    self._spark = Art(self._sparkFrame, "ARTWORK", "ar_fx_spark")
+    self._spark:Hide()
+    self._winFrame = Layer(6)
+    self._beam = Art(self._winFrame, "ARTWORK", "ar_fx_beam")
+    self._beam:Hide()
+
+    local border = CreateFrame("Frame", nil, canvas)
+    border:SetSize(CFG.frame_w, CFG.frame_h)
+    border:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+    border:SetFrameLevel(pf:GetFrameLevel() + 40)
+    Art(border, "ARTWORK", "ar_frame"):SetAllPoints(border)
+    self._borderFrame = border
+
     self:_EnsureFxLayers()
     self:_EnsureKeyFrame()
 end
@@ -737,7 +684,10 @@ function Renderer:CreateControls()
         "",
         options,
         function() return Renderer.selectedDiff end,
-        function(key) Renderer.selectedDiff = key end
+        function(key)
+            Renderer.selectedDiff = key
+            if Renderer.state == "IDLE" then Renderer:_RefreshSides() end
+        end
     )
 
     local ddGap = 10
@@ -763,6 +713,7 @@ function Renderer:CreateControls()
         function(key)
             Renderer.selectedMode = key
             Renderer:_RefreshSeg3()
+            if Renderer.state == "IDLE" then Renderer:_RefreshSides() end
         end
     )
 
@@ -876,11 +827,22 @@ function Renderer:_ResolveHintCol(board)
     return board.keyCol
 end
 
+--- Was gilt: gegen die KI die laufende Partie (bis zum Beenden), sonst die Auswahl der Leiste.
+function Renderer:_Setup()
+    local E = ArcadiaNexus.AR_Engine
+    local cfg = self.state ~= "IDLE" and E.mode == "hotseat" and E.activeConfig
+    if cfg then
+        return { diff = cfg.puzzleDiff or cfg.aiDifficulty, mode = cfg.playMode or "play", starter = cfg.firstPlayer or "you" }
+    end
+    return { diff = self.selectedDiff, mode = self.selectedMode or "play", starter = self.selectedStarter or "you" }
+end
+
 function Renderer:_RefreshSeg3()
     local E = ArcadiaNexus.AR_Engine
     local mp = E and E.mode and E.mode ~= "hotseat"
-    local puzzle = (self.selectedMode or "play") == "puzzle"
+    local puzzle = self:_Setup().mode == "puzzle"
     local playing = self.state == "PLAYING" or self.state == "GAMEOVER"
+    for _, dd in ipairs({ self.dropdown, self.modeDropdown, self.startDropdown }) do dd:SetEnabled(not playing) end
     if mp then
         if self._seg3Pair then self._seg3Pair:Hide() end
         if self._puzzleTools then self._puzzleTools:Hide() end
@@ -921,6 +883,9 @@ function Renderer:UpdateStartButton()
     if self.state == "PLAYING" then
         self.startBtn:SetLabel(L["btn_exit"] or "Beenden")
         self:_SetKeyboard(true)
+    elseif self.state == "GAMEOVER" then              -- Der Knopf beendet, neu gestartet wird im Dialog (N-062)
+        self.startBtn:SetLabel(L["btn_exit"] or "Beenden")
+        self:_SetKeyboard(false)
     else
         self.startBtn:SetLabel(L["btn_start"] or "Spiel Starten")
         self:_SetKeyboard(false)
@@ -934,6 +899,24 @@ function Renderer:_StopDrop()
     if loop then loop:Stop() end
     if self._flyer then self._flyer:Hide() end
     if self._popFlyerPool then self._popFlyerPool:ReleaseAll() end
+    ArcadiaNexus.GameLoop.StopAnimation(self._sparkFrame)
+    self._spark:Hide()
+end
+
+--- Funken an der Unterkante des Fensters; der Ursprung liegt im Bild bei (128, 200) von 256.
+function Renderer:_PlaySpark(col, row)
+    local spark, elapsed = self._spark, 0
+    local x, y = (col - 0.5) * CFG.cell, (row - 0.5) * CFG.cell + 28
+    ArcadiaNexus.GameLoop.Animate(self._sparkFrame, function(dt)
+        elapsed = elapsed + dt
+        local p = math.min(1, elapsed / CFG.spark_time)
+        local s = CFG.spark * (0.6 + 0.5 * p)
+        spark:SetSize(s, s)
+        spark:SetPoint("CENTER", self._plate, "TOPLEFT", x, -(y - s * 72 / 256))
+        spark:SetAlpha(1 - p * p)
+        spark:SetShown(p < 1)
+        return p < 1
+    end)
 end
 
 function Renderer:EnterIdleState()
@@ -949,9 +932,10 @@ function Renderer:EnterIdleState()
     self:ClearBoard()
     self:ClearWinningLine()
     if self._ghost then self._ghost:Hide() end
-    self:_HideRibs()
+    self._plate:Hide()
     self:_HideColNumbers()
-    self:_SetHudVisible(false)
+    self:_ClearHud()
+    self:_RefreshSides()
     if self.playfield and ArcadiaNexus.UI then
         ArcadiaNexus.UI.HideResultDialog(self.playfield)
     end
@@ -984,9 +968,10 @@ function Renderer:Render()
         self:_StopDrop()
         self:ClearBoard()
         self:ClearWinningLine()
-        self:_HideRibs()
+        self._plate:Hide()
         self:_HideColNumbers()
-        self:_SetHudVisible(false)
+        self:_ClearHud()
+        self._side:Hide()
         if self.playfield and ArcadiaNexus.UI then
             ArcadiaNexus.UI.HideResultDialog(self.playfield)
         end
@@ -997,7 +982,6 @@ function Renderer:Render()
         local board = E:GetBoardState()
         if not board then return end
         if self._logoTex then self._logoTex:Hide() end
-        self:_SetHudVisible(true)
         self:_SetKeyboard(v.state == "PLAYING")
         if self.state ~= "PLAYING" and self.state ~= "GAMEOVER" and self.state ~= "FINISHED" then
             self.state = "PLAYING"
@@ -1027,37 +1011,25 @@ function Renderer:ClearBoard()
     self:_HideColNumbers()
 end
 
-function Renderer:_GridOrigin(board)
-    local gridW = CFG.grid_w or CFG.field_w
-    local gridH = CFG.grid_h or CFG.field_h
-    local cellW = math.floor(gridW / board.cols)
-    local cellH = math.floor(gridH / board.rows)
-    local offX  = (CFG.field_w - gridW) / 2 + CFG.grid_ox
-    local offY  = (CFG.field_h - gridH) / 2 + CFG.grid_oy
-    return offX, offY, cellW, cellH
-end
-
-local function AcquireRibTex(frame, cache, i)
-    local tex = cache[i]
-    if not tex then
-        tex = frame:CreateTexture(nil, "ARTWORK")
-        tex:SetTexture("Interface\\Buttons\\WHITE8X8")
-        cache[i] = tex
-    end
-    tex:SetVertexColor(CFG.rib_r, CFG.rib_g, CFG.rib_b, CFG.rib_a or 1)
-    tex:Show()
-    return tex
-end
-
-function Renderer:_HideRibs()
-    if self._ribFrame then self._ribFrame:Hide() end
+function Renderer:_GridOrigin()
+    return CFG.grid_x, CFG.grid_y, CFG.cell, CFG.cell
 end
 
 function Renderer:_HideColNumbers()
     if not self._colNumFs then return end
+    self._flap:Hide()
     for i = 1, #self._colNumFs do
         if self._colNumFs[i] then self._colNumFs[i]:Hide() end
     end
+end
+
+--- Offene Klappe unter der Spalte, aus der eine Münze fällt oder fallen würde. Sie ersetzt dort die Zahl.
+function Renderer:_SetFlap(col)
+    self._flap:SetShown(col ~= nil)
+    if col then
+        self._flap:SetPoint("CENTER", self.playfield, "TOPLEFT", CFG.grid_x + (col - 0.5) * CFG.cell, -CFG.num_y)
+    end
+    for i, fs in ipairs(self._colNumFs) do fs:SetShown(i ~= col) end
 end
 
 function Renderer:_LayoutColNumbers(board)
@@ -1068,15 +1040,17 @@ function Renderer:_LayoutColNumbers(board)
         nf:EnableMouse(false)
         self._colNumFrame = nf
         self._colNumFs = {}
+        self._flap = Art(nf, "ARTWORK", "ar_flap")
+        self._flap:SetSize(CFG.flap_w, CFG.flap_h)
+        self._flap:Hide()
     end
     local nf = self._colNumFrame
     nf:SetParent(pf)
     nf:SetAllPoints(pf)
-    nf:SetFrameLevel(pf:GetFrameLevel() + 56)
+    nf:SetFrameLevel(pf:GetFrameLevel() + 5)
     nf:Show()
 
-    local offX, offY, cellW, cellH = self:_GridOrigin(board)
-    local y = offY + board.rows * cellH + 5
+    local offX, _, cellW = self:_GridOrigin()
     for col = 1, board.cols do
         local fs = self._colNumFs[col]
         if not fs then
@@ -1084,60 +1058,13 @@ function Renderer:_LayoutColNumbers(board)
             self._colNumFs[col] = fs
         end
         fs:ClearAllPoints()
-        fs:SetPoint("TOP", pf, "TOPLEFT", offX + (col - 0.5) * cellW, -y)
+        fs:SetPoint("CENTER", pf, "TOPLEFT", offX + (col - 0.5) * cellW, -CFG.num_y)
         fs:SetText(tostring(col))
         fs:SetTextColor(0.82, 0.76, 0.58, 0.95)
         fs:Show()
     end
     for i = board.cols + 1, #self._colNumFs do
         if self._colNumFs[i] then self._colNumFs[i]:Hide() end
-    end
-end
-
-function Renderer:_LayoutRibs(board)
-    local pf = self.playfield
-    if not pf or not board then return end
-    if not self._ribFrame then
-        local rf = CreateFrame("Frame", nil, pf)
-        rf:EnableMouse(false)
-        self._ribFrame = rf
-        self._ribH = {}
-        self._ribV = {}
-    end
-    local rf = self._ribFrame
-    rf:SetParent(pf)
-    rf:ClearAllPoints()
-    rf:SetAllPoints(pf)
-    rf:SetFrameLevel(pf:GetFrameLevel() + 42)
-    rf:Show()
-
-    local offX, offY, cellW, cellH = self:_GridOrigin(board)
-    local rib = CFG.rib_w or 7
-    local gridW = cellW * board.cols
-    local gridH = cellH * board.rows
-
-    local nh = board.rows + 1
-    for i = 1, nh do
-        local tex = AcquireRibTex(rf, self._ribH, i)
-        local y = offY + (i - 1) * cellH - rib / 2
-        tex:ClearAllPoints()
-        tex:SetSize(gridW + rib, rib)
-        tex:SetPoint("TOPLEFT", pf, "TOPLEFT", offX - rib / 2, -y)
-    end
-    for i = nh + 1, #self._ribH do
-        if self._ribH[i] then self._ribH[i]:Hide() end
-    end
-
-    local nv = board.cols + 1
-    for i = 1, nv do
-        local tex = AcquireRibTex(rf, self._ribV, i)
-        local x = offX + (i - 1) * cellW - rib / 2
-        tex:ClearAllPoints()
-        tex:SetSize(rib, gridH + rib)
-        tex:SetPoint("TOPLEFT", pf, "TOPLEFT", x, -(offY - rib / 2))
-    end
-    for i = nv + 1, #self._ribV do
-        if self._ribV[i] then self._ribV[i]:Hide() end
     end
 end
 
@@ -1150,9 +1077,7 @@ function Renderer:RenderBoard(board)
     end
     if not board then return end
 
-    local offX, offY, cellW, cellH = self:_GridOrigin(board)
-    self.cellW = cellW
-    self.cellH = cellH
+    local offX, offY, cellW, cellH = self:_GridOrigin()
     self:_EnsureBoardPools()
     self:_EnsureFxLayers()
 
@@ -1160,40 +1085,10 @@ function Renderer:RenderBoard(board)
         self.cellButtons[row] = {}
         for col = 1, board.cols do
             local f = self._cellPool:Acquire({})
-            f:SetParent(self.playfield)
-            f:SetSize(cellW - CFG.cell_pad * 2, cellH - CFG.cell_pad * 2)
-            f:SetPoint("TOPLEFT", self.playfield, "TOPLEFT",
-                offX + (col - 1) * cellW + CFG.cell_pad,
-                -(offY + (row - 1) * cellH + CFG.cell_pad))
-            f:SetFrameLevel(self.playfield:GetFrameLevel() + 2)
-            f:SetBackdropColor(CFG.plate_r, CFG.plate_g, CFG.plate_b, 1)
-            if not DBG_SHOW_GRID then
-                f:SetBackdropColor(0, 0, 0, 0)
-            end
-
-            EnsureWell(f)
-            local hole, stone = ChipMetrics(cellW, cellH)
-            if f.well then
-                f.well:ClearAllPoints()
-                f.well:SetSize(hole, hole)
-                f.well:SetPoint("CENTER", f, "CENTER", 0, 0)
-                f.well:SetTexture("Interface\\Buttons\\WHITE8X8")
-                f.well:SetVertexColor(CFG.well_r, CFG.well_g, CFG.well_b, 1)
-                f.well:Show()
-                if f.wellMask then f.wellMask:SetAllPoints(f.well) end
-            end
-            f.disc:ClearAllPoints()
-            f.disc:SetSize(stone, stone)
-            f.disc:SetPoint("CENTER", f, "CENTER", 0, 0)
-            ApplyDiscColor(f, CFG.well_r, CFG.well_g, CFG.well_b, 1)
-            if f.discMask then f.discMask:SetAllPoints(f.disc) end
-
-            f.atlTex:ClearAllPoints()
-            f.atlTex:SetSize(stone, stone)
-            f.atlTex:SetPoint("CENTER", f, "CENTER", 0, 0)
-            f.atlTex:Hide()
-            if f.atlMask then f.atlMask:SetAllPoints(f.atlTex) end
-            f.text:SetText("")
+            f:SetParent(self._shaft)
+            f:SetSize(cellW, cellH)
+            f:SetPoint("TOPLEFT", self.playfield, "TOPLEFT", offX + (col - 1) * cellW, -(offY + (row - 1) * cellH))
+            f:SetFrameLevel(self._shaft:GetFrameLevel() + 1)
             f:Show()
 
             self.cellButtons[row][col] = f
@@ -1220,7 +1115,6 @@ function Renderer:RenderBoard(board)
         end)
         hit:SetScript("OnEnter", function()
             if Renderer._suppressHover then return end
-            Renderer._padHover = false
             Renderer._hoverCol = hit._col
             Renderer:RefreshHover()
         end)
@@ -1236,7 +1130,7 @@ function Renderer:RenderBoard(board)
         self.colHitFrames[col] = hit
     end
 
-    self:_LayoutRibs(board)
+    self._plate:Show()
     self:_LayoutColNumbers(board)
     self._seenMoveKey = MoveKey(board.lastMove, board)
     self._hidingMoveKey = ""
@@ -1256,7 +1150,7 @@ function Renderer:RenderBoard(board)
 end
 
 function Renderer:PaintDiscs(board)
-    local symbols = ResolveSymbols()
+    local symbols = ResolveSymbols(board)
     local hideKey = self._hidingMoveKey
     for row = 1, board.rows do
         for col = 1, board.cols do
@@ -1275,19 +1169,9 @@ function Renderer:PaintDiscs(board)
                 else
                     ApplySymbol(btn, nil)
                 end
-                if btn.disc and btn.disc:IsShown() then
-                    btn.disc:SetAlpha(1)
-                end
-                if btn.discPulse then btn.discPulse:Stop() end
             end
         end
     end
-end
-
-function Renderer:SetPadHoverCol(col)
-    self._padHover = true
-    self._hoverCol = col
-    self:RefreshHover()
 end
 
 function Renderer:RefreshHover()
@@ -1320,7 +1204,7 @@ function Renderer:_PaintThreats(board)
     local you = board.localSeat or 1
     local opp = (you == 1) and 2 or 1
     local yourWins, oppWins = {}, {}
-    if Logic and Logic.GetImmediateWinSlots then
+    if not board.gameOver then
         local yw = Logic:GetImmediateWinSlots(board, you)
         local ow = Logic:GetImmediateWinSlots(board, opp)
         for i = 1, #yw do
@@ -1331,7 +1215,7 @@ function Renderer:_PaintThreats(board)
         end
     end
     local yourPops, oppPops = {}, {}
-    if board.popOut and Logic and Logic.GetImmediatePopSlots then
+    if board.popOut and not board.gameOver then
         local yp = Logic:GetImmediatePopSlots(board, you)
         local op = Logic:GetImmediatePopSlots(board, opp)
         for i = 1, #yp do yourPops[yp[i].col] = true end
@@ -1350,50 +1234,67 @@ function Renderer:_PaintThreats(board)
         hintLand = Logic.GetLowestRow and Logic:GetLowestRow(board, hintCol)
     end
 
+    -- Am Ende zählt nur noch die Gewinnreihe, die übrigen Münzen dunkeln ab, sobald die letzte liegt
+    local settled = board.gameOver and not self._animating
+    local winCells = {}
+    for _, cell in ipairs(board.winningLine or {}) do winCells[cell.col .. ":" .. cell.row] = true end
+
+    local pulse = nil
     for row = 1, board.rows do
         for col = 1, board.cols do
             local btn = self.cellButtons[row] and self.cellButtons[row][col]
             if btn then
-                btn:SetBackdropColor(CFG.plate_r, CFG.plate_g, CFG.plate_b, 1)
-                local well = btn.well
-                if well then
-                    local key = col .. ":" .. row
-                    local empty = board.cells[row][col] == 0
-                    local bottom = row == board.rows
-                    if btn.disc and btn.disc:IsShown() then
-                        btn.disc:SetAlpha(1)
-                    end
-                    if hintLand and col == hintCol and row == hintLand then
-                        well:SetVertexColor(0.20, 0.72, 0.32, 1)
-                    elseif empty and oppWins[key] then
-                        well:SetVertexColor(0.55, 0.12, 0.12, 1)
-                    elseif empty and yourWins[key] then
-                        well:SetVertexColor(0.50, 0.40, 0.08, 1)
-                    elseif popPrev and col == popPrev and bottom and not empty then
-                        well:SetVertexColor(0.85, 0.55, 0.12, 1)
-                        if btn.disc then btn.disc:SetAlpha(0.38) end
-                    elseif popPrev and col == popPrev and not empty and not bottom then
-                        well:SetVertexColor(0.42, 0.36, 0.12, 1)
-                    elseif lastKey and key == lastKey then
-                        well:SetVertexColor(0.18, 0.52, 0.58, 1)
-                        if btn.discPulse and btn.disc and btn.disc:IsShown() then
-                            btn.discPulse:Play()
-                        end
-                    elseif lm and lm.pop and lm.col == col and not empty then
-                        well:SetVertexColor(0.18, 0.52, 0.58, 1)
-                    elseif bottom and not empty and oppPops[col] then
-                        well:SetVertexColor(0.55, 0.12, 0.12, 1)
-                    elseif bottom and not empty and yourPops[col] then
-                        well:SetVertexColor(0.50, 0.40, 0.08, 1)
-                    elseif DBG_SHOW_HIGHLIGHT and empty and self._hoverCol == col then
-                        well:SetVertexColor(0.18, 0.24, 0.48, 1)
-                    else
-                        well:SetVertexColor(CFG.well_r, CFG.well_g, CFG.well_b, 1)
-                    end
+                local key = col .. ":" .. row
+                local empty = board.cells[row][col] == 0
+                local bottom = row == board.rows
+                local kind, alpha = nil, 1
+                if board.gameOver then
+                    kind = self._lit[key]
+                    if settled and not winCells[key] then alpha = 0.55 end
+                elseif hintLand and col == hintCol and row == hintLand then
+                    kind = "hint"
+                elseif empty and oppWins[key] then
+                    kind = "warn"
+                elseif empty and yourWins[key] then
+                    kind = "own"
+                elseif popPrev and col == popPrev and bottom and not empty then
+                    kind, alpha = "pop", 0.38
+                elseif popPrev and col == popPrev and not empty then
+                    kind = "slide"
+                elseif key == lastKey then
+                    if btn.disc:IsShown() then kind, pulse = "last", self._marks[row][col] end
+                elseif lm and lm.pop and lm.col == col and not empty and not self._animating then
+                    kind = "last"
+                elseif bottom and not empty and oppPops[col] then
+                    kind = "warn"
+                elseif bottom and not empty and yourPops[col] then
+                    kind = "own"
+                elseif empty and self._hoverCol == col then
+                    kind = "hover"
                 end
+                SetMark(row, col, kind)
+                btn.disc:SetAlpha(alpha)
             end
         end
     end
+    self:_SetFlap(popPrev or self._hidingPopCol)
+    self:_SetPulse(pulse)
+end
+
+--- Der Schein um die zuletzt geworfene Münze atmet.
+function Renderer:_SetPulse(tex)
+    if self._pulseTex == tex then return end
+    self._pulseTex = tex
+    if not tex then
+        ArcadiaNexus.GameLoop.StopAnimation(self._markFrame)
+        return
+    end
+    local elapsed = 0
+    ArcadiaNexus.GameLoop.Animate(self._markFrame, function(dt)
+        elapsed = elapsed + dt
+        tex:SetAlpha(0.70 + 0.30 * math.cos(elapsed * 4))
+        return true
+    end)
 end
 
 function Renderer:_UpdateGhost(board)
@@ -1419,16 +1320,13 @@ function Renderer:_UpdateGhost(board)
         g:Hide()
         return
     end
-    local offX, offY, cellW, cellH = self:_GridOrigin(board)
-    local _, stone = ChipMetrics(cellW, cellH)
+    local offX, offY, cellW, cellH = self:_GridOrigin()
+    local stone = CFG.coin
     local x, y = ChipTopLeft(offX, offY, cellW, cellH, col, row, stone)
     g:ClearAllPoints()
     g:SetSize(stone, stone)
     g:SetPoint("TOPLEFT", self.playfield, "TOPLEFT", x, -y)
-    if self.playfield then
-        g:SetFrameLevel(self.playfield:GetFrameLevel() + 18)
-    end
-    local symbols = ResolveSymbols()
+    local symbols = ResolveSymbols(board)
     local seat = board.localSeat or 1
     ApplySymbol(g, (seat == 2) and symbols.player2 or symbols.player1, 0.42)
     g:Show()
@@ -1499,7 +1397,7 @@ function Renderer:StartPopSlide(board)
     end
 
     local col = move.col
-    local symbols = ResolveSymbols()
+    local symbols = ResolveSymbols(board)
     local actor = move.actor
     if not actor then
         if board.gameOver and board.result == "WIN" then
@@ -1517,16 +1415,16 @@ function Renderer:StartPopSlide(board)
     self._seenMoveKey = MoveKey(move, board)
     if self._ghost then self._ghost:Hide() end
 
-    local offX, offY, cellW, cellH = self:_GridOrigin(board)
-    local _, stone = ChipMetrics(cellW, cellH)
+    local offX, offY, cellW, cellH = self:_GridOrigin()
+    local stone = CFG.coin
     local tracks = {}
 
     local function addTrack(fromRow, toRow, symbol, fadeOut)
         if not fromRow or not toRow then return end
         local fl = self._popFlyerPool:Acquire({})
         if not fl then return end
-        fl:SetParent(pf)
-        fl:SetFrameLevel(pf:GetFrameLevel() + 43)
+        fl:SetParent(self._shaft)
+        fl:SetFrameLevel(self._shaft:GetFrameLevel() + 2)
         local x0, y0 = ChipTopLeft(offX, offY, cellW, cellH, col, fromRow, stone)
         local _, y1 = ChipTopLeft(offX, offY, cellW, cellH, col, toRow, stone)
         fl:ClearAllPoints()
@@ -1623,14 +1521,13 @@ function Renderer:StartDrop(board)
     if self._ghost then self._ghost:Hide() end
 
     local player = board.cells[move.row][move.col]
-    local symbols = ResolveSymbols()
+    local symbols = ResolveSymbols(board)
     ApplySymbol(flyer, (player == 2) and symbols.player2 or symbols.player1, 1)
 
-    local offX, offY, cellW, cellH = self:_GridOrigin(board)
-    local _, stone = ChipMetrics(cellW, cellH)
+    local offX, offY, cellW, cellH = self:_GridOrigin()
+    local stone = CFG.coin
     local destX, destY = ChipTopLeft(offX, offY, cellW, cellH, move.col, move.row, stone)
-    local startY = offY - stone - (CFG.rib_w or 7)
-    flyer:SetFrameLevel(self.playfield:GetFrameLevel() + 18)
+    local startY = -stone
     flyer:ClearAllPoints()
     flyer:SetSize(stone, stone)
     flyer:SetPoint("TOPLEFT", self.playfield, "TOPLEFT", destX, -startY)
@@ -1657,6 +1554,7 @@ function Renderer:StartDrop(board)
             if not impact then
                 impact = true
                 PlayDropSound()
+                Renderer:_PlaySpark(move.col, move.row)
             end
             local b = (t - fallDur) / bounceDur
             if b > 1 then b = 1 end
@@ -1686,6 +1584,7 @@ function Renderer:ShowGameOver(result)
     self._resultShown = true
     self.state      = "GAMEOVER"
     self.lastResult = result
+    self:_RefreshSides(ArcadiaNexus.AR_Engine:GetBoardState())
     local E      = ArcadiaNexus.AR_Engine
     local mp     = E and E.mode and E.mode ~= "hotseat"
 
@@ -1741,14 +1640,15 @@ function Renderer:ShowGameOver(result)
         end
     end
 
+    local setup = self:_Setup()
     local function RetryHotseat()
         Renderer._resultShown = false
         ArcadiaNexus.AR_Engine:StartGame({
             cols           = CFG.board_cols,
             rows           = CFG.board_rows,
-            aiDifficulty   = Renderer.selectedDiff,
-            firstPlayer    = Renderer.selectedStarter or "you",
-            playMode       = Renderer.selectedMode or "play",
+            aiDifficulty   = setup.diff,
+            firstPlayer    = setup.starter,
+            playMode       = setup.mode,
             mode           = "hotseat",
             seriesContinue = (not puzzle) and (not seriesOver),
         })
@@ -1792,7 +1692,7 @@ function Renderer:ShowGameOver(result)
 
     UI.ShowArcadeResult(parent, {
         gameId     = "ARCADIAROWS",
-        difficulty = mp and "normal" or Renderer.selectedDiff,
+        difficulty = mp and "normal" or setup.diff,
         result     = dialogResult,
         lines      = #lines > 0 and lines or nil,
         titleKeys  = titleKeys,
@@ -1817,103 +1717,58 @@ function Renderer:ShowGameOver(result)
 end
 
 function Renderer:ClearWinningLine()
-    if self.winLineTexture then
-        if self.winLineTexture.pulseAnim then
-            self.winLineTexture.pulseAnim:Stop()
-        end
-        self.winLineTexture:Hide()
-    end
-    for row = 1, #self.cellButtons do
-        local rowData = self.cellButtons[row]
-        if rowData then
-            for col = 1, #rowData do
-                local btn = rowData[col]
-                if btn and btn.discPulse then btn.discPulse:Stop() end
-                if btn and btn.disc then btn.disc:SetAlpha(1) end
-                if btn and btn.atlTex then btn.atlTex:SetAlpha(1) end
-            end
-        end
-    end
+    self._winKey = nil
+    self._lit = {}
+    ArcadiaNexus.GameLoop.StopAnimation(self._winFrame)
+    self._beam:Hide()
 end
 
+--- Die Münzen der Reihe leuchten nacheinander auf, dann zieht der Lichtstreif hindurch. Mehrfachaufrufe für
+--- dieselbe Reihe starten nichts neu. Bei „Steine sofort setzen“ erscheint alles auf einmal.
 function Renderer:HighlightWinningLine(line)
     if not line or #line < 2 then return end
+    local first, last = line[1], line[#line]
+    local key = first.col .. ":" .. first.row .. "-" .. last.col .. ":" .. last.row
+    if self._winKey == key then return end
+    self:ClearWinningLine()
+    self._winKey = key
 
-    local cellW = self.cellW
-    local cellH = self.cellH
-    local gridW = cellW * CFG.board_cols
-    local gridH = cellH * CFG.board_rows
-    local offX  = (CFG.field_w - gridW) / 2 + CFG.grid_ox
-    local offY  = (CFG.field_h - gridH) / 2 + CFG.grid_oy
+    local board = ArcadiaNexus.AR_Engine:GetBoardState()
+    local kind = (board and board.result or self.lastResult) == "LOSS" and "LOSS" or "WIN"
+    local color, beam = MARKS[kind], self._beam
+    local cell = CFG.cell
+    local dx, dy = (last.col - first.col) * cell, (first.row - last.row) * cell
+    local length = math.sqrt(dx * dx + dy * dy) + cell * 0.75
+    beam:SetPoint("CENTER", self._plate, "TOPLEFT",
+        ((first.col + last.col) / 2 - 0.5) * cell, -((first.row + last.row) / 2 - 0.5) * cell)
+    beam:SetRotation(math.atan2(dy, dx))
+    beam:SetVertexColor(color[1], color[2], color[3])
 
-    local p1 = line[1]
-    local p2 = line[#line]
-
-    local x1 = offX + (p1.col - 0.5) * cellW
-    local y1 = offY + (p1.row - 0.5) * cellH
-    local x2 = offX + (p2.col - 0.5) * cellW
-    local y2 = offY + (p2.row - 0.5) * cellH
-
-    local dx     = x2 - x1
-    local dy     = y1 - y2
-    local length = math.sqrt(dx*dx + dy*dy)
-    local cx     = (x1 + x2) / 2
-    local cy     = (y1 + y2) / 2
-    local angle  = math.atan2(dy, dx)
-
-    for i = 1, #line do
-        local cell = line[i]
-        local btn = self.cellButtons[cell.row] and self.cellButtons[cell.row][cell.col]
-        if btn and btn.discPulse then
-            btn.discPulse:Stop()
-            btn.discPulse:Play()
+    local step, grow = CFG.win_step, 0.25
+    if InstantDrops() then step, grow = 0, 0.01 end
+    local elapsed, lit = 0, 0
+    local function Tick(dt)
+        elapsed = elapsed + dt
+        while lit < #line and elapsed >= lit * step do
+            lit = lit + 1
+            local pos = line[lit]
+            self._lit[pos.col .. ":" .. pos.row] = kind
+            SetMark(pos.row, pos.col, kind)
         end
+        local since = elapsed - #line * step
+        if since >= 0 then
+            local p = math.min(1, since / grow)
+            beam:SetSize(length * (0.3 + 0.7 * p), CFG.beam_h)
+            beam:SetAlpha(p * (0.85 + 0.15 * math.cos(since * 4)))
+            beam:Show()
+        end
+        return true
     end
-
-    if not self.winLineFrame then
-        local frame = CreateFrame("Frame", nil, self.playfield)
-        frame:SetAllPoints(self.playfield)
-        frame:SetFrameStrata("DIALOG")
-        frame:SetFrameLevel(self.playfield:GetFrameLevel() + 150)
-        self.winLineFrame = frame
-
-        local tex = frame:CreateTexture(nil, "OVERLAY")
-        self.winLineTexture = tex
-
-        local pulse = tex:CreateAnimationGroup()
-        pulse:SetLooping("BOUNCE")
-        local fade = pulse:CreateAnimation("Alpha")
-        fade:SetFromAlpha(0.35)
-        fade:SetToAlpha(1)
-        fade:SetDuration(0.5)
-        fade:SetSmoothing("IN_OUT")
-        tex.pulseAnim = pulse
-    end
-
-    local tex = self.winLineTexture
-    if tex.pulseAnim then tex.pulseAnim:Stop() end
-
-    local E = ArcadiaNexus.AR_Engine
-    local board = E and E.GetBoardState and E:GetBoardState()
-    local result = (board and board.result) or self.lastResult
-    if result then
-        self.lastResult = result
-    end
-    if result == "LOSS" then
-        tex:SetColorTexture(1, 0, 0, 0.9)
-    else
-        tex:SetColorTexture(0, 1, 0, 0.9)
-    end
-
-    tex:SetSize(length, 8)
-    tex:SetPoint("CENTER", self.playfield, "TOPLEFT", cx, -cy)
-    tex:SetRotation(angle)
-    tex:SetAlpha(1)
-    tex:Show()
-    tex.pulseAnim:Play()
+    Tick(0)
+    ArcadiaNexus.GameLoop.Animate(self._winFrame, Tick)
 end
 
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 0 },
     id        = "ARCADIAROWS",
     label     = "Arcadia Rows",
     renderer  = "AR_Renderer",
@@ -1921,6 +1776,7 @@ ArcadiaNexus.RegisterGame({
     container = "_arContainer",
     category  = "DENKSPIELE",
     matchSeats = 2,
-    logo      = AR_ASSETS.logo,
+    matchProto = ArcadiaNexus.AR_Logic.GAME_PROTO,
+    logo      = LOGO,
     xp        = 10,
 })

@@ -1,4 +1,5 @@
 -- M7: confirmed board commits own gameplay; rendering never commits a move/result.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local E={state="IDLE",_undosLeft=3,_hintsLeft=3,_undoStack={},_elapsed=0,_revision=0}
 A.ALS_Engine=E
@@ -16,7 +17,7 @@ end
 local function Sound(key,name)
     local S=A.ALS_Settings
     if S:Get("soundEnabled") and S:Get(key) then
-        pcall(PlaySoundFile,"Interface\\AddOns\\ArcadiaNexus\\Games\\AlchemistsSort\\Assets\\sounds\\"..name..".wav","SFX")
+        pcall(PlaySoundFile,"Interface\\AddOns\\ArcadiaNexus\\Games\\AlchemistsSort\\Assets\\sounds\\"..name..".ogg","SFX")
     end
 end
 function E:_SetState(state) self.state=state; UI("OnStateChanged",state); UI("UpdateHUD") end
@@ -25,9 +26,20 @@ function E:_InvalidateTimers()
     if self._job then self._job:Cancel(); self._job=nil end
     UI("CancelTransientEffects")
 end
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Uhr, Klicks und Ergebnis warten (Audit 1.3.0, N-059).
+function E:DialogOpen()
+    local H=A.UI
+    return H~=nil and H.IsInputOverlayOpen~=nil and H.IsInputOverlayOpen()
+end
+function E:_HoldClock()
+    if self:DialogOpen() then
+        if self._startTime then self._elapsed=self:GetElapsed(); self._startTime=nil end
+    elseif not self._startTime then self._startTime=GetTime() end
+end
 function E:_StartTimer(elapsed)
     self._elapsed=elapsed or self._elapsed or 0; self._startTime=GetTime()
     timer:Cancel(); timer:EveryTicker(1,function() UI("UpdateHUD") end)
+    timer:EveryTicker(0.1,function() E:_HoldClock() end)
 end
 function E:GetElapsed() return (self._elapsed or 0)+(self._startTime and GetTime()-self._startTime or 0) end
 function E:_StopTimer() self._elapsed=self:GetElapsed(); self._startTime=nil; timer:Cancel() end
@@ -111,6 +123,7 @@ function E:ClearSelection()
     end
 end
 function E:OnTubeClicked(idx)
+    if self:DialogOpen() then return false end
     if self.state=="HINT" then self:ClearSelection() end
     if not self:CanAct() or not A.ALS_Logic:Int(idx,self._numTubes) or idx<1 then return false end
     local L=A.ALS_Logic
@@ -148,7 +161,11 @@ function E:OnTubeClicked(idx)
         finished=true; loop:Stop()
         UI("CancelPour")
         self._animating=false; self:_Refresh()
-        if terminal then if self._result and self._result.processed then UI("ShowWinOverlay",self._result) end
+        if terminal then
+            local function show()
+                if self._runId==run and self._revision==rev and self._result and self._result.processed then UI("ShowWinOverlay",self._result) end
+            end
+            if self:DialogOpen() then guard:AfterHold(0.1,function() return E:DialogOpen() end,show) else show() end
         else self:_CheckWinOrContinue() end
     end
     local elapsed=0
@@ -310,16 +327,13 @@ function E:ResumeMidGame(mid)
     local S=A.ALS_Settings; local slot=S:GetActiveSlot(); local save=S:LoadSlot(slot)
     if S:GetPending(slot) then return false end
     local level=type(mid)=="table" and (mid.level or save and save.currentLevel)
-    local m,legacy=S:PrepareSnapshot(mid,slot,level)
-    if not m then
-        if self.state=="IDLE" then self:OpenLevelSelect() end
-        UI("ShowFeedback","msg_invalid_save"); return false
-    end
+    local m=S:PrepareSnapshot(mid,slot,level)
+    if not m then UI("ShowFeedback","msg_invalid_save"); return false end
     local receipt=m.runId and A.LocalResults:GetReceipt(m.runId)
     if receipt or m.runId and not A.LocalResults:GetJournal().issued[m.runId] then UI("ShowFeedback","msg_invalid_save"); return false end
     local sid=A.Lifecycle:ClaimRestart("ALCHEMISTSSORT",self._sessionId)
     if not sid then return false end
-    m=S:AdoptSnapshot(m,legacy)
+    m=S:AdoptSnapshot(m)
     self:_InvalidateTimers(); self:_StopTimer()
     self._sessionId=sid
     self:_Install(m.puzzle,slot,level,m); return true
@@ -335,11 +349,9 @@ function E:StartGame(config)
         self._level=pending.level; self._tubes=A.ALS_Logic:DeepCopy(pending.finalTubes); self._numTubes=#self._tubes
         self._moveCount=pending.stats.moves; self._elapsed=pending.stats.elapsedMs/1000
         self.state="RESULT_PENDING"; self._streakCounted=false; return self:RetryResult() end
-    local save=S:LoadSlot(slot)
-    if save and save.midGame then return self:ResumeMidGame(save.midGame) end
-    -- Create an empty slot through the existing reset operation before level start.
-    if not save then S:ResetSlot(slot) end
-    return self:StartLevel((save and save.currentLevel) or 1)
+    -- Every start goes through the map (Siles, 2026-12-25); a paused level resumes there with all moves and its time.
+    if not S:LoadSlot(slot) then S:ResetSlot(slot) end
+    return self:OpenLevelSelect()
 end
 function E:On() end
 function E:Off() self:SaveAndStop() end

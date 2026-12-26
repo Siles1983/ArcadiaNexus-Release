@@ -1,4 +1,5 @@
 -- Nether Bound: direct rounds, native runes and configurable presentation.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local R={state='IDLE'}; A.HGM_Renderer=R
 local E,S=A.HGM_Engine,A.HGM_Settings
@@ -117,7 +118,7 @@ local function Label(parent,text,w,h,x,y,font)
 end
 function R:Init()
  if self.frame then return end
- local panel=_G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel and _G.ArcadiaNexusUI.GetGamesPanel(); if not panel then return end
+ local panel=ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel and ArcadiaNexus.UI.Hub.GetGamesPanel(); if not panel then return end
  local vp=UI.CreateGameViewport(panel,{outerName='ArcadiaNexus_HGM_Container',designW=600,designH=498})
  self.frame=vp.outer; self._canvas=vp.canvas; A._hangmanContainer=self.frame; self.frame:Hide()
  local field=CreateFrame('Frame',nil,self._canvas); field:SetSize(CFG.field_w,CFG.field_h)
@@ -177,14 +178,14 @@ function R:Init()
  self.frame:SetScript('OnKeyDown',function(f,key)
   local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   local owns=E.state=='PLAYING' and self.frame:IsShown() and A.GameSession:IsSession(E,E._sessionId)
-  if focus or not owns then f:SetPropagateKeyboardInput(true); return end
-  if key=='ESCAPE' then f:SetPropagateKeyboardInput(false); E:StopGame()
-  elseif type(key)=='string' and key:match('^[a-zA-Z]$') then f:SetPropagateKeyboardInput(false); E:GuessLetter(key)
-  else f:SetPropagateKeyboardInput(true) end
+  if focus or not owns then ArcadiaNexus.UI.SetKeyPropagation(f, true); return end
+  if UI.DialogTakesKey(f,key) then return end
+  if key=='ESCAPE' then ArcadiaNexus.UI.SetKeyPropagation(f, false); E:StopGame()
+  elseif type(key)=='string' and key:match('^[a-zA-Z]$') then ArcadiaNexus.UI.SetKeyPropagation(f, false); E:GuessLetter(key)
+  else ArcadiaNexus.UI.SetKeyPropagation(f, true) end
  end)
- self.frame:SetPropagateKeyboardInput(true)
+ ArcadiaNexus.UI.SetKeyPropagation(self.frame, true)
  self.frame:SetScript('OnHide',function()
-  if A.HGM_DevLayout then A.HGM_DevLayout:Disable() end
   self:_StopVisual(); A.GameSession:HandleRendererHide('HANGMAN',E,function(engine) engine:SaveAndPause() end)
  end)
  self:EnterIdleState()
@@ -383,6 +384,7 @@ function R:ShowResult(data)
   if self._sealResult~=data or E._result~=data or E.state~='WON' or not self.frame:IsShown() then
    self:_CancelResultReveal(); return
   end
+  if E:DialogOpen() then return end
   elapsed=elapsed+dt
   if S:Get('reducedMotion') then fade=0 end
   self._seal:SetAlpha(fade==0 and 1 or math.min(1,elapsed/fade))
@@ -401,7 +403,16 @@ function R:_PresentResult(data)
  isCurrent=function() return E._result==data and data.processed end,
  onRetry=function() E:RetryPuzzle() end,onExit=function() E:StopGame() end})
 end
-A.RegisterGame({
+-- Abschluss-Verhalten für Core/GameRegistry.lua (Phase 2.7).
+local LIFECYCLE = {
+    leave = "StopGame",
+}
+--- Settings-Panel: Begleiter nach einer Auswahl neu zeichnen, solange die Animation läuft (PLAN_ARCHITEKTUR_PAKET9 6b).
+function R:RefreshPet()
+    if self._loop then self:_Animate() end
+end
+
+A.RegisterGame({ save = { slots = 0 }, lifecycle = LIFECYCLE,
  id="HANGMAN", label="Nether Bound", renderer="HGM_Renderer", engine="HGM_Engine",
  container="_hangmanContainer", category="WORT", logo=PATH.."logo_a_v1", xp=10,
 })

@@ -1,4 +1,5 @@
 -- Versioned Lights Out rules; certified minima are prepared offline.
+local ArcadiaNexus = _G.ArcadiaNexus
 local L={DiffConfig={easy={gridSize=3,baseScore=100},normal={gridSize=5,baseScore=125},hard={gridSize=7,baseScore=200}}}
 ArcadiaNexus.SC_Logic=L
 function L:Int(n,m) return type(n)=='number' and n==n and n>=0 and n<=9007199254740991 and n%1==0 and (not m or n<=m) end

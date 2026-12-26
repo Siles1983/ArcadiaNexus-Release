@@ -6,6 +6,7 @@
 -- Optional preview={...} overrides individual fields only in settings.
 -- Optional camera_yaw/camera_pitch/camera_roll set camera orientation (radians).
 -- Without camera_yaw the existing frontal axis orientation is retained.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 A.HGM_PetCameras={
  ["abyssal"]={

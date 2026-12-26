@@ -11,8 +11,19 @@ local function Proto()
     return ArcadiaNexus.MatchProtocol
 end
 
+-- Standardregeln, wenn ein Aufrufer keine eigenen mitgibt. Alle Spiele geben sie vollständig mit. Das Dummy-Spiel
+-- (TAP-Zähler) liegt seit PLAN_AUDIT_2026-11-22 M-15 im Dev-Addon (Dev/MatchDummy.lua) und gilt nur, wenn es geladen
+-- ist (/anmatch, Tests); sonst neutrale Regeln, die nichts annehmen.
+local NO_GAME = {
+    GAME_PROTO = 1,
+    NewPublic = function() return {} end,
+    ApplyIntent = function() return false, "no-rules" end,
+    IsFinished = function() return false end,
+    PrivateForSeat = function() return nil end,
+}
+
 local function Dummy()
-    return ArcadiaNexus.MatchDummy
+    return ArcadiaNexus.MatchDummy or NO_GAME
 end
 
 local function Log(msg)
@@ -136,12 +147,15 @@ function R.Create(opts)
         _startAcks    = nil,
         _pendingPlay  = nil,
         _p            = nil,
+        _guestSeenAt  = {},
+        _guestMissing = {},
     }
 
     function node:Dispose(opts)
         if self._closed then return end
         self._closed = true
-        for _, name in ipairs({ "_startGuard", "_rejoinGuard", "_joinGuard", "_syncGuard", "_intentGuard" }) do
+        for _, name in ipairs({ "_startGuard", "_rejoinGuard", "_joinGuard", "_syncGuard", "_intentGuard",
+            "_seatGuard" }) do
             if self[name] then self[name]:Cancel() end
         end
         self._privateParts, self._pendingPrivate, self._pendingPlay = nil, nil, nil
@@ -151,7 +165,7 @@ function R.Create(opts)
             detached = self.transport:Unregister(self.playerKey, self) ~= false
         end
         if detached and self.matchId and self.transport then
-            if opts and opts.keepTerminal and self.transport.RetainTerminal then
+            if (self._keepTerminal or (opts and opts.keepTerminal)) and self.transport.RetainTerminal then
                 self.transport:RetainTerminal(self.matchId)
             elseif self.transport.DiscardMatch then
                 self.transport:DiscardMatch(self.matchId)
@@ -200,13 +214,39 @@ function R.Create(opts)
         end
     end
 
+    --- Gäste, die der Gruppenkanal nicht erreicht, und ob er überhaupt einen erreicht (Audit M-06).
+    local function SeatsOutsideGroup(MT)
+        local members = MT.GroupMemberKeys and MT.GroupMemberKeys()
+        if not members then return {}, true end
+        local outside, seen, inside = {}, {}, false
+        for i = 1, node.maxSeats do
+            local key = node.seats[i]
+            if key and key ~= "" and key ~= node.playerKey and not seen[key] then
+                seen[key] = true
+                local found = false
+                for j = 1, #members do
+                    if P.SamePlayer(members[j], key) then found = true break end
+                end
+                if found then inside = true else outside[#outside + 1] = key end
+            end
+        end
+        return outside, inside
+    end
+
     -- Öffentlicher State: Gruppenkanal wenn vorhanden, sonst Whisper an die Sitze.
-    -- Nicht beides — sonst verdoppelt sich die Last unter dem Prefix-Throttle.
-    local function SendToMembers(payload)
+    -- Nie beides an denselben Sitz — sonst verdoppelt sich die Last unter dem Prefix-Throttle. Sitze außerhalb der Gruppe
+    -- bekommen den Whisper zusätzlich zum Kanal; sitzt niemand in der Gruppe, entfällt der Kanal (M-06).
+    --- @param isState boolean|nil  Spielstand: verstummte Gäste auslassen, ihr nächstes SYNC holt ihn nach
+    local function SendToMembers(payload, isState)
         if not payload then return end
         local MT = ArcadiaNexus.MatchTransport
         if MT and MT.BroadcastChatType and MT.BroadcastChatType() then
-            SendBroadcast(payload)
+            local outside, inside = {}, true
+            if node.isHost then outside, inside = SeatsOutsideGroup(MT) end
+            if inside or #outside == 0 then SendBroadcast(payload) end
+            for i = 1, #outside do
+                if not (isState and node._guestMissing[outside[i]]) then SendUnicast(outside[i], payload) end
+            end
             return
         end
         if not node.isHost then
@@ -452,7 +492,7 @@ function R.Create(opts)
             node:Abort("snapshot-too-long")
             return false
         end
-        SendToMembers(payload)
+        SendToMembers(payload, true)
         if node.isHost then
             for i = 1, node.maxSeats do
                 local key = node.seats[i]
@@ -619,6 +659,7 @@ function R.Create(opts)
         local ok, result = true, true
         if self.onResult then
             ok, result = pcall(self.onResult, self, resultId)
+            if not ok then ArcadiaNexus.ReportError("Match onResult", result) end
         end
         self._resultBusy = nil
         if ok and result == true then
@@ -712,7 +753,10 @@ function R.Create(opts)
         self._startPayload = nil
         self._startAcks = nil
         self._pendingPlay = nil
-        return Transition(self, P.STATE.LOBBY)
+        self._guestSeenAt, self._guestMissing = {}, {}
+        local ok = Transition(self, P.STATE.LOBBY)
+        if ok then self:StartSeatWatch() end
+        return ok
     end
 
     function node:Join(hostKey, pin)
@@ -766,13 +810,8 @@ function R.Create(opts)
         self._pendingPlay = nil
         local function PulseSync()
             if self.state ~= P.STATE.IDLE then return end
-            local payload = Encode(P.TYPE.SYNC, { matchId = matchId })
-            local MT = ArcadiaNexus.MatchTransport
-            if MT and MT.BroadcastChatType and MT.BroadcastChatType() then
-                SendBroadcast(payload)
-            else
-                SendUnicast(hostKey, payload)
-            end
+            -- Immer flüstern: Der eigene Gruppenkanal erreicht den Host nur, wenn beide in derselben Gruppe sind (M-06).
+            SendUnicast(hostKey, Encode(P.TYPE.SYNC, { matchId = matchId }))
         end
         PulseSync()
         if ArcadiaNexus.TimerGuard and self.state == P.STATE.IDLE and not self._closed then
@@ -958,6 +997,62 @@ function R.Create(opts)
         end)
     end
 
+    -- Sitzwächter des Hosts (PLAN_AUDIT_2026-11-22, M-03): Gäste senden ab WELCOME alle 15 s ein SYNC
+    -- (StartSyncWatch). Jede Nachricht eines Sitzes gilt als Lebenszeichen. Ohne Lebenszeichen nach GUEST_SILENT_AFTER s
+    -- wird der Sitz in der Lobby freigegeben; in PLAYING gibt es nur einen Hinweis, weil der Gast nach /reload
+    -- zurückkommen darf. FINISHED braucht keinen Wächter (der Gast beendet sein SYNC nach dem Ergebnis).
+    local GUEST_SILENT_AFTER = 30 -- E-AU8
+    local GUEST_WATCH_EVERY = 10
+
+    local function EmitGuestGone(key, seat, reason)
+        local bus = ArcadiaNexus.EventBus
+        if bus and bus.Emit then
+            bus:Emit("MATCH_GUEST_GONE", { gameId = node.gameId, matchId = node.matchId, playerKey = key,
+                seat = seat, reason = reason, isHost = node.isHost })
+        end
+    end
+
+    function node:CheckSeats(now)
+        if self._closed or not self.isHost then return end
+        now = now or ((GetTime and GetTime()) or 0)
+        local lobby, playing = self.state == P.STATE.LOBBY, self.state == P.STATE.PLAYING
+        if not lobby and not playing then return end
+        local freed = false
+        for seat = 2, self.maxSeats do
+            local key = self.seats[seat]
+            if key then
+                local seen = self._guestSeenAt[key]
+                if not seen then
+                    self._guestSeenAt[key] = now
+                elseif now - seen >= GUEST_SILENT_AFTER then
+                    if lobby then
+                        Warn("seat " .. seat .. " freed: silent guest " .. tostring(key))
+                        self.seats[seat] = nil
+                        self.ready[seat] = false
+                        self._guestSeenAt[key], self._guestMissing[key] = nil, nil
+                        freed = true
+                        EmitGuestGone(key, seat, "timeout-lobby")
+                    elseif not self._guestMissing[key] then
+                        self._guestMissing[key] = true
+                        EmitGuestGone(key, seat, "timeout-playing")
+                    end
+                end
+            end
+        end
+        if freed then
+            if self.onPublic then self.onPublic(self) end
+            BroadcastSnapshot()
+        end
+    end
+
+    function node:StartSeatWatch()
+        if not self.isHost or self._closed or self._seatGuard or not ArcadiaNexus.TimerGuard then return end
+        self._seatGuard = ArcadiaNexus.TimerGuard.New()
+        self._seatGuard:EveryTicker(GUEST_WATCH_EVERY, function()
+            if GetTime then self:CheckSeats(GetTime()) end
+        end)
+    end
+
     function node:Leave()
         if self.state == P.STATE.IDLE then return false end
         if self.isHost then
@@ -975,11 +1070,13 @@ function R.Create(opts)
         return ok
     end
 
-    function node:Abort(reason)
+    function node:Abort(reason, who)
         if self.state == P.STATE.IDLE or self.state == P.STATE.ABORTED then
             return false
         end
         if self.isHost then
+            -- Nach dem Ende gehen Endstand und Ergebnis noch vor dem Abbruch hinaus (Audit 1.3.0, N-013).
+            self._keepTerminal = self.state == P.STATE.FINISHED
             if reason == "start-too-long" or reason == "snapshot-too-long" or reason == "private-too-long" then
                 self.rejectReason = reason
                 if self.onReject then self.onReject(self, { reason = reason }) end
@@ -987,6 +1084,7 @@ function R.Create(opts)
             local payload = Encode(P.TYPE.ABORT, {
                 matchId = self.matchId,
                 reason = reason or "host-abort",
+                who = who,
             })
             SendToMembers(payload)
         end
@@ -1063,6 +1161,10 @@ function R.Create(opts)
         if not self.isHost and FromHost(fromKey) and f.matchId == self.matchId then
             self._hostSeenAt = (GetTime and GetTime()) or 0
         end
+        if self.isHost and fromKey ~= self.playerKey and SeatOf(fromKey) then
+            self._guestSeenAt[fromKey] = (GetTime and GetTime()) or 0
+            self._guestMissing[fromKey] = nil
+        end
 
         if t == P.TYPE.SYNCACK then
             if self.isHost or not FromHost(fromKey) or channel ~= P.CHANNEL.UNICAST
@@ -1133,7 +1235,9 @@ function R.Create(opts)
                 }))
                 return
             end
-            if SeatOf(fromKey) then RecoverGuest(fromKey); return end
+            -- Ein JOIN in die beendete Partie meint die nächste (Revanche): ablehnen statt das alte Ergebnis zu schicken.
+            -- Der Wiedereinstieg läuft über SYNC (Audit 1.3.0, N-010).
+            if self.state ~= P.STATE.FINISHED and SeatOf(fromKey) then RecoverGuest(fromKey); return end
             if self.state ~= P.STATE.LOBBY then
                 SendUnicast(fromKey, Encode(P.TYPE.REJECT, { reason = "no-match", proto = self.proto }))
                 return
@@ -1327,6 +1431,9 @@ function R.Create(opts)
                 self.rejectReason = f.reason
                 if self.onReject then self.onReject(self, { reason = f.reason }) end
             end
+            if f.reason == "guest-leave" and f.who and f.who ~= self.playerKey then
+                EmitGuestGone(f.who, nil, "leave")
+            end
             self._p = nil
             self._hostHidden = nil
             Transition(self, P.STATE.ABORTED)
@@ -1336,12 +1443,21 @@ function R.Create(opts)
         if t == P.TYPE.LEAVE then
             if not self.isHost then return end
             if f.matchId ~= self.matchId then return end
-            -- PLAYING: Sitz bleibt (Reload darf die Runde nicht sprengen).
-            if self.state == P.STATE.PLAYING or self.state == P.STATE.FINISHED then
+            local seat = SeatOf(fromKey)
+            -- Ein /reload sendet kein LEAVE (CloseGameClient speichert dann nur das Ticket). Ein ausdrückliches LEAVE
+            -- in PLAYING ist eine Aufgabe: Die Partie endet für alle (M-03). FINISHED ist schon entschieden.
+            if self.state == P.STATE.PLAYING then
+                if seat then
+                    EmitGuestGone(fromKey, seat, "leave")
+                    self:Abort("guest-leave", fromKey)
+                end
                 return
             end
-            local seat = SeatOf(fromKey)
+            if self.state == P.STATE.FINISHED then
+                return
+            end
             if seat then
+                self._guestSeenAt[fromKey], self._guestMissing[fromKey] = nil, nil
                 self.seats[seat] = nil
                 self.ready[seat] = false
                 if self.onPublic then self.onPublic(self) end

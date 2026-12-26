@@ -5,8 +5,11 @@
     Achievement-Toasts: bis zu 3 gleichzeitig, Stapel wächst vom Anker
     nach unten (obere Bildschirmhälfte) oder nach oben (untere Hälfte).
     Klick öffnet den Erfolge-Tab auf der passenden Gruppe.
+    Meldungen beim Login warten auf das Ende des Ladebildschirms; mehr als MAX_VISIBLE Erfolge
+    werden zu einer Meldung zusammengefasst, Gold immer zu einem Betrag (Audit 1.3.0, N-004).
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local TM = {}
 ArcadiaNexus.ToastManager = TM
 
@@ -16,14 +19,16 @@ TM._pool      = {}
 TM._pumping   = false
 TM._pumpGen   = 0
 
-local TOAST_W   = 300
-local TOAST_H   = 101
+local TOAST_W   = ArcadiaNexus.UI.NOTICE_W
+local TOAST_H   = ArcadiaNexus.UI.NOTICE_H
 local STACK_GAP = 4
 local MAX_VISIBLE = 3
 local FADE_IN   = 0.2
 local HOLD      = 4.05
 local FADE_OUT  = 1.5
 local PUSH_DUR  = 0.28
+local LOGIN_DELAY = 2      -- Sekunden nach dem Ladebildschirm
+local LOGIN_FALLBACK = 20  -- falls das Ereignis ausbleibt
 
 -- ============================================================
 -- ATLAS HELPER
@@ -59,6 +64,9 @@ local function FadeFrame(frame, fromAlpha, toAlpha, duration, onDone)
     end)
 end
 
+-- Ticker takten nur, gerechnet wird mit der echten Zeit: gleiche Dauer bei jeder Bildrate (Audit 1.3.0, U-18).
+local TICK = 0.016
+
 local function TrackTicker(frame, ticker)
     if not frame or not ticker then return ticker end
     frame._animTickers = frame._animTickers or {}
@@ -77,22 +85,21 @@ end
 
 local function FadeTexture(frame, tex, fromAlpha, toAlpha, duration, onDone)
     if not tex then return end
-    local elapsed = 0
+    local started = GetTime()
     local gen = frame and frame._gen
     local ticker
-    ticker = C_Timer.NewTicker(0.016, function()
+    ticker = C_Timer.NewTicker(TICK, function()
         if frame and frame._gen ~= gen then
             if ticker then ticker:Cancel() end
             return
         end
-        elapsed = elapsed + 0.016
-        local t = math.min(elapsed / duration, 1)
+        local t = math.min((GetTime() - started) / duration, 1)
         tex:SetAlpha(fromAlpha + (toAlpha - fromAlpha) * t)
         if t >= 1 then
             if ticker then ticker:Cancel() end
             if onDone then onDone() end
         end
-    end, math.ceil(duration / 0.016) + 1)
+    end)
     TrackTicker(frame, ticker)
 end
 
@@ -100,19 +107,20 @@ local function AnimateShine(frame, shineTex, baseX, baseY)
     if not shineTex then return end
     shineTex:SetAlpha(0)
     shineTex:Show()
-    local elapsed = 0
+    local started = GetTime()
     local gen = frame and frame._gen
     local ticker
-    ticker = C_Timer.NewTicker(0.016, function()
+    ticker = C_Timer.NewTicker(TICK, function()
         if frame and frame._gen ~= gen then
             if ticker then ticker:Cancel() end
             return
         end
-        elapsed = elapsed + 0.016
+        local elapsed = GetTime() - started
         if elapsed <= 0.2 then
             shineTex:SetAlpha(elapsed / 0.2)
         elseif elapsed <= 0.85 then
             local t = (elapsed - 0.2) / 0.65
+            shineTex:SetAlpha(1) -- bei wenigen Bildern endet das Einblenden sonst vor 1
             shineTex:ClearAllPoints()
             shineTex:SetPoint("BOTTOMLEFT", shineTex:GetParent(), "BOTTOMLEFT",
                 baseX + t * 240, baseY)
@@ -132,21 +140,13 @@ local function AnimateShine(frame, shineTex, baseX, baseY)
 end
 
 local function GrowDown()
-    local CS = ArcadiaNexus.ClientSettingsStore
-    local db = CS and CS.GetAnchor("toastAnchor")
-    local ay = (db and db.y) or -200
+    local _, ay = ArcadiaNexus.UI.GetNoticePos("toastAnchor")
     local uh = (UIParent and UIParent:GetHeight()) or 768
     return ay > -(uh / 2)
 end
 
-local function AnchorXY()
-    local CS = ArcadiaNexus.ClientSettingsStore
-    local db = CS and CS.GetAnchor("toastAnchor")
-    return (db and db.x) or 0, (db and db.y) or -200
-end
-
 local function SlotPoint(slot)
-    local ax, ay = AnchorXY()
+    local ax, ay = ArcadiaNexus.UI.GetNoticePos("toastAnchor")
     local offset = slot * (TOAST_H + STACK_GAP)
     if GrowDown() then
         return ax, ay - offset
@@ -184,11 +184,10 @@ local function AnimateToSlot(frame, slot, duration)
         SetToastPoint(frame, slot)
         return
     end
-    local elapsed = 0
+    local started = GetTime()
     local ticker
-    ticker = C_Timer.NewTicker(0.016, function()
-        elapsed = elapsed + 0.016
-        local t = math.min(elapsed / duration, 1)
+    ticker = C_Timer.NewTicker(TICK, function()
+        local t = math.min((GetTime() - started) / duration, 1)
         local e = 1 - (1 - t) * (1 - t)
         local ny = fromY + (toY - fromY) * e
         frame:ClearAllPoints()
@@ -199,7 +198,7 @@ local function AnimateToSlot(frame, slot, duration)
             frame._moveTicker = nil
             SetToastPoint(frame, slot)
         end
-    end, math.ceil(duration / 0.016) + 1)
+    end)
     frame._moveTicker = ticker
 end
 
@@ -235,7 +234,7 @@ end
 
 local function CreateToastFrame()
     _toastSeq = _toastSeq + 1
-    local f = CreateFrame("Button", "NexusToastFrame" .. _toastSeq, UIParent)
+    local f = CreateFrame("Button", "ArcadiaNexus_ToastFrame" .. _toastSeq, UIParent)
     f:SetSize(TOAST_W, TOAST_H)
     f:SetFrameStrata("DIALOG")
     f:SetFrameLevel(200)
@@ -322,7 +321,7 @@ local function CreateToastFrame()
         end
         local ach = item.data
         if ach and ArcadiaNexus.UI and ArcadiaNexus.UI.OpenAchievementFromToast then
-            pcall(function() ArcadiaNexus.UI.OpenAchievementFromToast(ach) end)
+            ArcadiaNexus.SafeCall("ToastManager", function() ArcadiaNexus.UI.OpenAchievementFromToast(ach) end)
         end
     end)
 
@@ -473,7 +472,35 @@ function TM:IsEnabled()
     return CS.GetFlag("showToast", true) ~= false
 end
 
+--- Ab hier sammeln Show und ShowGold, bis ReleaseLogin sie ausgibt.
+function TM:HoldLogin()
+    self._login = { toasts = {}, achievements = 0, gold = 0 }
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("LOADING_SCREEN_DISABLED")
+    f:SetScript("OnEvent", function(frame)
+        frame:UnregisterAllEvents()
+        C_Timer.After(LOGIN_DELAY, function() TM:ReleaseLogin() end)
+    end)
+    C_Timer.After(LOGIN_FALLBACK, function() TM:ReleaseLogin() end)
+end
+
+function TM:ReleaseLogin()
+    local held = self._login
+    if not held then return end
+    self._login = nil
+    local combine = held.achievements > MAX_VISIBLE
+    if combine then
+        local text = string.format(ArcadiaNexus.GetLocaleTable("UI")["toast_login_achievements"], held.achievements)
+        self:Show({ title_de = text, title_en = text, icon = "Interface\\Icons\\Achievement_General_StayClassy" })
+    end
+    for _, ach in ipairs(held.toasts) do
+        if not combine or ach._type == "challenge" then self:Show(ach) end
+    end
+    if held.gold > 0 then self:ShowGold(held.gold) end
+end
+
 function TM:Init()
+    self:HoldLogin()
     local CS = ArcadiaNexus.ClientSettingsStore
     if CS then CS.GetAnchor("toastAnchor") end
 
@@ -485,13 +512,13 @@ function TM:Init()
     end)
 
     ArcadiaNexus.Engine:On("CHALLENGE_COMPLETE", function(ch)
-        pcall(function()
+        ArcadiaNexus.SafeCall("ToastManager", function()
             TM:Show({
                 icon    = "Interface\\Icons\\Achievement_General_StayClassy",
                 title_de = ch.title_de or ch.title_en or "Challenge",
                 title_en = ch.title_en or "Challenge",
                 _type    = "challenge",
-                xp       = ch.reward or 0,
+                xp       = ch.reward and ch.reward.xp or 0,
             })
         end)
     end)
@@ -499,12 +526,22 @@ end
 
 function TM:Show(ach)
     if not ach then return end
+    local held = self._login
+    if held and not ach._preview then
+        held.toasts[#held.toasts + 1] = ach
+        if ach._type ~= "challenge" then held.achievements = held.achievements + 1 end
+        return
+    end
     if not ach._preview and not self:IsEnabled() then return end
     table.insert(self._queue, { data = ach, isGold = false })
     self:_Pump()
 end
 
 function TM:ShowGold(amount, reason)
+    if self._login then
+        self._login.gold = self._login.gold + (tonumber(amount) or 0)
+        return
+    end
     if not self:IsEnabled() then return end
     table.insert(self._queue, { isGold = true, amount = amount, reason = reason })
     self:_Pump()

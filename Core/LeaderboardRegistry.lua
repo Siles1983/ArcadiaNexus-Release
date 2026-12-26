@@ -10,6 +10,8 @@
         LeaderboardRegistry.Register(schema)
         LeaderboardRegistry.GetSchema(gameId)
         LeaderboardRegistry.GetDifficulties(gameId)
+        LeaderboardRegistry.GetVariantBlocks(gameId)  – nach Modus gegliedert (globale Sektionen + Blöcke)
+        LeaderboardRegistry.ShowsHighscores(gameId, diffId) – angezeigte Top 3 aus `highscores`?
         LeaderboardRegistry.ResolveRowValue(entry, rowDef)
         LeaderboardRegistry.FormatValue(value, rowDef)
         LeaderboardRegistry.MergeEntries(entries)  – Max/Summe über Difficulties
@@ -211,10 +213,29 @@ local function NormalizeSchema(raw)
         sections[#sections + 1] = section
     end
 
+    -- Optionale Gruppen (PLAN_BESTENLISTE_REITER, E-BR5): { id, labelKey, variants = { id | {id, labelKey} } }.
+    -- `labelKey` einer Variante ist ihr kürzerer Name innerhalb der Gruppe. Prüfung gegen die Varianten erst in
+    -- GetVariantBlocks (unbekannte Varianten werden dort ignoriert).
+    local groups = {}
+    for _, g in ipairs(raw.groups or {}) do
+        if type(g) == "table" and g.id and type(g.variants) == "table" then
+            local ng = { id = g.id, labelKey = g.labelKey or g.id, variants = {} }
+            for _, v in ipairs(g.variants) do
+                if type(v) == "string" then
+                    ng.variants[#ng.variants + 1] = { id = v }
+                elseif type(v) == "table" and v.id then
+                    ng.variants[#ng.variants + 1] = { id = v.id, labelKey = v.labelKey }
+                end
+            end
+            groups[#groups + 1] = ng
+        end
+    end
+
     return {
         gameId       = raw.gameId,
         difficulties = diffs,
         sections     = sections,
+        groups       = groups,
     }
 end
 
@@ -244,6 +265,98 @@ function LR.GetDifficulties(gameId)
     local schema = schemas[gameId]
     if not schema then return { { id = "default", labelKey = "lb_diff_default" } } end
     return schema.difficulties
+end
+
+--- Bestenliste nach Modus gegliedert (PLAN_BESTENLISTE_REITER, E-BR1).
+--- Rückgabe: `{ globals = {section…}, blocks = { { id, labelKey, sections = {section…}, group?, memberLabelKey? } … },
+---            items = { block | { isGroup = true, id, labelKey, blocks = {block…} } … } }`.
+--- `blocks` ist flach (alle Modi), `items` die Anzeige mit optionalen Gruppen aus `RegisterLeaderboard{ groups }`.
+--- `globals` sind die Sektionen mit `scope = "global"` (gehören zu keinem Modus). Jeder Block enthält genau die
+--- Sektionen, deren Variantenliste (eigene oder die des Schemas) diese Variante enthält, in Sektionsreihenfolge.
+--- Reihenfolge der Blöcke: Schema-Varianten, dann Zusatzvarianten der Sektionen (z. B. `match`) in der Reihenfolge
+--- ihres ersten Auftretens. Varianten ohne Sektion ergeben keinen Block. Name eines Blocks: Name im Schema; eine
+--- Zusatzvariante, die allein in ihrer Sektion steht, heißt wie die Sektion (`titleKey`).
+function LR.GetVariantBlocks(gameId)
+    local result = { globals = {}, blocks = {}, items = {} }
+    local schema = schemas[gameId]
+    if not schema then return result end
+
+    local schemaLabel = {}
+    for _, d in ipairs(schema.difficulties) do schemaLabel[d.id] = d.labelKey end
+
+    local byId, extraOrder = {}, {}
+    for _, sec in ipairs(schema.sections) do
+        if sec.scope == "global" then
+            result.globals[#result.globals + 1] = sec
+        else
+            local variants = sec.difficulties or schema.difficulties
+            for _, d in ipairs(variants) do
+                local b = byId[d.id]
+                if not b then
+                    local label = schemaLabel[d.id]
+                    if not label then
+                        label = (#variants == 1 and sec.titleKey) or d.labelKey
+                        extraOrder[#extraOrder + 1] = d.id
+                    end
+                    b = { id = d.id, labelKey = label, sections = {} }
+                    byId[d.id] = b
+                end
+                if b.sections[#b.sections] ~= sec then b.sections[#b.sections + 1] = sec end
+            end
+        end
+    end
+
+    for _, d in ipairs(schema.difficulties) do
+        if byId[d.id] then result.blocks[#result.blocks + 1] = byId[d.id] end
+    end
+    for _, id in ipairs(extraOrder) do result.blocks[#result.blocks + 1] = byId[id] end
+
+    -- Gruppen: `items` ist die Anzeige-Reihenfolge, eine Gruppe steht an der Stelle ihres ersten Modus.
+    -- Ein Modus gehört höchstens zur ersten Gruppe, die ihn nennt; Gruppen ohne bekannten Modus entfallen.
+    local groupOf, memberLabel = {}, {}
+    for _, g in ipairs(schema.groups or {}) do
+        for _, v in ipairs(g.variants) do
+            if byId[v.id] and not groupOf[v.id] then
+                groupOf[v.id] = g
+                memberLabel[v.id] = v.labelKey
+            end
+        end
+    end
+    local items, groupItem = {}, {}
+    for _, b in ipairs(result.blocks) do
+        local g = groupOf[b.id]
+        if g then
+            b.group = g.id
+            b.memberLabelKey = memberLabel[b.id]
+            local gi = groupItem[g.id]
+            if not gi then
+                gi = { isGroup = true, id = g.id, labelKey = g.labelKey, blocks = {} }
+                groupItem[g.id] = gi
+                items[#items + 1] = gi
+            end
+            gi.blocks[#gi.blocks + 1] = b
+        else
+            items[#items + 1] = b
+        end
+    end
+    result.items = items
+    return result
+end
+
+--- Zeigt die Bestenliste für diese Variante eine Top 3 aus `highscores`?
+--- Nur solche Werte zählen außerhalb der Bestenliste (z. B. "bester Highscore" in der Statistik);
+--- Altbestand unter nicht angezeigten Schlüsseln bleibt so unsichtbar. Ohne Schema (unbekanntes Spiel): true.
+function LR.ShowsHighscores(gameId, diffId)
+    local schema = schemas[gameId]
+    if not schema then return true end
+    for _, sec in ipairs(schema.sections) do
+        if sec.type == "top_scores" and (sec.field or "highscores") == "highscores" then
+            for _, d in ipairs(sec.difficulties or schema.difficulties) do
+                if d.id == diffId then return true end
+            end
+        end
+    end
+    return false
 end
 
 function LR.GetValueColor(name)
@@ -296,6 +409,7 @@ function LR.FormatValue(value, rowDef)
 
     local fmt = rowDef and rowDef.format
     if fmt=="milliseconds" then return ArcadiaNexus.Format.Milliseconds(value) end
+    if fmt == "compact" then return ArcadiaNexus.Format.Compact(value) end
     if fmt == "score" then
         local F = ArcadiaNexus.Format
         if F and F.Score then return F.Score(value) end

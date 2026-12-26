@@ -1,3 +1,4 @@
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = ArcadiaNexus
 local LR = A.LeaderboardRegistry
 if not LR or not LR.SECTION then return end

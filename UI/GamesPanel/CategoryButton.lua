@@ -11,6 +11,7 @@
         UI/GamesPanel/StarButton.lua  → ArcadiaNexus.UI.MakeStarButton
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local CAT_W = 180
 
 local function MakeStarButton(p, id) return ArcadiaNexus.UI.MakeStarButton(p, id) end
@@ -42,21 +43,8 @@ function ArcadiaNexus.UI.BuildGameButton(sc, game, namePrefix)
     catBG:SetHeight(28)
     catBG:SetTexCoord(0, 0.6640625, 0, 1)
 
-    local activeBG = btn:CreateTexture(nil, "ARTWORK", nil, 0)
-    activeBG:SetTexture("Interface\\AchievementFrame\\UI-Achievement-Category-Highlight")
-    activeBG:SetPoint("TOPLEFT",     btn, "TOPLEFT",     0,  0)
-    activeBG:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, -5)
-    activeBG:SetTexCoord(0, 0.6640625, 0, 1)
-    activeBG:SetBlendMode("ADD")
-    activeBG:SetAlpha(0)
-    btn.activeBG = activeBG
-
-    local hlTex = btn:CreateTexture(nil, "HIGHLIGHT", nil, 0)
-    hlTex:SetTexture("Interface\\AchievementFrame\\UI-Achievement-Category-Highlight")
-    hlTex:SetPoint("TOPLEFT",     btn, "TOPLEFT",     0,  0)
-    hlTex:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, -5)
-    hlTex:SetTexCoord(0, 0.6640625, 0, 1)
-    hlTex:SetBlendMode("ADD")
+    btn.activeBG = ArcadiaNexus.UI.CreateRowActive(btn, catBG)
+    ArcadiaNexus.UI.CreateRowHover(btn, catBG)
 
     local accent = btn:CreateTexture(nil, "ARTWORK", nil, 1)
     accent:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -85,7 +73,7 @@ function ArcadiaNexus.UI.BuildGameButton(sc, game, namePrefix)
     lbl:SetPoint("LEFT",  btn, "LEFT",  10, 0)
     lbl:SetPoint("RIGHT", suffix, "LEFT", -4, 0)
 
-    -- Rechtsklick auf den gesamten Button öffnet Favoriten-Kontextmenü
+    -- Rechtsklick auf den gesamten Button öffnet das Kontextmenü (Favorit, Einstellungen, Bestenliste, Erfolge)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:HookScript("OnMouseUp", function(self, button)
         if button == "RightButton" then

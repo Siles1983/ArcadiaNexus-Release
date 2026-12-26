@@ -1,44 +1,44 @@
 -- Preferences and independent, complete table saves. Reset never refills capital.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
-local S={MAX_SLOTS=3}; A.HOL_Settings=S
-S.Defaults={variant="standard",theme="neutral",soundEnabled=true,soundOnFlip=true,
-    soundOnCorrect=true,soundOnWrong=true,soundOnCashout=true,soundOnJoker=true}
+local S={MAX_SLOTS=1}; A.HOL_Settings=S
+S.Defaults={theme="neutral",soundEnabled=true,soundOnFlip=true,
+    soundOnCorrect=true,soundOnWrong=true,soundOnCashout=true}
 local function DB() return A.Persistence:GetGameSettings("HIGHERORLOWER") end
 function S:Get(key)
-    local E=A.HOL_Engine
-    if key=="variant" and E and E.gameState then return E.gameState.variant end
     local db=DB(); if db[key]~=nil then return db[key] end
     return self.Defaults[key]
 end
 function S:Set(key,value)
     if self.Defaults[key]==nil then return false end
-    if key=="variant" then return A.HOL_Engine:SetVariant(value) end
     A.Persistence:SetGameSetting("HIGHERORLOWER",key,value); return true
 end
-function S:_SetVariant(value) A.Persistence:SetGameSetting("HIGHERORLOWER","variant",value) end
 function S:Reset()
     local db=DB()
-    for k in pairs(self.Defaults) do if k~="variant" or not (A.HOL_Engine and A.HOL_Engine.gameState) then db[k]=nil end end
+    for k in pairs(self.Defaults) do db[k]=nil end
 end
 function S:GetAll() local out={}; for k in pairs(self.Defaults) do out[k]=self:Get(k) end; return out end
-function S:EnsureMigration()
-    local db=DB(); if db.tableMigration==2 then return end
-    db.slots=db.slots or {}
-    if type(db.chips)=="number" and db.chips>=0 and db.chips*2==math.floor(db.chips*2) and db.chips<=1073741823 then
-        local slot; for i=1,3 do if not db.slots[i] then slot=i; break end end
-        if not slot then return end
-        local variant=db.difficulty=="hard" and "joker" or "standard"
-        local gs=A.HOL_Logic:NewGameState(variant,db.chips)
-        gs.runId=A.LocalResults:NewRun("HIGHERORLOWER"); gs.tableId=gs.runId; gs.legacyCapital=true
-        if gs.chips2<50 then gs.phase="GAMEOVER" end
-        db.slots[slot]=gs; db.variant=variant
-    end
-    db.chips=nil; db.bet=nil; db.difficulty=nil; db.tableMigration=2
+--- Spielstand-Tabelle sicherstellen. Die frühere Umstellung alter chips-Felder (1.2.x) ist entfernt (Altformate Stufe A).
+function S:EnsureSlots()
+    local db=DB(); if type(db.slots)~="table" then db.slots={} end
+    db.variant,db.soundOnJoker=nil,nil -- Einstellungen des entfernten Joker-Modus
 end
-function S:LoadSlot(slot) self:EnsureMigration(); return DB().slots[slot] end
+--- Roadmap 1.25 (R2): nur noch ein Slot. Spielstände in höheren Slots fallen weg, außer dort wartet ein
+--- ungebuchtes Ergebnis (RESULT_PENDING) – das bleibt liegen, damit kein Ergebnis verloren geht.
+--- Stände mit alten Regeln (Joker, alte Gewinnleiter) fallen in jedem Slot weg, auch ungebuchte (HL4, 2026-12-24).
+function S:TrimSlots()
+    local db=DB(); if type(db.slots)~="table" then return end
+    for i=1,3 do
+        local save=db.slots[i]
+        if type(save)=="table" and save.ruleVersion~=A.HOL_Logic.RULE_VERSION then db.slots[i]=nil
+        elseif i>S.MAX_SLOTS and save~=nil and not (type(save)=="table" and save.phase=="RESULT_PENDING") then db.slots[i]=nil end
+    end
+end
+function S:LoadSlot(slot) self:EnsureSlots(); self:TrimSlots(); return DB().slots[slot] end
 function S:SaveSlot(slot,save)
-    if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>3 then return false end
-    local db=DB(); db.slots=db.slots or {}; db.slots[slot]=save; return true
+    if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>S.MAX_SLOTS then return false end
+    local db=DB(); db.slots=db.slots or {}; db.slots[slot]=save
+    save.timestamp=time and time() or 0; return true -- Datum im Slot-Menü (Audit 1.3.0, N-034)
 end
 function S:DeleteSlot(slot)
     local E=A.HOL_Engine; if E.gameState and E.activeSlot==slot then return false end

@@ -10,13 +10,14 @@
                                             ArcadiaNexus.UI.GetGamesPanelFrameRefs
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local function BuildSettingsCategoryPanel(parent)
     local F = ArcadiaNexus.UI.GetGamesPanelFrameRefs()
 
     local function ActivateSettings(catID)
-        NexusTabState.activeSettingsCategory = catID
+        ArcadiaNexus.UI.TabState.activeSettingsCategory = catID
         for _, b in ipairs(F.settingsCatBtns) do b.Refresh() end
-        NexusTabs.RefreshPanelVisibility()
+        ArcadiaNexus.UI.Tabs.RefreshPanelVisibility()
         if ArcadiaNexus and ArcadiaNexus.SettingsPanel and ArcadiaNexus.SettingsPanel.OnCategoryChange then
             ArcadiaNexus.SettingsPanel.OnCategoryChange(catID)
         end
@@ -35,14 +36,14 @@ local function BuildSettingsCategoryPanel(parent)
         emptyHintKey     = "_emptyHint",
         favBtnPrefix     = "NexusSettingsBtnFav_",
         btnListRef       = F.settingsCatBtns,
-        getActiveId      = function() return NexusTabState.activeSettingsCategory end,
-        setActiveId      = function(id) NexusTabState.activeSettingsCategory = id end,
+        getActiveId      = function() return ArcadiaNexus.UI.TabState.activeSettingsCategory end,
+        setActiveId      = function(id) ArcadiaNexus.UI.TabState.activeSettingsCategory = id end,
         activateCallback = ActivateSettings,
-        onEnterTooltipKey = function(id) return "TOOLTIP_SETTINGS_CATEGORY_" .. id .. "_BODY" end,
         withSearchBar    = true,
         relayoutKey      = "SettingsPanelRelayout",
     })
     F.settingsCatPanel = cp
+    ArcadiaNexus.UI.ActivateSettingsGame = ActivateSettings   -- Sprung aus dem Kontextmenü (HubTab_Settings)
     return cp
 end
 

@@ -3,6 +3,7 @@
     Games/ArcadiaPairs/ArcadiaPairs_Leaderboard.lua
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local LR = ArcadiaNexus.LeaderboardRegistry
 local S  = LR.SECTION
 

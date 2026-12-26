@@ -1,103 +1,70 @@
--- ============================================================
---  ArcadiaNexus
---  Games/Memory/Renderer.lua
---  Version: 2.0.0  (gemeinsames Blueprint-v2-Layout)
---
---  Layout-Strategie:
---    - Alle Elemente direkt an self.frame (GamesPanel) verankert
---    - CENTER-Ankern für Spielfeld, Border, Logo
---    - HUD (Züge, Paare, Timer) über dem Spielfeld
---    - Gemeinsame Controls-Leiste am BOTTOM von self.frame
---    - Border als eigener Frame (FrameLevel +10 über _fieldFrame)
---    - Logo via UI.CreateGameLogo (IDLE-Zustand)
---    - Dropdown (Schwierigkeit) + Timer-Checkbox + Start/Beenden + Neues Spiel
---
---  Board-Aufbau (unverändert):
---    Karte = Button + BackdropTemplate
---    card.icon     = Textur (ARTWORK), beginnt Hidden
---    card.backIcon = Fraktions-Icon (ARTWORK), beginnt Shown
---    UpdateBoard() nach HandleFlip; Flip/Pop/Shake/Deal über GameLoop
--- ============================================================
+--[[
+    ArcadiaNexus
+    Games/ArcadiaPairs/Renderer.lua
+    Version: 3.0.0 (Spieltisch in Karazhan, docs/GDD/ArcadiaPairs/01_GDD.md)
+
+    Aufbau von hinten nach vorn: Raum (ap_room) mit zwei Schildern, Karten auf dem Samt, Haushofmeister vor dem Fenster,
+    Effekte, Rahmen (ap_frame), Kopfzeile.
+    Jede Karte ist ein Button mit deckungsgleichen Bildern: Rückseite und ihr Lichtschein beim Überfahren, oder Vorderseite und Motiv.
+    UpdateBoard() und FlashMismatch() ruft die Engine direkt auf; Umdrehen, Wackeln und Austeilen laufen über einen GameLoop.
+]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.AP_Renderer = {}
 local R = ArcadiaNexus.AP_Renderer
 
--- ============================================================
--- ASSET-PFADE
--- ============================================================
-local AP_ASSETS = {
-    bg     = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArcadiaPairs\\assets\\background\\background_ap",
-    logo   = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArcadiaPairs\\assets\\logo\\logo_arcadia_pairs",
-    border = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArcadiaPairs\\assets\\border\\border_arcadia_pairs",
-}
-
--- ============================================================
--- LAYOUT-KONSTANTEN (hier anpassen)
--- ============================================================
-
--- Spielfeld (Karten-Größe dynamisch berechnet)
-local BOARD_SIZE   = 450
-local FIELD_OFS_X  = 0       -- Spielfeld horizontal (0 = mittig)
-local FIELD_OFS_Y  = 15      -- Spielfeld vertikal (positiv = nach oben)
-
--- Hintergrund (relativ zu _fieldFrame CENTER)
 local CFG = {
-    bg_w     = 750,
-    bg_h     = 530,
-    bg_ofs_x = 0,
-    bg_ofs_y = -10,
-    bg_alpha = 1,
-    hud_moves_w     = 140,
-    hud_moves_h     = 28,
-    hud_moves_x     = -155,
-    hud_moves_y     = 251,
-    hud_moves_alpha = 0.75,
-    hud_pairs_w     = 140,
-    hud_pairs_h     = 28,
-    hud_pairs_x     = 155,
-    hud_pairs_y     = 251,
-    hud_pairs_alpha = 0.75,
-    hud_time_w      = 140,
-    hud_time_h      = 28,
-    hud_time_x      = 0,
-    hud_time_y      = 251,
-    hud_time_alpha  = 0.75,
+    -- Öffnung des Fensters auf der Leinwand, alle Lagen darunter gelten in der Öffnung
+    field_x    = 20,
+    field_y    = 36,
+    field_w    = 560,
+    field_h    = 436,
+    board_x    = 10,             -- Samt: linke obere Ecke und Kantenlänge
+    board_y    = 8,
+    board      = 420,
+    sign_x     = 494,            -- Schilder: Mitte
+    moves_y    = 46,
+    time_y     = 114,
+    sign_label = 11,             -- Beschriftung über, Wert unter der Mitte des Schilds
+    sign_value = -7,
+    steward_x  = 498,            -- Haushofmeister: Mitte, Größe, Schweben
+    steward_y  = 250,
+    steward    = 120,
+    float_amp  = 4,
+    float_time = 4.2,
+    cheer_from = 3,              -- ab dem dritten Paar in Folge freut er sich, so lange
+    cheer_time = 1.2,
+    worry_at   = 30,             -- Restzeit in Sekunden, ab der er sich sorgt
+    glow       = 1.4,            -- Schein um ein gefundenes Paar: Größe relativ zur Karte, Dauer
+    glow_time  = 0.55,
+    wisp       = 1.4,            -- Geisterhauch nach einem Fehlgriff: Größe und Aufstieg relativ zur Karte, Dauer
+    wisp_rise  = 0.3,
+    wisp_time  = 0.9,
+    win_time   = 2,              -- Schein und Funken über der Spielfläche nach einem Sieg
+    sparks     = 24,
+    spark_rise = 45,
+    head_y     = 235,            -- Mitte der Kopfzeile, ab Mitte der Leinwand
+    logo       = 300,
+    frame_w    = 620,            -- Rahmen um das ganze Fenster
+    frame_h    = 514,
+    hover      = 0.35,           -- Lichtschein auf der Rückseite unter der Maus
+    dd_w       = 120,
+    chk_size   = 20,
+    btn_w      = 144,
+    btn_h      = 32,
 }
+local CARD_SIZE = { [4] = 101, [6] = 66, [8] = 50 }
 
--- Border über dem Spielfeld
-local BORDER_W     = 792
-local BORDER_H     = 550
-local BORDER_OFS_X = 0
-local BORDER_OFS_Y = 0
+local ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArcadiaPairs\\assets\\"
+local LOGO = ASSET .. "ap_logo"
 
--- Logo im Spielfeld (IDLE-Zustand)
-local LOGO_W       = 445
-local LOGO_H       = 206
-local LOGO_OFS_X   = 0
-local LOGO_OFS_Y   = 0
+local STEWARD_ART = { calm = "ap_steward_calm", cheer = "ap_steward_cheer", worry = "ap_steward_worry" }
 
--- HUD (Züge, Paare, Timer) – relativ zu self.frame CENTER
-local HUD_Y        = -170
-local HUD_L_X      = -150    -- Züge: links
-local HUD_C_X      = 0       -- Paare: mittig
-local HUD_R_X      = 150     -- Timer: rechts
+local CLR_OPEN     = { 1, 1, 1 }
+local CLR_MATCHED  = { 0.75, 0.75, 0.75 }
+local SPARK_COLORS = { { 1.00, 0.82, 0.35 }, { 1.00, 0.95, 0.75 }, { 0.75, 0.50, 1.00 } }
 
--- Controls-Widgets
-local DD_W         = 120
-local CHK_SIZE     = 20    -- CheckButton Größe
-
--- Buttons
-local BTN_W        = 144
-local BTN_H        = 32
-
--- Karten-Farben
-local CLR_HIDDEN   = { 0.20, 0.30, 0.50, 1 }
-local CLR_FLIPPED  = { 0.80, 0.80, 0.80, 1 }
-local CLR_MATCHED  = { 0.15, 0.50, 0.15, 1 }
-local CLR_MISMATCH = { 0.60, 0.15, 0.15, 1 }
-local CLR_HOVER    = { 0.30, 0.40, 0.60, 1 }
-
+-- Tönung der Vorderseiten, wenn nach Zeitablauf die übrigen Paare gezeigt werden
 local PAIR_TINTS = {
     { 0.95, 0.45, 0.20 },
     { 0.35, 0.70, 1.00 },
@@ -109,71 +76,58 @@ local PAIR_TINTS = {
     { 0.70, 0.55, 0.30 },
 }
 
-local CARD_BACKDROP = {
-    bgFile   = "Interface\\Buttons\\WHITE8X8",
-    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-    tile     = false,
-    edgeSize = 2,
-    insets   = { left = 2, right = 2, top = 2, bottom = 2 },
-}
-
 local FLIP_DUR   = 0.16
 local POP_DUR    = 0.22
 local SHAKE_DUR  = 0.28
 local DEAL_DUR   = 0.20
 local DEAL_SPAN  = 0.34
-local MATCH_DIM  = 0.82
 local STREAK_FLOAT_DUR = 2.55
 
 local _animLoop = ArcadiaNexus.GameLoop and ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AP_AnimLoop")
 local _tweens = {}
 local _loopOn = false
 
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    if name then tex:SetTexture(ASSET .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+    return tex
+end
+
+--- Größe des Motivs: wide < 1 beim Umdrehen, scale für Hüpfer. Rück- und Vorderseite füllen die Karte von selbst.
+local function SizeMotif(card, wide, scale)
+    local size = card._size * (scale or 1)
+    card.motif:SetSize(size * (wide or 1), size)
+end
+
 local function PlaceCard(card)
-    if not card or not card._holder or not card._layW then return end
+    if not card or not card._holder or not card._size then return end
     card:SetScale(1)
-    if card._visState == "MATCHED" then
-        card:SetAlpha(MATCH_DIM)
-    else
-        card:SetAlpha(1)
-    end
-    card:SetSize(card._layW, card._layH)
+    card:SetAlpha(1)
+    card:SetSize(card._size, card._size)
     card:ClearAllPoints()
     card:SetPoint("TOPLEFT", card._holder, "TOPLEFT", card._layX, -card._layY)
-    if card.icon and card._texSize then card.icon:SetSize(card._texSize, card._texSize) end
-    if card.backIcon and card._texSize then card.backIcon:SetSize(card._texSize, card._texSize) end
+    SizeMotif(card)
+end
+
+--- Färbt die offene Seite: die Vorderseite mit color, das Motiv mit motifColor (sonst ebenso).
+local function TintFace(card, color, motifColor)
+    local m = motifColor or color
+    card.front:SetVertexColor(color[1], color[2], color[3])
+    card.motif:SetVertexColor(m[1], m[2], m[3])
 end
 
 local function ApplyCardVisual(card, state, cardData, canPlay)
     if not card or not cardData then return end
-    if state == "MATCHED" then
-        card:SetBackdropColor(CLR_MATCHED[1], CLR_MATCHED[2], CLR_MATCHED[3], 1)
-        card:SetBackdropBorderColor(0.2, 0.7, 0.2, 1)
-        if cardData.icon then
-            card.icon:SetTexture("Interface\\Icons\\" .. cardData.icon)
-            card.icon:Show()
-        end
-        card.backIcon:Hide()
-        card:Disable()
-        card:SetAlpha(MATCH_DIM)
-    elseif state == "FLIPPED" then
-        card:SetBackdropColor(CLR_FLIPPED[1], CLR_FLIPPED[2], CLR_FLIPPED[3], 1)
-        card:SetBackdropBorderColor(0.9, 0.8, 0.4, 1)
-        if cardData.icon then
-            card.icon:SetTexture("Interface\\Icons\\" .. cardData.icon)
-            card.icon:Show()
-        end
-        card.backIcon:Hide()
-        card:Disable()
-        card:SetAlpha(1)
-    else
-        card:SetBackdropColor(CLR_HIDDEN[1], CLR_HIDDEN[2], CLR_HIDDEN[3], 1)
-        card:SetBackdropBorderColor(0.4, 0.4, 0.6, 1)
-        card.icon:Hide()
-        card.backIcon:Show()
-        card:SetAlpha(1)
-        if canPlay then card:Enable() else card:Disable() end
+    local open = state == "MATCHED" or state == "FLIPPED"
+    if open and cardData.icon then
+        card.motif:SetTexture(ArcadiaNexus.AP_SymbolResolver:GetMotif(cardData.icon), "CLAMP", "CLAMP", "TRILINEAR")
     end
+    card.front:SetShown(open)
+    card.motif:SetShown(open and cardData.icon ~= nil)
+    card.back:SetShown(not open)
+    TintFace(card, state == "MATCHED" and CLR_MATCHED or CLR_OPEN)
+    card:SetEnabled(not open and canPlay and true or false)
+    card.shine:SetShown(not open and canPlay and card:IsMouseOver() and true or false)
 end
 
 local function StopAnimLoop()
@@ -194,21 +148,15 @@ local function FinishTween(tw)
     if tw.kind == "flip" then
         ApplyCardVisual(card, tw.toState, tw.cardData, tw.canPlay)
         card._visState = tw.toState
-        if tw.pairTint then
-            local t = tw.pairTint
-            card:SetBackdropColor(t[1] * 0.25, t[2] * 0.25, t[3] * 0.25, 1)
-            card:SetBackdropBorderColor(t[1], t[2], t[3], 1)
-        end
+        if tw.pairTint then TintFace(card, tw.pairTint, CLR_OPEN) end
     elseif tw.kind == "pop" then
         card._visState = "MATCHED"
-        card:SetAlpha(MATCH_DIM)
-    elseif tw.kind == "shake" then
-        card:SetBackdropColor(CLR_MISMATCH[1], CLR_MISMATCH[2], CLR_MISMATCH[3], 1)
+        TintFace(card, CLR_MATCHED)
     elseif tw.kind == "deal" then
         card:Disable()
         R._dealLeft = (R._dealLeft or 1) - 1
     elseif tw.kind == "winPulse" then
-        card:SetBackdropBorderColor(0.2, 0.7, 0.2, 1)
+        TintFace(card, CLR_MATCHED)
     end
 end
 
@@ -257,17 +205,13 @@ local function StepTween(tw, u)
         end
         local sx = math.abs(1 - 2 * u)
         if sx < 0.06 then sx = 0.06 end
-        local w = card._layW * sx
-        local cx = card._layX + card._layW * 0.5
-        local cy = card._layY + card._layH * 0.5
-        card:SetWidth(w)
+        card:SetWidth(card._size * sx)
+        SizeMotif(card, sx)
         card:ClearAllPoints()
-        card:SetPoint("CENTER", card._holder, "TOPLEFT", cx, -cy)
+        card:SetPoint("CENTER", card._holder, "TOPLEFT", card._layX + card._size / 2, -(card._layY + card._size / 2))
     elseif tw.kind == "pop" then
-        local sc = 1 + 0.16 * math.sin(u * math.pi)
-        local sz = (card._texSize or 24) * sc
-        if card.icon then card.icon:SetSize(sz, sz) end
-        card:SetAlpha(1)
+        SizeMotif(card, 1, 1 + 0.16 * math.sin(u * math.pi))
+        TintFace(card, CLR_OPEN)
     elseif tw.kind == "shake" then
         local ox = math.sin(u * math.pi * 8) * 5 * (1 - u)
         card:ClearAllPoints()
@@ -279,11 +223,8 @@ local function StepTween(tw, u)
         card:ClearAllPoints()
         card:SetPoint("TOPLEFT", card._holder, "TOPLEFT", card._layX, -(card._layY + drop))
     elseif tw.kind == "winPulse" then
-        local sc = 1 + 0.22 * math.sin(u * math.pi)
-        local sz = (card._texSize or 24) * sc
-        if card.icon then card.icon:SetSize(sz, sz) end
-        card:SetAlpha(1)
-        card:SetBackdropBorderColor(1, 0.84, 0.25, 1)
+        SizeMotif(card, 1, 1 + 0.22 * math.sin(u * math.pi))
+        TintFace(card, CLR_OPEN)
     end
 end
 
@@ -374,7 +315,7 @@ local function ResetPooledCard(card)
     PlaceCard(card)
     card._visState = nil
     card._holder = nil
-    card._layX, card._layY, card._layW, card._layH, card._texSize = nil, nil, nil, nil, nil
+    card._layX, card._layY, card._size = nil, nil, nil
 end
 
 local function CreateCardPool()
@@ -383,18 +324,17 @@ local function CreateCardPool()
         name = "ArcadiaPairs.Cards",
         create = function(poolParent)
             poolParentRef = poolParent
-            local card = CreateFrame("Button", nil, poolParent, "BackdropTemplate")
-            card:SetBackdrop(CARD_BACKDROP)
-            if card.SetClipsChildren then card:SetClipsChildren(true) end
-            local iconTex = card:CreateTexture(nil, "ARTWORK")
-            iconTex:SetPoint("CENTER")
-            iconTex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-            iconTex:Hide()
-            card.icon = iconTex
-            local backIcon = card:CreateTexture(nil, "ARTWORK")
-            backIcon:SetPoint("CENTER")
-            backIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-            card.backIcon = backIcon
+            local card = CreateFrame("Button", nil, poolParent)
+            card.back = Art(card, "ARTWORK", nil, 0)
+            card.back:SetAllPoints(card)
+            card.shine = Art(card, "ARTWORK", nil, 1)
+            card.shine:SetAllPoints(card)
+            card.shine:SetBlendMode("ADD")
+            card.shine:SetAlpha(CFG.hover)
+            card.front = Art(card, "ARTWORK", "ap_card_front", 0)
+            card.front:SetAllPoints(card)
+            card.motif = Art(card, "ARTWORK", nil, 1)
+            card.motif:SetPoint("CENTER")
             return card
         end,
         onRelease = function(card)
@@ -406,18 +346,8 @@ local function CreateCardPool()
             card:SetScript("OnEnter", nil)
             card:SetScript("OnLeave", nil)
             card._cardIdx = nil
-            card:SetBackdropColor(CLR_HIDDEN[1], CLR_HIDDEN[2], CLR_HIDDEN[3], CLR_HIDDEN[4])
-            card:SetBackdropBorderColor(0.4, 0.4, 0.6, 1)
-            if card.icon then
-                card.icon:Hide()
-                card.icon:SetTexture(nil)
-                card.icon:SetVertexColor(1, 1, 1, 1)
-            end
-            if card.backIcon then
-                card.backIcon:Hide()
-                card.backIcon:SetTexture(nil)
-                card.backIcon:SetVertexColor(1, 1, 1, 1)
-            end
+            card.motif:SetTexture(nil)
+            TintFace(card, CLR_OPEN)
             if poolParentRef then card:SetParent(poolParentRef) end
         end,
     })
@@ -426,45 +356,17 @@ end
 -- ============================================================
 -- STATE
 -- ============================================================
-R.frame          = nil
-R._canvas        = nil
-R._controlsFrame = nil
-R._fieldFrame   = nil
-R._bgTex        = nil
-R._borderFrame  = nil
-R._borderTex    = nil
-R._logoTex      = nil
-R.state         = "IDLE"
-R._lastDiff     = nil
-
--- Karten-Board
-R._boardHolder  = nil
-R._cards        = {}
-
--- HUD
-R._movesFS      = nil
-R._movesLbl     = nil
-R._pairsFS      = nil
-R._pairsLbl     = nil
-R._timeFS       = nil
-R._timeLbl      = nil
-R._hintFS       = nil
-
--- Controls
-R._startBtn     = nil
-R._newGameBtn   = nil
-R._timerCheckbox = nil
+R.frame  = nil
+R.state  = "IDLE"
+R._cards = {}
 
 -- ============================================================
 -- INIT
 -- ============================================================
 function R:Init()
     self:_CreateMainFrame()
-    self:_CreateFieldFrame()
-    self:_CreateBackground()
-    self:_CreateBorderFrame()
-    self:_CreateLogo()
-    self:_CreateHUD()
+    self:_CreatePlayfield()
+    self:_CreateSigns()
     self:_CreateControls()
     self:EnterIdleState()
 
@@ -482,8 +384,8 @@ end
 -- ============================================================
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
 
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
@@ -511,147 +413,274 @@ function R:_CreateMainFrame()
     end)
 end
 
-function R:_CreateFieldFrame()
+function R:_CreatePlayfield()
     if self._fieldFrame then return end
-    local f  = self._canvas
-    local ff = CreateFrame("Frame", nil, f, "BackdropTemplate")
-    ff:SetSize(BOARD_SIZE, BOARD_SIZE)
-    ff:SetPoint("CENTER", f, "CENTER", FIELD_OFS_X, FIELD_OFS_Y)
-    ff:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-    ff:SetBackdropColor(0.10, 0.10, 0.14, 0)
-    ff:SetBackdropBorderColor(0, 0, 0, 0)
-    self._fieldFrame = ff
-end
+    local field = CreateFrame("Frame", nil, self._canvas)
+    field:SetSize(CFG.field_w, CFG.field_h)
+    field:SetPoint("TOPLEFT", self._canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    Art(field, "BACKGROUND", "ap_room"):SetAllPoints(field)
+    self._fieldFrame = field
 
-function R:_CreateBackground()
-    local ff  = self._fieldFrame
-    local tex = ff:CreateTexture(nil, "BACKGROUND", nil, -1)
-    tex:SetTexture(AP_ASSETS.bg)
-    tex:SetSize(CFG.bg_w, CFG.bg_h)
-    tex:SetPoint("CENTER", ff, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    tex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = tex
-end
+    -- Samt: bleibt sichtbar, an ihm hängen Karten und Einblendungen
+    local area = CreateFrame("Frame", nil, field)
+    area:SetSize(CFG.board, CFG.board)
+    area:SetPoint("TOPLEFT", field, "TOPLEFT", CFG.board_x, -CFG.board_y)
+    area:SetFrameLevel(field:GetFrameLevel() + 2)
+    self._boardArea = area
+    self._boardHolder = CreateFrame("Frame", nil, area)
+    self._boardHolder:SetAllPoints(area)
+    self._boardHolder:Hide()
 
-function R:_CreateBorderFrame()
-    local ff          = self._fieldFrame
-    local borderFrame = CreateFrame("Frame", nil, self._canvas)
-    borderFrame:SetSize(BORDER_W, BORDER_H)
-    borderFrame:SetPoint("CENTER", ff, "CENTER", BORDER_OFS_X, BORDER_OFS_Y)
-    borderFrame:SetFrameLevel(ff:GetFrameLevel() + 10)
-
-    local tex = borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetTexture(AP_ASSETS.border)
-    tex:SetAllPoints(borderFrame)
-
-    self._borderFrame = borderFrame
-    self._borderTex   = tex
-
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateGoldGridFrame then
-        self._goldGrid = UI.CreateGoldGridFrame(self._canvas, ff)
+    -- Schein über einem gefundenen Paar, auf eigenem Rahmen über allen Karten
+    self._glowFrame = CreateFrame("Frame", nil, area)
+    self._glowFrame:SetAllPoints(area)
+    self._glowFrame:SetFrameLevel(area:GetFrameLevel() + 20)
+    self._wispFrame = CreateFrame("Frame", nil, area)
+    self._wispFrame:SetAllPoints(area)
+    self._wispFrame:SetFrameLevel(area:GetFrameLevel() + 21)
+    self._glows, self._wisps = {}, {}
+    for i = 1, 2 do
+        local glow = Art(self._glowFrame, "OVERLAY", "ap_fx_glow")
+        glow:SetBlendMode("ADD")
+        glow:Hide()
+        self._glows[i] = glow
+        local wisp = Art(self._wispFrame, "OVERLAY", "ap_fx_wisp")
+        wisp:Hide()
+        self._wisps[i] = wisp
     end
+
+    -- Siegesschein und Funken: am Rand des Samts abgeschnitten. Beschnitten werden nur Kind-Rahmen.
+    local clip = CreateFrame("Frame", nil, area)
+    clip:SetAllPoints(area)
+    clip:SetFrameLevel(area:GetFrameLevel() + 22)
+    clip:SetClipsChildren(true)
+    self._winFrame = CreateFrame("Frame", nil, clip)
+    self._winFrame:SetAllPoints(clip)
+    self._winFrame:Hide()
+    self._winGlow = Art(self._winFrame, "ARTWORK", "ap_fx_glow")
+    self._winGlow:SetBlendMode("ADD")
+    self._winGlow:SetSize(CFG.board * CFG.glow, CFG.board * CFG.glow)
+    self._winGlow:SetPoint("CENTER")
+    self._sparks = {}
+    for i = 1, CFG.sparks do
+        local spark = Art(self._winFrame, "OVERLAY", "ap_fx_spark")
+        local color = SPARK_COLORS[(i - 1) % #SPARK_COLORS + 1]
+        spark:SetBlendMode("ADD")
+        spark:SetVertexColor(color[1], color[2], color[3])
+        self._sparks[i] = spark
+    end
+
+    self._logoTex = ArcadiaNexus.UI.CreateGameLogo(field, LOGO, {
+        w = CFG.logo, h = CFG.logo, x = CFG.board_x + CFG.board / 2 - CFG.field_w / 2,
+        y = CFG.field_h / 2 - CFG.board_y - CFG.board / 2,
+    })
+
+    local ghost = CreateFrame("Frame", nil, field)
+    ghost:SetSize(CFG.steward, CFG.steward)
+    ghost:SetPoint("CENTER", field, "TOPLEFT", CFG.steward_x, -CFG.steward_y)
+    self._stewardFrame = ghost
+    self._steward = Art(ghost, "ARTWORK")
+    self._steward:SetSize(CFG.steward, CFG.steward)
+    self._steward:SetPoint("CENTER", ghost, "CENTER", 0, 0)
+    -- Schweben: ruht von selbst, solange das Spiel verborgen ist (GameLoop.Animate)
+    local t = 0
+    ArcadiaNexus.GameLoop.Animate(ghost, function(dt)
+        t = (t + dt) % CFG.float_time
+        if self._cheerLeft > 0 then
+            self._cheerLeft = self._cheerLeft - dt
+            if self._cheerLeft <= 0 then self:_UpdateMood() end
+        end
+        self._steward:SetPoint("CENTER", ghost, "CENTER", 0, CFG.float_amp * math.sin(t / CFG.float_time * 2 * math.pi))
+    end)
+
+    local border = CreateFrame("Frame", nil, self._canvas)
+    border:SetSize(CFG.frame_w, CFG.frame_h)
+    border:SetPoint("CENTER", self._canvas, "CENTER", 0, 0)
+    border:SetFrameLevel(field:GetFrameLevel() + 40)
+    Art(border, "ARTWORK", "ap_frame"):SetAllPoints(border)
 end
 
-function R:_CreateLogo()
-    local UI = ArcadiaNexus.UI
-    self._logoTex = UI.CreateGameLogo(
-        self._fieldFrame,
-        AP_ASSETS.logo,
-        { w = LOGO_W, h = LOGO_H, x = LOGO_OFS_X, y = LOGO_OFS_Y }
-    )
+--- Stimmung des Haushofmeisters: Ausgang der Partie vor Freude über eine Serie vor knapper Zeit, sonst ruhig.
+function R:_UpdateMood()
+    local mood = self._endMood or self._cheerLeft > 0 and "cheer" or self._late and "worry" or "calm"
+    if mood == self._mood then return end
+    self._mood = mood
+    self._steward:SetTexture(ASSET .. STEWARD_ART[mood], "CLAMP", "CLAMP", "TRILINEAR")
 end
 
--- ============================================================
--- HUD
--- ============================================================
-function R:_CreateHUD()
-    local f = self._canvas
+function R:_ResetMood()
+    self._endMood, self._cheerLeft, self._late = nil, 0, false
+    self:_UpdateMood()
+end
+
+--- Legt ein Effektbild mittig auf eine Karte, um rise nach oben versetzt.
+function R:_PlaceOnCard(tex, card, rise)
+    tex:ClearAllPoints()
+    tex:SetPoint("CENTER", self._boardHolder, "TOPLEFT", card._layX + card._size / 2, rise - (card._layY + card._size / 2))
+end
+
+--- Goldener Schein über den Karten eines Paars: kommt schnell, verklingt weich.
+function R:_PlayGlow(cards)
+    for i, glow in ipairs(self._glows) do
+        local card = cards[i]
+        if card then
+            glow:SetSize(card._size * CFG.glow, card._size * CFG.glow)
+            self:_PlaceOnCard(glow, card, 0)
+            glow:SetAlpha(0)
+        end
+        glow:SetShown(card ~= nil)
+    end
+    local t = 0
+    ArcadiaNexus.GameLoop.Animate(self._glowFrame, function(dt)
+        t = t + dt
+        local u = t / CFG.glow_time
+        if u >= 1 then
+            self:_StopGlow()
+            return false
+        end
+        local alpha = u < 0.2 and u / 0.2 or (1 - (u - 0.2) / 0.8) ^ 1.5
+        for _, glow in ipairs(self._glows) do glow:SetAlpha(alpha) end
+    end)
+end
+
+function R:_StopGlow()
+    ArcadiaNexus.GameLoop.StopAnimation(self._glowFrame)
+    for _, glow in ipairs(self._glows) do glow:Hide() end
+end
+
+--- Geisterhauch nach einem Fehlgriff: steigt von beiden Karten auf und verweht.
+function R:_PlayWisp(cards)
+    for i, wisp in ipairs(self._wisps) do
+        wisp:SetSize(cards[i]._size * CFG.wisp, cards[i]._size * CFG.wisp)
+        self:_PlaceOnCard(wisp, cards[i], 0)
+        wisp:SetAlpha(0)
+        wisp:Show()
+    end
+    local t = 0
+    ArcadiaNexus.GameLoop.Animate(self._wispFrame, function(dt)
+        t = t + dt
+        local u = t / CFG.wisp_time
+        if u >= 1 then
+            self:_StopWisp()
+            return false
+        end
+        for i, wisp in ipairs(self._wisps) do
+            self:_PlaceOnCard(wisp, cards[i], cards[i]._size * CFG.wisp_rise * u)
+            wisp:SetAlpha(u < 0.2 and u / 0.2 or 1 - (u - 0.2) / 0.8)
+        end
+    end)
+end
+
+function R:_StopWisp()
+    ArcadiaNexus.GameLoop.StopAnimation(self._wispFrame)
+    for _, wisp in ipairs(self._wisps) do wisp:Hide() end
+end
+
+--- Sieg: Der Schein liegt über der ganzen Spielfläche, dazu steigen Funken auf.
+function R:_PlayWinLight()
+    for _, spark in ipairs(self._sparks) do
+        local size = math.random(8, 22)
+        spark:SetSize(size, size)
+        spark:SetAlpha(0)
+        spark._x, spark._y = math.random(20, CFG.board - 20), math.random(60, CFG.board - 10)
+        spark._life = 0.6 + math.random() * 0.5
+        spark._from = math.random() * (CFG.win_time - spark._life)
+    end
+    self._winGlow:SetAlpha(0)
+    self._winFrame:Show()
+    local t = 0
+    ArcadiaNexus.GameLoop.Animate(self._winFrame, function(dt)
+        t = t + dt
+        if t >= CFG.win_time then
+            self:_StopWinLight()
+            return false
+        end
+        self._winGlow:SetAlpha(math.sin(t / CFG.win_time * math.pi))
+        for _, spark in ipairs(self._sparks) do
+            local u = (t - spark._from) / spark._life
+            if u > 0 and u < 1 then
+                spark:ClearAllPoints()
+                spark:SetPoint("CENTER", self._winFrame, "TOPLEFT", spark._x, u * CFG.spark_rise - spark._y)
+                spark:SetAlpha(math.sin(u * math.pi))
+            else
+                spark:SetAlpha(0)
+            end
+        end
+    end)
+end
+
+function R:_StopWinLight()
+    ArcadiaNexus.GameLoop.StopAnimation(self._winFrame)
+    self._winFrame:Hide()
+end
+
+--- Schilder an der Wand und die Kopfzeile über dem Fenster.
+function R:_CreateSigns()
+    local field = self._fieldFrame
+    local function Sign(y)
+        local label = field:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        label:SetPoint("CENTER", field, "TOPLEFT", CFG.sign_x, -y + CFG.sign_label)
+        local value = field:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+        value:SetPoint("CENTER", field, "TOPLEFT", CFG.sign_x, -y + CFG.sign_value)
+        return value, label
+    end
+    self._movesFS, self._movesLbl = Sign(CFG.moves_y)
+    self._movesLbl:SetText(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS").lbl_moves)
+    self._timeFS, self._timeLbl = Sign(CFG.time_y)
+
+    local head = CreateFrame("Frame", nil, self._canvas)
+    head:SetAllPoints(self._canvas)
+    head:SetFrameLevel(field:GetFrameLevel() + 41)
+    self._headFS = head:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    self._headFS:SetPoint("CENTER", self._canvas, "CENTER", 0, CFG.head_y)
+    self._headFS:SetWidth(CFG.field_w)
+end
+
+--- Unteres Schild: Restzeit, im Duell die gefundenen Paare, sonst der Bestwert der Schwierigkeit.
+function R:_UpdateSecondSign(board, difficulty)
     local L = ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")
-    local UI = ArcadiaNexus.UI
-    if not f or not UI or not UI.CreateHudStatBox then return end
-
-    self._movesBox, self._movesFS = UI.CreateHudStatBox(f, {
-        w = CFG.hud_moves_w, h = CFG.hud_moves_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_moves_x, y = CFG.hud_moves_y,
-        alpha = CFG.hud_moves_alpha,
-        text = (L["lbl_moves"] or "Züge") .. ": 0",
-        shown = false,
-    })
-    self._pairsBox, self._pairsFS = UI.CreateHudStatBox(f, {
-        w = CFG.hud_pairs_w, h = CFG.hud_pairs_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_pairs_x, y = CFG.hud_pairs_y,
-        alpha = CFG.hud_pairs_alpha,
-        text = (L["lbl_pairs"] or "Paare") .. ": 0/0",
-        shown = false,
-    })
-    self._timeBox, self._timeFS = UI.CreateHudStatBox(f, {
-        w = CFG.hud_time_w, h = CFG.hud_time_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_time_x, y = CFG.hud_time_y,
-        alpha = CFG.hud_time_alpha,
-        text = (L["lbl_time"] or "Zeit") .. ": --:--",
-        shown = false,
-    })
-    self._movesLbl, self._pairsLbl, self._timeLbl = nil, nil, nil
-    self:_RaiseHudAboveField()
-
-    -- Hint (IDLE)
-    local hintFS = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hintFS:SetPoint("CENTER", f, "CENTER", FIELD_OFS_X, FIELD_OFS_Y)
-    hintFS:SetTextColor(0.80, 0.80, 0.70)
-    hintFS:SetJustifyH("CENTER")
-    hintFS:SetText("")
-    self._hintFS = hintFS
+    if board and board.myScore ~= nil then
+        self._timeLbl:SetText(L.lbl_pairs)
+        self._timeFS:SetText(string.format("%d / %d", board.matchedPairs or 0, board.pairs or 0))
+    elseif board and board.timerActive then
+        local text, level, r, g, b = ArcadiaNexus.Format.SecondsWithUrgency(board.timerLeft or 0, {
+            warn = 60, crit = 30, padMinutes = false,
+        })
+        if level ~= "normal" then
+            text = string.format("|cff%02x%02x%02x%s|r",
+                math.floor(r * 255), math.floor(g * 255), math.floor(b * 255), text)
+        end
+        self._timeLbl:SetText(L.lbl_time)
+        self._timeFS:SetText(text)
+    else
+        self._timeLbl:SetText(L.lbl_best)
+        self._timeFS:SetText(tostring(ArcadiaNexus.ScoreManager:GetBestScore("ARCADIAPAIRS", difficulty) or 0))
+    end
 end
 
 function R:_UpdateHUD(board)
     if not board then return end
     local L = ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")
-
-    if self._movesFS then
-        if board.myScore ~= nil then
-            self._movesFS:SetText((L["lbl_score"] or "Stand") .. ": " ..
-                tostring(board.myScore) .. "–" .. tostring(board.oppScore or 0))
-        else
-            self._movesFS:SetText((L["lbl_moves"] or "Züge") .. ": " .. tostring(board.moves or 0))
-        end
+    self._movesFS:SetText(tostring(board.moves or 0))
+    self._late = board.timerActive and (board.timerLeft or 0) <= CFG.worry_at and true or false
+    self:_UpdateMood()
+    self:_UpdateSecondSign(board, board.difficulty)
+    if board.myScore == nil then
+        self._headFS:SetText(string.format(L.head_pairs, board.matchedPairs or 0, board.pairs or 0))
+        return
     end
-    if self._pairsFS then
-        self._pairsFS:SetText((L["lbl_pairs"] or "Paare") .. ": " ..
-            tostring(board.matchedPairs or 0) .. "/" .. tostring(board.pairs or 0))
+    local head = string.format(L.head_mp, board.myScore, board.oppScore or 0)
+    if not board.gameOver then
+        head = head .. "  ·  " .. (board.turn == board.localSeat and L.head_turn_me or L.head_turn_opp)
     end
-    if board.timerActive and self._timeFS then
-        self:_UpdateTimeDisplay(board.timerLeft or 0)
-    end
+    self._headFS:SetText(head)
 end
 
-function R:_RaiseHudAboveField()
-    local base = 1
-    if self._borderFrame and self._borderFrame.GetFrameLevel then
-        base = self._borderFrame:GetFrameLevel()
-    elseif self._fieldFrame and self._fieldFrame.GetFrameLevel then
-        base = self._fieldFrame:GetFrameLevel()
-    end
-    local level = base + 20
-    for _, box in ipairs({ self._movesBox, self._pairsBox, self._timeBox }) do
-        if box and box.SetFrameLevel then box:SetFrameLevel(level) end
-    end
-end
-
-function R:_UpdateTimeDisplay(secs)
-    if not self._timeFS then return end
-    self._timeFS:Show()
-    local text, level, r, g, b = ArcadiaNexus.Format.SecondsWithUrgency(secs or 0, {
-        warn = 60, crit = 30, padMinutes = false,
-    })
-    if level ~= "normal" then
-        text = string.format("|cff%02x%02x%02x%s|r",
-            math.floor(r * 255), math.floor(g * 255), math.floor(b * 255), text)
-    end
-    self._timeFS:SetText((ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")["lbl_time"] or "Zeit") .. ": " .. text)
+function R:_ShowIdleSigns(head)
+    local S = ArcadiaNexus.AP_Settings
+    self._movesFS:SetText("0")
+    self:_UpdateSecondSign(nil, S and S:Get("difficulty") or "easy")
+    self._headFS:SetText(head)
 end
 
 function R:_StopStreakTween()
@@ -675,7 +704,7 @@ function R:_EnsureStreakPool()
 end
 
 function R:_NewStreakFloat()
-    local parent = self._canvas or self._fieldFrame
+    local parent = self._fieldFrame
     if not parent then return nil end
     local f = CreateFrame("Frame", nil, parent)
     f:SetSize(320, 56)
@@ -736,15 +765,7 @@ function R:_SpawnBoardFloat(text, opts)
     f._fs:SetTextColor(cr, cg, cb)
     f._glow:SetTextColor(1, 0.92, 0.45)
     f._glow:SetAlpha(opts.burst or 0.28)
-    local base = self._fieldFrame or self._canvas
-    local level = 60
-    if self._borderFrame and self._borderFrame.GetFrameLevel then
-        level = self._borderFrame:GetFrameLevel() + 30
-    elseif base and base.GetFrameLevel then
-        level = base:GetFrameLevel() + 40
-    end
-    f:SetParent(self._canvas or base)
-    f:SetFrameLevel(level)
+    f:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 60)
     self._streakDir = -(self._streakDir or 1)
     local amp = (opts.amp or 55) * (self._streakDir)
     local y0 = opts.y0 or -165
@@ -755,7 +776,7 @@ function R:_SpawnBoardFloat(text, opts)
     f:SetAlpha(0)
     f:SetScale(scale * 1.25)
     f:ClearAllPoints()
-    f:SetPoint("CENTER", self._fieldFrame or self._canvas, "CENTER", -amp, y0)
+    f:SetPoint("CENTER", self._boardArea, "CENTER", -amp, y0)
     if not _animLoop then
         f:SetAlpha(1)
         f:SetScale(scale)
@@ -767,7 +788,7 @@ function R:_SpawnBoardFloat(text, opts)
         t = 0,
         dur = opts.dur or STREAK_FLOAT_DUR,
         delay = 0,
-        anchor = self._fieldFrame or self._canvas,
+        anchor = self._boardArea,
         ampX = amp,
         y0 = y0,
         y1 = y1,
@@ -782,6 +803,10 @@ function R:_OnStreakMatch()
     self._streak = (self._streak or 0) + 1
     local n = self._streak
     if n < 2 then return end
+    if n >= CFG.cheer_from then
+        self._cheerLeft = CFG.cheer_time
+        self:_UpdateMood()
+    end
     local L = ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")
     local size = 22 + (n - 2) * 5
     if size > 38 then size = 38 end
@@ -805,6 +830,9 @@ function R:_OnStreakMatch()
 end
 
 function R:PlayWinFlourish(overrideText)
+    self._endMood = "cheer"
+    self:_UpdateMood()
+    self:_PlayWinLight()
     local L = ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")
     self:_SpawnBoardFloat(overrideText or L["hud_win_float"] or "Alle Paare!", {
         size = 34,
@@ -835,6 +863,8 @@ function R:PlayWinFlourish(overrideText)
 end
 
 function R:PlayLoseFlourish(overrideText)
+    self._endMood = "worry"
+    self:_UpdateMood()
     local L = ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")
     self:_SpawnBoardFloat(overrideText or L["hud_lose_float"] or "Zeit abgelaufen!", {
         size = 32,
@@ -850,8 +880,6 @@ function R:PlayLoseFlourish(overrideText)
     for idx = 1, #self._cards do
         local card = self._cards[idx]
         if card and card._visState ~= "MATCHED" then
-            card:SetBackdropColor(CLR_MISMATCH[1], CLR_MISMATCH[2], CLR_MISMATCH[3], 1)
-            card:SetBackdropBorderColor(0.85, 0.2, 0.2, 1)
             StopCardTweens(card, false)
             PlaceCard(card)
             _tweens[#_tweens + 1] = {
@@ -912,32 +940,32 @@ function R:_CreateControls()
     }
 
     local ddAnchor = CreateFrame("Frame", nil, cf)
-    ddAnchor:SetSize(DD_W, BTN_H)
+    ddAnchor:SetSize(CFG.dd_w, CFG.btn_h)
     ddAnchor:SetPoint("CENTER", cf, "CENTER", bar.segX[1], bar.y.dropdownOfs)
     self._diffAnchor = ddAnchor
 
-    UI.CreateSimpleDropdown(
+    self._diffDropdown = UI.CreateSimpleDropdown(
         ddAnchor,
         0, 0,
-        DD_W,
+        CFG.dd_w,
         "",
         ddOptions,
         function()
-            return (S and S:Get("difficulty")) or "easy"
+            return R:_ShownRule("difficulty") or "easy"
         end,
         function(key)
             R._lastDiff = key
             if S then S:Set("difficulty", key) end
+            if R.state == "IDLE" then R:_UpdateSecondSign(nil, key) end
         end
     )
 
     -- Timer-Checkbox (Segment 4), Label rechts
-    local chkHolder, cb = UI.CreateBarCheckbox(cf, L["timer_label"] or "Timer", { w = 110, h = 36, size = CHK_SIZE })
+    local chkHolder, cb = UI.CreateBarCheckbox(cf, L["timer_label"] or "Timer", { w = 110, h = 36, size = CFG.chk_size })
     chkHolder:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[4], bar.y.checkbox)
     self._timerHolder = chkHolder
     cb:SetScript("OnShow", function()
-        local S2 = ArcadiaNexus.AP_Settings
-        cb:SetChecked(S2 and S2:Get("timerActive") or false)
+        cb:SetChecked(R:_ShownRule("timerActive") and true or false)
     end)
     cb:SetScript("OnClick", function()
         local S2 = ArcadiaNexus.AP_Settings
@@ -946,7 +974,7 @@ function R:_CreateControls()
     self._timerCheckbox = cb
 
     -- Start / Beenden Button (Segment 2)
-    local startBtn = UI.CreateArcadiaButton(cf, L["btn_start"], BTN_W, BTN_H)
+    local startBtn = UI.CreateArcadiaButton(cf, L["btn_start"], CFG.btn_w, CFG.btn_h)
     startBtn:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[2], bar.y.button)
     startBtn:SetScript("OnClick", function()
         local E = ArcadiaNexus.AP_Engine
@@ -965,7 +993,7 @@ function R:_CreateControls()
             E:StopGame()
         else
             local diff   = R._lastDiff or (ArcadiaNexus.AP_Settings and ArcadiaNexus.AP_Settings:Get("difficulty")) or "easy"
-            local theme  = ArcadiaNexus.AP_Settings and ArcadiaNexus.AP_Settings:Get("theme") or "classes"
+            local theme  = ArcadiaNexus.AP_Settings and ArcadiaNexus.AP_Settings:Get("theme") or "karazhan"
             local timer = R._timerCheckbox and R._timerCheckbox:GetChecked() and true or false
             E:StartGame({ difficulty = diff, theme = theme, timerActive = timer, mode = "hotseat" })
         end
@@ -973,13 +1001,13 @@ function R:_CreateControls()
     self._startBtn = startBtn
 
     -- Neues Spiel Button (Segment 3)
-    local newGameBtn = UI.CreateArcadiaButton(cf, L["btn_new_game"], BTN_W, BTN_H)
+    local newGameBtn = UI.CreateArcadiaButton(cf, L["btn_new_game"], CFG.btn_w, CFG.btn_h)
     newGameBtn:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[3], bar.y.button)
     newGameBtn:SetScript("OnClick", function()
         local E = ArcadiaNexus.AP_Engine
         if not E then return end
         local diff   = R._lastDiff or (ArcadiaNexus.AP_Settings and ArcadiaNexus.AP_Settings:Get("difficulty")) or "easy"
-        local theme  = ArcadiaNexus.AP_Settings and ArcadiaNexus.AP_Settings:Get("theme") or "classes"
+        local theme  = ArcadiaNexus.AP_Settings and ArcadiaNexus.AP_Settings:Get("theme") or "karazhan"
         local timer = R._timerCheckbox and R._timerCheckbox:GetChecked() and true or false
         E:StartGame({ difficulty = diff, theme = theme, timerActive = timer })
     end)
@@ -988,7 +1016,7 @@ function R:_CreateControls()
 end
 
 -- ============================================================
--- BOARD-AUFBAU (unverändert – Kernlogik Memory)
+-- KARTEN
 -- ============================================================
 function R:_EnsureCardPool()
     if not self._cardPool then
@@ -999,89 +1027,42 @@ end
 function R:BuildBoard(state)
     self:ClearBoard()
 
-    local grid     = state.grid
-    local gap      = 4
-    local cellSize = math.floor((BOARD_SIZE - gap * (grid - 1)) / grid)
-    local total    = cellSize * grid + gap * (grid - 1)
-
+    local grid   = state.grid
+    local pitch  = math.floor(CFG.board / grid)
+    local size   = CARD_SIZE[grid] or pitch - 4
+    local edge   = (CFG.board - pitch * grid) / 2 + (pitch - size) / 2
     local holder = self._boardHolder
-    if not holder then
-        holder = CreateFrame("Frame", nil, self._fieldFrame)
-        self._boardHolder = holder
-    end
-    holder:SetParent(self._fieldFrame)
-    holder:SetSize(total, total)
-    holder:SetPoint("CENTER", self._fieldFrame, "CENTER", 0, 0)
     holder:Show()
 
-    local SR       = ArcadiaNexus.AP_SymbolResolver
-    local S        = ArcadiaNexus.AP_Settings
-    local backData = SR:GetCardBack(S:GetAll())
+    local back = ArcadiaNexus.AP_SymbolResolver:GetCardBack(ArcadiaNexus.AP_Settings:GetAll())
     self:_EnsureCardPool()
 
     for idx = 1, state.totalCards do
         local row = math.floor((idx - 1) / grid)
         local col = (idx - 1) % grid
-        local px  = col * (cellSize + gap)
-        local py  = row * (cellSize + gap)
-
         local card = self._cardPool:Acquire({})
         card:SetParent(holder)
-        card._holder = holder
-        card._layX = px + 1
-        card._layY = py + 1
-        card._layW = cellSize - 2
-        card._layH = cellSize - 2
-        card._texSize = cellSize - 14
-        card._visState = nil
+        card._holder, card._cardIdx, card._visState = holder, idx, nil
+        card._layX, card._layY, card._size = edge + col * pitch, edge + row * pitch, size
+        PlaceCard(card)
+        for _, tex in ipairs({ card.back, card.shine }) do
+            tex:SetTexture(back, "CLAMP", "CLAMP", "TRILINEAR")
+        end
+        card.back:Show()
+        card.shine:Hide()
+        card.front:Hide()
+        card.motif:Hide()
         card:Disable()
-        card:SetSize(card._layW, card._layH)
-        card:SetPoint("TOPLEFT", holder, "TOPLEFT", card._layX, -card._layY)
-        card:SetBackdropColor(CLR_HIDDEN[1], CLR_HIDDEN[2], CLR_HIDDEN[3], CLR_HIDDEN[4])
-        card:SetBackdropBorderColor(0.4, 0.4, 0.6, 1)
 
-        card.icon:SetSize(card._texSize, card._texSize)
-        card.backIcon:SetSize(card._texSize, card._texSize)
-        card.backIcon:SetTexture(backData.icon)
-        card.backIcon:SetVertexColor(backData.tint[1], backData.tint[2], backData.tint[3], 1)
-        card._backTint = backData.tint
-        card.backIcon:Show()
-        card.icon:Hide()
-
-        card._cardIdx = idx
-        card:SetScript("OnClick", function(self)
-            ArcadiaNexus.AP_Engine:HandleFlip(self._cardIdx)
+        card:SetScript("OnClick", function(btn)
+            ArcadiaNexus.AP_Engine:HandleFlip(btn._cardIdx)
         end)
-        card:SetScript("OnEnter", function(self)
-            local E = ArcadiaNexus.AP_Engine
-            local board = E and E.GetBoardState and E:GetBoardState()
-            local cardData = board and board.cards and board.cards[self._cardIdx]
-            if cardData and cardData.state == "HIDDEN" then
-                self:SetBackdropColor(CLR_HOVER[1], CLR_HOVER[2], CLR_HOVER[3], 1)
-                self:SetBackdropBorderColor(0.95, 0.82, 0.35, 1)
-                if self.backIcon then
-                    local t = self._backTint or { 1, 1, 1 }
-                    self.backIcon:SetVertexColor(
-                        math.min(1, t[1] + 0.22),
-                        math.min(1, t[2] + 0.22),
-                        math.min(1, t[3] + 0.22),
-                        1)
-                end
-            end
+        card:SetScript("OnEnter", function(btn)
+            local board = ArcadiaNexus.AP_Engine:GetBoardState()
+            local data = board and board.cards and board.cards[btn._cardIdx]
+            btn.shine:SetShown(data ~= nil and data.state == "HIDDEN")
         end)
-        card:SetScript("OnLeave", function(self)
-            local E = ArcadiaNexus.AP_Engine
-            local board = E and E.GetBoardState and E:GetBoardState()
-            local cardData = board and board.cards and board.cards[self._cardIdx]
-            if cardData and cardData.state == "HIDDEN" then
-                self:SetBackdropColor(CLR_HIDDEN[1], CLR_HIDDEN[2], CLR_HIDDEN[3], 1)
-                self:SetBackdropBorderColor(0.4, 0.4, 0.6, 1)
-                if self.backIcon then
-                    local t = self._backTint or { 1, 1, 1 }
-                    self.backIcon:SetVertexColor(t[1], t[2], t[3], 1)
-                end
-            end
-        end)
+        card:SetScript("OnLeave", function(btn) btn.shine:Hide() end)
         card:Show()
 
         self._cards[idx] = card
@@ -1093,6 +1074,10 @@ function R:ClearBoard()
     self._dealLeft = 0
     self._revealRemain = false
     self:_ResetStreak()
+    self:_ResetMood()
+    self:_StopGlow()
+    self:_StopWisp()
+    self:_StopWinLight()
     StopAllCardTweens()
     if self._cardPool then
         self._cardPool:ReleaseAll()
@@ -1168,7 +1153,7 @@ function R:UpdateBoard()
     local canPlay = not board.gameOver and not board.blocked
         and (not mp or board.turn == board.localSeat)
 
-    local newMatches = 0
+    local matched = {}
     local flippedBack = 0
     for idx = 1, board.totalCards do
         local card     = self._cards[idx]
@@ -1177,7 +1162,7 @@ function R:UpdateBoard()
             local nextState = cardData.state
             local prev = card._visState
             if prev == "FLIPPED" and nextState == "MATCHED" then
-                newMatches = newMatches + 1
+                matched[#matched + 1] = card
             elseif prev == "FLIPPED" and nextState == "HIDDEN" then
                 flippedBack = flippedBack + 1
             end
@@ -1218,7 +1203,8 @@ function R:UpdateBoard()
         end
     end
 
-    if newMatches >= 2 then
+    if #matched >= 2 then
+        self:_PlayGlow(matched)
         self:_OnStreakMatch()
     elseif flippedBack >= 2 then
         self:_BreakStreak()
@@ -1232,14 +1218,10 @@ end
 -- ============================================================
 function R:FlashMismatch(i1, i2)
     self:_BreakStreak()
-    local function shake(card)
-        if not card then return end
-        card:SetBackdropColor(CLR_MISMATCH[1], CLR_MISMATCH[2], CLR_MISMATCH[3], 1)
-        card:SetBackdropBorderColor(0.85, 0.2, 0.2, 1)
-        StartCardTween(card, { kind = "shake", dur = SHAKE_DUR })
-    end
-    shake(self._cards[i1])
-    shake(self._cards[i2])
+    local cards = { self._cards[i1], self._cards[i2] }
+    if #cards < 2 then return end
+    for _, card in ipairs(cards) do StartCardTween(card, { kind = "shake", dur = SHAKE_DUR }) end
+    self:_PlayWisp(cards)
 end
 
 -- ============================================================
@@ -1253,12 +1235,7 @@ function R:EnterIdleState()
         ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     end
     if self._newGameBtn  then self._newGameBtn:Hide()  end
-    if self._movesBox    then self._movesBox:Hide()    end
-    if self._pairsBox    then self._pairsBox:Hide()    end
-    if self._timeBox     then self._timeBox:Hide()     end
-    if self._goldGrid    then self._goldGrid:Hide()    end
-    if self._logoTex     then self._logoTex:Show()     end
-    if self._borderFrame then self._borderFrame:Show() end
+    self._logoTex:Show()
 
     if self._startBtn then
         self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")["btn_start"])
@@ -1267,11 +1244,27 @@ function R:EnterIdleState()
     if self._diffAnchor then self._diffAnchor:Show() end
     if self._timerHolder then self._timerHolder:Show() end
 
-    if self._hintFS then
-        self._hintFS:SetText(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")["hint_start"] or "")
-        self._hintFS:Show()
-    end
+    self:_ShowIdleSigns(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS").hint_start)
     self:_ResetStreak()
+    self:_SyncRules()
+end
+
+--- Schwierigkeit oder Timer: in der Einzelrunde und im Ergebnis die der Runde, sonst die Auswahl der Leiste.
+function R:_ShownRule(key)
+    local E, S = ArcadiaNexus.AP_Engine, ArcadiaNexus.AP_Settings
+    local cfg = self.state ~= "IDLE" and E and E.activeConfig
+    if cfg then return cfg[key] end
+    return S and S:Get(key)
+end
+
+--- Bis zum Beenden sind beide Felder grau; im Mehrspieler sind sie ganz ausgeblendet (Render).
+function R:_SyncRules()
+    local open = self.state == "IDLE"
+    self._diffDropdown:SetEnabled(open)
+    self._diffDropdown:RefreshDisplay()
+    self._timerCheckbox:SetChecked(self:_ShownRule("timerActive") and true or false)
+    self._timerCheckbox:SetEnabled(open)
+    self._timerHolder:SetAlpha(open and 1 or 0.45)
 end
 
 function R:Render()
@@ -1297,22 +1290,14 @@ function R:Render()
         if self._fieldFrame and ArcadiaNexus.UI then
             ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
         end
-        if self._movesBox then self._movesBox:Hide() end
-        if self._pairsBox then self._pairsBox:Hide() end
-        if self._timeBox then self._timeBox:Hide() end
-        if self._goldGrid then self._goldGrid:Hide() end
-        if self._logoTex then self._logoTex:Show() end
+        self._logoTex:Show()
+        self:_ShowIdleSigns("")
         return
     end
     if v.state == "PLAYING" or v.state == "FINISHED" then
         local board = E:GetBoardState()
         if not board then return end
-        if self._logoTex then self._logoTex:Hide() end
-        if self._hintFS then self._hintFS:Hide() end
-        if self._movesBox then self._movesBox:Show() end
-        if self._pairsBox then self._pairsBox:Show() end
-        if self._timeBox then self._timeBox:Hide() end
-        if self._goldGrid then self._goldGrid:Show() end
+        self._logoTex:Hide()
         if self.state ~= "PLAYING" and self.state ~= "GAMEOVER" and self.state ~= "FINISHED"
             and self.state ~= "WON" and self.state ~= "LOST" then
             self.state = "PLAYING"
@@ -1340,8 +1325,7 @@ function R:OnGameStarted(state)
     if self._fieldFrame and ArcadiaNexus.UI then
         ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     end
-    if self._hintFS  then self._hintFS:Hide()  end
-    if self._logoTex then self._logoTex:Hide() end
+    self._logoTex:Hide()
 
     if self._startBtn then
         self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")["btn_exit"])
@@ -1351,18 +1335,6 @@ function R:OnGameStarted(state)
         self._newGameBtn:SetShown(not (E and E.mode and E.mode ~= "hotseat"))
     end
 
-    if self._movesBox then self._movesBox:Show() end
-    if self._pairsBox then self._pairsBox:Show() end
-    if self._goldGrid then self._goldGrid:Show() end
-    self:_RaiseHudAboveField()
-
-    if state.timerActive then
-        if self._timeBox then self._timeBox:Show() end
-        if self._timeFS then self._timeFS:Show() end
-    else
-        if self._timeBox then self._timeBox:Hide() end
-    end
-
     self:BuildBoard(state)
     self:_ResetStreak()
     self:PlayDealIn(state)
@@ -1370,6 +1342,7 @@ function R:OnGameStarted(state)
         self:UpdateBoard()
     end
     self:_UpdateHUD(state)
+    self:_SyncRules()
 end
 
 function R:OnTimerTick(state)
@@ -1385,7 +1358,7 @@ function R:_StartNewGameFromResult()
     local E = ArcadiaNexus.AP_Engine
     if not E then return end
     local diff  = R._lastDiff or (ArcadiaNexus.AP_Settings and ArcadiaNexus.AP_Settings:Get("difficulty")) or "easy"
-    local theme = ArcadiaNexus.AP_Settings and ArcadiaNexus.AP_Settings:Get("theme") or "classes"
+    local theme = ArcadiaNexus.AP_Settings and ArcadiaNexus.AP_Settings:Get("theme") or "karazhan"
     local timer = R._timerCheckbox and R._timerCheckbox:GetChecked() and true or false
     E:StartGame({ difficulty = diff, theme = theme, timerActive = timer })
 end
@@ -1395,7 +1368,7 @@ function R:OnGameWon(state)
     self:UpdateBoard()
     if self._newGameBtn then self._newGameBtn:Hide() end
     if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")["btn_start"])
+        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")["btn_exit"])
     end
 
     if not self._fieldFrame then return end
@@ -1432,7 +1405,7 @@ function R:OnGameLost(state)
     self:UpdateBoard()
     if self._newGameBtn then self._newGameBtn:Hide() end
     if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")["btn_start"])
+        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")["btn_exit"])
     end
 
     if not self._fieldFrame then return end
@@ -1465,7 +1438,7 @@ function R:ShowMatchResult(result, state)
     self:UpdateBoard()
     if self._newGameBtn then self._newGameBtn:Hide() end
     if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")["btn_start"])
+        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("ARCADIAPAIRS")["btn_exit"])
     end
     if not self._fieldFrame then return end
     local UI = ArcadiaNexus.UI
@@ -1529,7 +1502,11 @@ end
 -- REGISTRIERUNG (Datei-Ebene)
 -- ============================================================
 -- [GAMEHUB_REGISTERED]
-ArcadiaNexus.RegisterGame({
+-- Abschluss-Verhalten für Core/GameRegistry.lua (Phase 2.7).
+local LIFECYCLE = {
+    leave = "StopGame",
+}
+ArcadiaNexus.RegisterGame({ save = { slots = 0 }, lifecycle = LIFECYCLE,
     id        = "ARCADIAPAIRS",
     label     = "Arcadia Pairs",
     category  = "KARTEN",
@@ -1537,6 +1514,7 @@ ArcadiaNexus.RegisterGame({
     engine    = "AP_Engine",
     container = "_apContainer",
     matchSeats = 2,
-    logo      = AP_ASSETS.logo,
+    matchProto = ArcadiaNexus.AP_Logic.GAME_PROTO,
+    logo      = LOGO,
     xp        = 10,
 })

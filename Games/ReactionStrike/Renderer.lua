@@ -1,142 +1,108 @@
--- ============================================================
---  ArcadiaNexus
---  Games/ReactionStrike/Renderer.lua
---  Version: 2.0.0  (Blueprint v2 – nach WhackAMole-Muster)
---
---  Layout-Strategie:
---    - Alle Elemente direkt an self.frame (GamesPanel) verankert
---    - CENTER-Ankern für Spielfeld, Border, Logo
---    - HUD: Score links, Reaktionszeit rechts (über Spielfeld)
---    - Controls-Leiste am BOTTOM: Dropdown Schwierigkeit + Start/Beenden
---    - Border als eigener Frame (FrameLevel +10 über _fieldFrame)
---    - Logo via UI.CreateGameLogo (IDLE-Zustand)
---    - Overlay auf _fieldFrame
---
---  Spielfeld-Logik (unverändert):
---    Orb-Frame, Glow, PulseFrame, KeyFrame,
---    ShowSignal/ShowFakeout/ShowResult/ShowPenalty
--- ============================================================
+--[[
+    ArcadiaNexus
+    Games/ReactionStrike/Renderer.lua
+    Version: 3.0.0 (Duellplatz in Dalaran, docs/GDD/ReactionStrike/01_GDD.md)
+
+    Aufbau von hinten nach vorn: Platz (rs_arena) mit drei Schildern, Duellfeld (schneidet ab) mit Wartezeichen, Motiv und Effekten,
+    Wichtel auf dem Sockel, Rahmen (rs_frame), Kopfzeile. Alle Meldungen stehen in der Kopfzeile.
+
+    Reaktionszeit (GDD §3): Stern und Schädel sind fertig geladene Bilder auf einem Rahmen. ShowSignal und ShowFakeout zeigen sie
+    sofort mit voller Deckung und Größe; kein Bildwechsel, kein Einblenden. Bewegte Effekte beginnen erst danach.
+]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RS_Renderer = {}
 local R = ArcadiaNexus.RS_Renderer
-local pulseLoop=ArcadiaNexus.GameLoop.Create("ArcadiaNexus_RS_PulseLoop")
+local Logic = ArcadiaNexus.RS_Logic -- Logic.lua lädt laut TOC vor dem Renderer
+local Animate, StopAnimation = ArcadiaNexus.GameLoop.Animate, ArcadiaNexus.GameLoop.StopAnimation
 
--- ============================================================
--- CFG – alle Layout-Konstanten zentral (Upvalue-Limit: max 60)
--- ============================================================
 local CFG = {
-    field_size   = 440,
-    field_ofs_x  = 0,
-    field_ofs_y  = 15,
-    bg_w         = 750,
-    bg_h         = 500,
-    bg_ofs_x     = 0,
-    bg_ofs_y     = 0,
-    bg_alpha     = 1,
-    border_w     = 800,
-    border_h     = 553,
-    border_ofs_x = 0,
-    border_ofs_y = 0,
-    logo_w       = 494,
-    logo_h       = 237,
-    logo_ofs_x   = 0,
-    logo_ofs_y   = 0,
-    hud_score_w     = 140,
-    hud_score_h     = 28,
-    hud_score_x     = -250,
-    hud_score_y     = -195,
-    hud_score_alpha = 0.75,
-    hud_ms_w        = 140,
-    hud_ms_h        = 28,
-    hud_ms_x        = 250,
-    hud_ms_y        = -195,
-    hud_ms_alpha    = 0.75,
-    dd_w         = 120,
-    btn_w        = 144,
-    btn_h        = 32,
-    orb_size     = 64,
-    orb_glow_size = 96,
+    -- Öffnung des Fensters auf der Leinwand, alle Lagen darunter gelten in der Öffnung
+    field_x    = 20,
+    field_y    = 36,
+    field_w    = 560,
+    field_h    = 436,
+    duel_x     = 10,             -- Duellfeld: linke obere Ecke und Kantenlänge
+    duel_y     = 8,
+    duel       = 420,
+    sign_x     = 496,            -- Schilder: Mitte
+    best_y     = 34,
+    last_y     = 84,
+    score_y    = 134,
+    sign_label = 8,              -- Beschriftung über, Wert unter der Mitte des Schilds
+    sign_value = -7,
+    imp_x      = 496,            -- Wichtel: Mitte, Größe, Atmen in der Startansicht
+    imp_y      = 262,
+    imp        = 130,
+    breath     = 0.025,          -- so viel höher wird er beim Einatmen, die Füße bleiben stehen
+    breath_time = 2.8,
+    orb        = 96,             -- Stern und Schädel
+    glow       = 192,
+    glow_alpha = 0.6,
+    wait       = 128,            -- Wartezeichen
+    hit        = 200,            -- Lichtstoß nach einem Treffer
+    hit_time   = 0.5,
+    miss       = 160,            -- gesprungener Runenkreis nach einem Fehlstart
+    shake_amp  = 6,
+    shake_time = 0.35,
+    poof_time  = 0.3,            -- überstandener Schädel verpufft
+    result_in  = 0.5,            -- so viel später kommt der Ergebnisdialog, damit der Treffer zu sehen ist
+    sparks     = 14,             -- goldene Funken um das Schild Bestzeit
+    spark_time = 1.1,
+    head_y     = 235,            -- Mitte der Kopfzeile, ab Mitte der Leinwand
+    logo       = 300,
+    frame_w    = 620,            -- Rahmen um das ganze Fenster
+    frame_h    = 514,
+    dd_w       = 120,
+    btn_w      = 144,
+    btn_h      = 32,
 }
 
--- ============================================================
--- ASSET-PFADE
--- ============================================================
-local RS_ASSETS = {
-    bg     = "Interface\\AddOns\\ArcadiaNexus\\Games\\ReactionStrike\\assets\\background\\background_rs",
-    logo   = "Interface\\AddOns\\ArcadiaNexus\\Games\\ReactionStrike\\assets\\logo\\logo_reaktionstrike",
-    border = "Interface\\AddOns\\ArcadiaNexus\\Games\\ReactionStrike\\assets\\border\\border_reaktionstrike",
-}
+local ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\ReactionStrike\\assets\\"
+local LOGO = ASSET .. "rs_logo"
 
--- ============================================================
--- LAYOUT-KONSTANTEN
--- ============================================================
+local IMP_ART = { wait = "rs_imp_wait", cheer = "rs_imp_cheer", laugh = "rs_imp_laugh" }
+local PRELOAD = { "rs_star", "rs_skull", "rs_fx_glow", "rs_wait", "rs_fx_hit", "rs_fx_miss", "rs_fx_spark",
+    "rs_imp_wait", "rs_imp_cheer", "rs_imp_laugh" }
 
+local GLOW_COLOR = { SIGNAL = { 0.35, 0.65, 1.00 }, FAKEOUT = { 1.00, 0.35, 0.15 } }
+local CLR_HEAD   = { 1.00, 0.91, 0.69 }
+local CLR_SIGNAL = { 0.60, 0.85, 1.00 }
+local CLR_BAD    = { 1.00, 0.35, 0.28 }
+local CLR_GOOD   = { 0.40, 1.00, 0.55 }
 
+R.frame = nil
+R.state = "IDLE"
 
--- HUD – relativ zu self.frame CENTER
+local function Text() return ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE") end
 
--- Orb-Konstanten (unverändert)
-local ICON_SIGNAL   = "Interface\\Icons\\Spell_Arcane_ArcaneBolt"
-local ICON_FAKEOUT  = "Interface\\Icons\\Spell_Fire_FlameBolt"
-local ICON_PULSE    = "Interface\\Icons\\Spell_Arcane_Teleport"
+local function Strike()
+    local E = ArcadiaNexus.RS_Engine
+    if E then E:HandleInput("STRIKE") end
+end
 
--- ============================================================
--- STATE
--- ============================================================
-R.frame         = nil
-R._canvas       = nil
-R._controlsFrame = nil
-R._fieldFrame   = nil
-R._bgTex        = nil
-R._borderFrame  = nil
-R._borderTex    = nil
-R._logoTex      = nil
-R.overlay       = nil
-R.state         = "IDLE"
-
--- Spielfeld
-R._orbFrame     = nil
-R._orbGlow      = nil
-R._pulseFrame   = nil
-R._pulseGen     = 0
-R._waitHintFS   = nil
-R._keyFrame     = nil
-
--- HUD
-R._scoreLbl     = nil
-R._scoreFS      = nil
-R._reactionLbl  = nil
-R._reactionFS   = nil
-R._statusFS     = nil
-R._hintFS       = nil
-
--- Controls
-R._startBtn     = nil
-R._lastDiff     = nil
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    if name then tex:SetTexture(ASSET .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+    return tex
+end
 
 -- ============================================================
 -- INIT
 -- ============================================================
 function R:Init()
+    -- Maße des Duellfelds für die Bahn des Motivs; die Wertung hängt nicht davon ab
+    Logic.FIELD_W, Logic.FIELD_H, Logic.ORB_SIZE = CFG.duel, CFG.duel, CFG.orb
+
+    self._dialogGuard = ArcadiaNexus.TimerGuard.New()
     self:_CreateMainFrame()
-    self:_CreateFieldFrame()
-    self:_CreateBackground()
-    self:_CreateBorderFrame()
-    self:_CreateLogo()
-    self:_CreateField()
-    self:_CreateHUD()
+    self:_CreatePlayfield()
+    self:_CreateDuel()
+    self:_CreateImp()
+    self:_CreateSigns()
     self:_CreateControls()
-    self:_CreateOverlay()
     self:_SetupKeyboard()
     self:EnterIdleState()
-
-    -- Spielfeld-Dimensionen an Logic übergeben
-    if Logic then
-        Logic.FIELD_W  = CFG.field_size
-        Logic.FIELD_H  = CFG.field_size
-        Logic.ORB_SIZE = CFG.orb_size
-    end
 end
 
 -- ============================================================
@@ -144,8 +110,8 @@ end
 -- ============================================================
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
 
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
@@ -166,225 +132,156 @@ function R:_CreateMainFrame()
     end)
 end
 
-function R:_CreateFieldFrame()
+--- Platz und Rahmen. Ein Klick zählt überall in der Öffnung; die Rahmen darüber nehmen keine Maus an.
+function R:_CreatePlayfield()
     if self._fieldFrame then return end
-    local canvas = self._canvas
-    local ff = CreateFrame("Frame", nil, canvas, "BackdropTemplate")
-    ff:SetSize(CFG.field_size, CFG.field_size)
-    ff:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    ff:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile     = false, edgeSize = 16,
-        insets   = { left = 4, right = 4, top = 4, bottom = 4 },
+    local field = CreateFrame("Frame", nil, self._canvas)
+    field:SetSize(CFG.field_w, CFG.field_h)
+    field:SetPoint("TOPLEFT", self._canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    field:EnableMouse(true)
+    field:SetScript("OnMouseDown", function(_, btn)
+        if btn == "LeftButton" then Strike() end
+    end)
+    self._fieldFrame = field
+
+    -- Vorab laden: Alle Bilder liegen einmal verdeckt hinter dem deckenden Platz, so wartet das erste Signal auf keine Datei.
+    for _, name in ipairs(PRELOAD) do
+        local tex = Art(field, "BACKGROUND", name, -8)
+        tex:SetSize(CFG.orb, CFG.orb)
+        tex:SetPoint("CENTER", field, "CENTER", 0, 0)
+    end
+    Art(field, "BACKGROUND", "rs_arena", 0):SetAllPoints(field)
+
+    self._logoTex = ArcadiaNexus.UI.CreateGameLogo(field, LOGO, {
+        w = CFG.logo, h = CFG.logo, x = CFG.duel_x + CFG.duel / 2 - CFG.field_w / 2,
+        y = CFG.field_h / 2 - CFG.duel_y - CFG.duel / 2,
     })
-    ff:SetBackdropColor(0.04, 0.02, 0.10, 0)
-    ff:SetBackdropBorderColor(0.40, 0.20, 0.70, 0)
-    self._fieldFrame = ff
 
-    -- Klick auf Spielfeld
-    ff:EnableMouse(true)
-    ff:SetScript("OnMouseDown", function(_, btn)
-        if btn == "LeftButton" then
-            local E = ArcadiaNexus.RS_Engine
-            if E then E:HandleInput("STRIKE") end
+    local border = CreateFrame("Frame", nil, self._canvas)
+    border:SetSize(CFG.frame_w, CFG.frame_h)
+    border:SetPoint("CENTER", self._canvas, "CENTER", 0, 0)
+    border:SetFrameLevel(field:GetFrameLevel() + 40)
+    Art(border, "ARTWORK", "rs_frame"):SetAllPoints(border)
+    self._border = border
+end
+
+--- Duellfeld: schneidet Schein und Effekte am Rand ab. Beschnitten werden nur Kind-Rahmen.
+function R:_CreateDuel()
+    if self._duel then return end
+    local duel = CreateFrame("Frame", nil, self._fieldFrame)
+    duel:SetSize(CFG.duel, CFG.duel)
+    duel:SetPoint("TOPLEFT", self._fieldFrame, "TOPLEFT", CFG.duel_x, -CFG.duel_y)
+    duel:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 2)
+    duel:SetClipsChildren(true)
+    self._duel = duel
+
+    local function Layer(level, size, name)
+        local f = CreateFrame("Frame", nil, duel)
+        f:SetSize(size, size)
+        f:SetPoint("CENTER", duel, "CENTER", 0, 0)
+        f:SetFrameLevel(duel:GetFrameLevel() + level)
+        f:Hide()
+        if name then
+            local tex = Art(f, "ARTWORK", name)
+            tex:SetAllPoints(f)
+            tex:SetBlendMode("ADD")
         end
-    end)
-end
+        return f
+    end
+    self._pulseFrame = Layer(1, CFG.wait, "rs_wait")
+    self._missFrame  = Layer(1, CFG.miss, "rs_fx_miss")
+    self._hitFrame   = Layer(3, CFG.hit, "rs_fx_hit")
 
-function R:_CreateBackground()
-    local ff  = self._fieldFrame
-    local tex = ff:CreateTexture(nil, "BACKGROUND", nil, -1)
-    tex:SetTexture(RS_ASSETS.bg)
-    tex:SetSize(CFG.bg_w, CFG.bg_h)
-    tex:SetPoint("CENTER", ff, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    tex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = tex
-end
-
-function R:_CreateBorderFrame()
-    local ff          = self._fieldFrame
-    local borderFrame = CreateFrame("Frame", nil, self._canvas)
-    borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    borderFrame:SetPoint("CENTER", ff, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    borderFrame:SetFrameLevel(ff:GetFrameLevel() + 10)
-
-    local tex = borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetTexture(RS_ASSETS.border)
-    tex:SetAllPoints(borderFrame)
-
-    self._borderFrame = borderFrame
-    self._borderTex   = tex
-end
-
-function R:_CreateLogo()
-    local UI = ArcadiaNexus.UI
-    self._logoTex = UI.CreateGameLogo(
-        self._fieldFrame,
-        RS_ASSETS.logo,
-        { w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_ofs_x, y = CFG.logo_ofs_y }
-    )
-end
-
--- ============================================================
--- SPIELFELD-ELEMENTE (Orb, Glow, Pulse, WaitHint)
--- ============================================================
-function R:_CreateField()
-    local field = self._fieldFrame
-
-    -- Warte-Puls
-    local pulseFrame = CreateFrame("Frame", nil, field)
-    pulseFrame:SetSize(24, 24)
-    pulseFrame:SetPoint("CENTER", field, "CENTER", 0, 0)
-    pulseFrame:SetAlpha(0)
-    pulseFrame:Hide()
-    local pulseTex = pulseFrame:CreateTexture(nil, "OVERLAY")
-    pulseTex:SetAllPoints()
-    pulseTex:SetTexture(ICON_PULSE)
-    pulseTex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    self._pulseFrame = pulseFrame
-
-    -- Orb-Glow
-    local glow = field:CreateTexture(nil, "BACKGROUND")
-    glow:SetSize(CFG.orb_glow_size, CFG.orb_glow_size)
-    glow:SetPoint("CENTER", field, "TOPLEFT", 0, 0)
-    glow:SetTexture("Interface\\Buttons\\WHITE8X8")
-    glow:SetBlendMode("ADD")
-    glow:SetAlpha(0.3)
-    glow:Hide()
-    self._orbGlow = glow
-
-    -- Orb (Button für direkten Klick)
-    local orb = CreateFrame("Button", nil, field)
-    orb:SetSize(CFG.orb_size, CFG.orb_size)
-    orb:SetPoint("CENTER", field, "TOPLEFT", 0, 0)
-    orb:SetScript("OnMouseDown", function(_, btn)
-        if btn == "LeftButton" then
-            local E = ArcadiaNexus.RS_Engine
-            if E then E:HandleInput("STRIKE") end
-        end
-    end)
-    local orbTex = orb:CreateTexture(nil, "ARTWORK")
-    orbTex:SetAllPoints()
-    orbTex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    orb._tex = orbTex
-    orb:Hide()
+    -- Motiv: Schein hinten, davor Stern und Schädel, von denen immer genau einer gezeigt wird
+    local orb = Layer(2, CFG.orb)
+    self._orbGlow = Art(orb, "BACKGROUND", "rs_fx_glow")
+    self._orbGlow:SetSize(CFG.glow, CFG.glow)
+    self._orbGlow:SetPoint("CENTER", orb, "CENTER", 0, 0)
+    self._orbGlow:SetBlendMode("ADD")
+    orb.art = { SIGNAL = Art(orb, "ARTWORK", "rs_star"), FAKEOUT = Art(orb, "ARTWORK", "rs_skull") }
+    for _, tex in pairs(orb.art) do tex:SetAllPoints(orb) end
     self._orbFrame = orb
-
-    -- Warte-Hinweis im Spielfeld
-    local waitHintFS = field:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    waitHintFS:SetPoint("BOTTOM", field, "BOTTOM", 0, 40)
-    waitHintFS:SetJustifyH("CENTER")
-    waitHintFS:SetTextColor(0.80, 0.75, 0.60)
-    waitHintFS:Hide()
-    self._waitHintFS = waitHintFS
 end
 
--- ============================================================
--- HUD
--- ============================================================
-function R:_CreateHUD()
-    local f = self._canvas
-    local L = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-    local UI = ArcadiaNexus.UI
-    if not f or not UI or not UI.CreateHudStatBox then return end
-
-    self._scoreBox, self._scoreFS = UI.CreateHudStatBox(f, {
-        w = CFG.hud_score_w, h = CFG.hud_score_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_score_x, y = CFG.hud_score_y,
-        alpha = CFG.hud_score_alpha,
-        text = (L["lbl_score"] or "Score") .. ": 0",
-        shown = false,
-    })
-    self._msBox, self._reactionFS = UI.CreateHudStatBox(f, {
-        w = CFG.hud_ms_w, h = CFG.hud_ms_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_ms_x, y = CFG.hud_ms_y,
-        alpha = CFG.hud_ms_alpha,
-        text = (L["lbl_ms"] or "ms") .. ": --",
-        shown = false,
-    })
-    self._scoreLbl, self._reactionLbl = nil, nil
-
-    -- Bestzeit / letzter Versuch (unter HUD)
-    local statusFS = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    statusFS:SetPoint("CENTER", f, "CENTER", 0, CFG.hud_score_y + 30)
-    statusFS:SetJustifyH("CENTER")
-    statusFS:SetTextColor(0.90, 0.85, 0.70)
-    statusFS:Hide()
-    self._statusFS = statusFS
-
-    -- Hint (IDLE)
-    local hintFS = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hintFS:SetPoint("CENTER", f, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    hintFS:SetTextColor(0.80, 0.80, 0.70)
-    hintFS:SetJustifyH("CENTER")
-    hintFS:SetText("")
-    self._hintFS = hintFS
+function R:_CreateImp()
+    if self._impFrame then return end
+    local f = CreateFrame("Frame", nil, self._fieldFrame)
+    f:SetSize(CFG.imp, CFG.imp)
+    f:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", CFG.imp_x, -CFG.imp_y)
+    f:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 3)
+    self._impFrame = f
+    self._imp = Art(f, "ARTWORK")
+    self._imp:SetSize(CFG.imp, CFG.imp)
+    self._imp:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
 end
 
-function R:_RefreshStatus(diff)
-    local S = ArcadiaNexus.RS_Settings
-    local L = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-    if not self._statusFS or not S then return end
-    local d    = diff or self._lastDiff or "normal"
-    local best = S:GetBestMs(d)
-    local last = S:GetLastMs(d)
-    local txt  = ""
-    if last then
-        txt = (L["lbl_lasttime"] or "Letzter") .. ": " .. last .. " " .. (L["lbl_ms"] or "ms")
+--- Schilder an der Brüstung, Funken davor und die Kopfzeile auf dem Rahmen.
+function R:_CreateSigns()
+    if self._headFS then return end
+    local field, L = self._fieldFrame, Text()
+    local function Sign(y, label)
+        local title = field:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        title:SetPoint("CENTER", field, "TOPLEFT", CFG.sign_x, -y + CFG.sign_label)
+        title:SetText(label)
+        local value = field:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        value:SetPoint("CENTER", field, "TOPLEFT", CFG.sign_x, -y + CFG.sign_value)
+        return value
     end
-    if best then
-        if txt ~= "" then txt = txt .. "   " end
-        txt = txt .. (L["lbl_besttime"] or "Bestzeit") .. ": " .. best .. " " .. (L["lbl_ms"] or "ms")
+    self._bestFS  = Sign(CFG.best_y, L.lbl_besttime)
+    self._lastFS  = Sign(CFG.last_y, L.lbl_lasttime)
+    self._scoreFS = Sign(CFG.score_y, L.lbl_score)
+
+    self._sparkFrame = CreateFrame("Frame", nil, field)
+    self._sparkFrame:SetAllPoints(field)
+    self._sparkFrame:SetFrameLevel(field:GetFrameLevel() + 5)
+    self._sparkFrame:Hide()
+    self._sparks = {}
+    for i = 1, CFG.sparks do
+        local spark = Art(self._sparkFrame, "OVERLAY", "rs_fx_spark")
+        spark:SetBlendMode("ADD")
+        spark:SetVertexColor(1.00, 0.82, 0.35)
+        self._sparks[i] = spark
     end
-    if txt ~= "" then
-        self._statusFS:SetText(txt)
-        self._statusFS:Show()
-    else
-        self._statusFS:Hide()
-    end
+
+    local head = CreateFrame("Frame", nil, self._canvas)
+    head:SetAllPoints(self._canvas)
+    head:SetFrameLevel(field:GetFrameLevel() + 41)
+    self._headFS = head:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    self._headFS:SetPoint("CENTER", self._canvas, "CENTER", 0, CFG.head_y)
+    self._headFS:SetWidth(CFG.field_w)
 end
 
 -- ============================================================
 -- CONTROLS
 -- ============================================================
 function R:_CreateControls()
-    local L  = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
+    if self._controlsFrame then return end
+    local L  = Text()
     local UI = ArcadiaNexus.UI
+    local S  = ArcadiaNexus.RS_Settings
 
     local bar = UI.CreateGameControlsBar(self.frame, "narrow")
     local cf = bar.frame
     self._controlsFrame = cf
 
-    -- Schwierigkeits-Dropdown (linkes Segment)
-    local S = ArcadiaNexus.RS_Settings
-
     local ddAnchor = CreateFrame("Frame", nil, cf)
     ddAnchor:SetSize(CFG.dd_w, CFG.btn_h)
     ddAnchor:SetPoint("CENTER", cf, "CENTER", bar.segX[1], bar.y.dropdownOfs)
 
-    self._difficultyDD=UI.CreateSimpleDropdown(
+    self._difficultyDD = UI.CreateSimpleDropdown(
         ddAnchor,
         0, 0,
         CFG.dd_w,
         "",
         {
             { key = "easy",   label = L["diff_easy"]   },
-            { key = "normal", label = L["diff_normal"]  },
-            { key = "hard",   label = L["diff_hard"]    },
+            { key = "normal", label = L["diff_normal"] },
+            { key = "hard",   label = L["diff_hard"]   },
         },
-        function()
-            local E=ArcadiaNexus.RS_Engine
-            return E._gameState and E._gameState.difficulty or (S and S:Get("difficulty")) or "normal"
-        end,
-        function(key)
-            if S and S:Set("difficulty",key) then R._lastDiff=key; R:_RefreshStatus(key) end
-        end
+        function() return S:Get("difficulty") end,
+        function(key) S:Set("difficulty", key) end
     )
 
-    -- Start / Beenden Button (mittleres Segment)
     local startBtn = UI.CreateArcadiaButton(cf, L["btn_start"], CFG.btn_w, CFG.btn_h)
     startBtn:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[2], bar.y.button)
     startBtn:SetScript("OnClick", function()
@@ -393,85 +290,10 @@ function R:_CreateControls()
         if R.state == "PLAYING" then
             E:StopGame()
         else
-            local diff = (ArcadiaNexus.RS_Settings and ArcadiaNexus.RS_Settings:Get("difficulty"))
-                or "normal"
-            E:StartGame(diff)
+            E:StartGame(S:Get("difficulty"))
         end
     end)
     self._startBtn = startBtn
-
-    -- Punkte / MS in der Controls-Leiste (rechtes Segment, x=+170)
-    local hudCtrlFS = cf:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    hudCtrlFS:SetPoint("CENTER", cf, "CENTER", bar.segX[3], 0)
-    hudCtrlFS:SetJustifyH("CENTER")
-    hudCtrlFS:SetTextColor(1, 0.84, 0)
-    hudCtrlFS:SetText("")
-    self._hudCtrlFS = hudCtrlFS
-end
-
--- ============================================================
--- OVERLAY
--- ============================================================
-function R:_CreateOverlay()
-    if self.overlay then return end
-    local f  = self._canvas
-    local L  = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-    local UI = ArcadiaNexus.UI
-
-    -- Klickblocker ohne Abdunklung (wie GameResult OVERLAY_A = 0).
-    local ov = CreateFrame("Frame", nil, f)
-    ov:SetAllPoints(self._fieldFrame)
-    ov:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 8)
-    ov:EnableMouse(true)
-    ov:Hide()
-
-    local panel = CreateFrame("Frame", nil, ov, "BackdropTemplate")
-    panel:SetSize(320, 160)
-    panel:SetPoint("CENTER", ov, "CENTER", 0, 0)
-    panel:SetBackdrop({
-        bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileEdge = true, tileSize = 16, edgeSize = 16,
-        insets = { left = 4, right = 4, top = 4, bottom = 4 },
-    })
-    panel:SetBackdropColor(0.05, 0.05, 0.08, 0.96)
-    panel:SetBackdropBorderColor(0.90, 0.75, 0.30, 1)
-    ov.panel = panel
-
-    local titleFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    titleFS:SetPoint("CENTER", panel, "CENTER", 0, 28)
-    ov.titleFS = titleFS
-
-    local subFS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    subFS:SetPoint("TOP", titleFS, "BOTTOM", 0, -10)
-    subFS:SetJustifyH("CENTER")
-    ov.subFS = subFS
-
-    local sub2FS = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    sub2FS:SetPoint("TOP", subFS, "BOTTOM", 0, -6)
-    sub2FS:SetJustifyH("CENTER")
-    sub2FS:SetTextColor(0.90, 0.85, 0.70)
-    ov.sub2FS = sub2FS
-
-    local retryBtn = UI.CreateArcadiaButton(panel, L["btn_retry"] or "Nochmal", 130, 30)
-    retryBtn:SetPoint("BOTTOM", panel, "BOTTOM", -70, 14)
-    retryBtn:SetScript("OnClick", function()
-        ov:Hide()
-        local E = ArcadiaNexus.RS_Engine
-        if E then E:Retry() end
-    end)
-    ov.retryBtn = retryBtn
-
-    local exitBtn = UI.CreateArcadiaButton(panel, L["btn_exit"] or "Beenden", 110, 30)
-    exitBtn:SetPoint("BOTTOM", panel, "BOTTOM", 70, 14)
-    exitBtn:SetScript("OnClick", function()
-        ov:Hide()
-        local E = ArcadiaNexus.RS_Engine
-        if E then E:StopGame() end
-    end)
-    ov.exitBtn = exitBtn
-
-    self.overlay = ov
 end
 
 -- ============================================================
@@ -479,14 +301,15 @@ end
 -- ============================================================
 function R:_SetupKeyboard()
     if self._keyFrame then return end
-    local kf = CreateFrame("Frame", "ArcadiaNexus_RS_KeyFrame", self._canvas)
+    local kf = CreateFrame("Frame", nil, self._canvas)
     kf:SetAllPoints(self._canvas)
     kf:EnableKeyboard(false)
-    kf:SetPropagateKeyboardInput(true)
+    ArcadiaNexus.UI.SetKeyPropagation(kf, true)
     kf:SetScript("OnKeyDown", function(self, key)
+        if ArcadiaNexus.UI.DialogTakesKey(self, key) then return end
         local E=ArcadiaNexus.RS_Engine
         local active=E and E._gameState and E.state~="RESULT" and E.state~="RESULT_PENDING"
-        self:SetPropagateKeyboardInput(key~="SPACE" or not active)
+        ArcadiaNexus.UI.SetKeyPropagation(self, key~="SPACE" or not active)
         if key == "SPACE" then
             if R._spaceHeld then return end
             R._spaceHeld=true
@@ -502,268 +325,319 @@ function R:_EnableKeyboard(enable)
 end
 
 -- ============================================================
--- PULS-ANIMATION (unverändert)
+-- KOPFZEILE, SCHILDER, WICHTEL
 -- ============================================================
+function R:_Head(text, color)
+    color = color or CLR_HEAD
+    self._headFS:SetText(text)
+    self._headFS:SetTextColor(color[1], color[2], color[3])
+end
+
+local function Milliseconds(ms)
+    return ms and ms .. " " .. Text().lbl_ms or "--"
+end
+
+function R:_UpdateSigns(score)
+    local S = ArcadiaNexus.RS_Settings
+    local diff = S:Get("difficulty")
+    self._bestFS:SetText(Milliseconds(S:GetBestMs(diff)))
+    self._lastFS:SetText(Milliseconds(S:GetLastMs(diff)))
+    if score then self._scoreFS:SetText(tostring(score)) end
+end
+
+--- Schwierigkeit geändert, zurückgesetzt oder gesperrt: Auswahl und Schilder nachziehen.
+function R:RefreshConfiguration()
+    if not self._difficultyDD then return end
+    self._difficultyDD:SetEnabled(not ArcadiaNexus.RS_Engine._gameState)
+    self._difficultyDD:RefreshDisplay()
+    self:_UpdateSigns()
+end
+
+--- Stimmung des Wichtels. Beim Erscheinen von Stern oder Schädel wird sie bewusst nicht geändert (GDD §3).
+function R:_SetMood(mood)
+    if mood == self._mood then return end
+    self._mood = mood
+    self._imp:SetTexture(ASSET .. IMP_ART[mood], "CLAMP", "CLAMP", "TRILINEAR")
+end
+
+--- Atmen in der Startansicht: Das Bild hängt an der Unterkante, darum stehen die Füße fest auf dem Sockel.
+function R:_SetBreath(on)
+    StopAnimation(self._impFrame)
+    self._imp:SetHeight(CFG.imp)
+    if not on then return end
+    local t = 0
+    Animate(self._impFrame, function(dt)
+        t = (t + dt) % CFG.breath_time
+        self._imp:SetHeight(CFG.imp * (1 + CFG.breath * (1 - math.cos(t / CFG.breath_time * 2 * math.pi)) / 2))
+    end)
+end
+
+-- ============================================================
+-- EFFEKTE
+-- ============================================================
+--- Wartezeichen: pulsiert gleichmäßig und verrät nichts über die Restzeit.
 function R:_StartPulse()
-    local pulse = self._pulseFrame
-    if not pulse then return end
+    local pulse, t = self._pulseFrame, 0
+    pulse:SetAlpha(0.45)
     pulse:Show()
-    pulse:SetAlpha(0.4)
-    local accum    = 0
-    local speed    = 1.5
-    local E=ArcadiaNexus.RS_Engine
-    local gs,sid=E._gameState,E._sessionId
-    pulseLoop:Start(function(dt)
-        if E._gameState~=gs or not ArcadiaNexus.GameSession:IsSession(E,sid) then pulseLoop:Stop(); return end
-        accum = accum + dt * speed
-        local a = 0.2 + 0.3 * math.abs(math.sin(accum * math.pi))
-        pulse:SetAlpha(a)
+    Animate(pulse, function(dt)
+        t = t + dt
+        pulse:SetAlpha(0.45 + 0.25 * math.abs(math.sin(t * 1.5 * math.pi)))
     end)
 end
 
 function R:_StopPulse()
-    pulseLoop:Stop()
-    if self._pulseFrame then
-        self._pulseFrame:Hide()
-    end
+    StopAnimation(self._pulseFrame)
+    self._pulseFrame:Hide()
 end
 
--- ============================================================
--- ORB POSITIONIEREN (unverändert)
--- ============================================================
 function R:_PlaceOrb(gs)
-    local orb  = self._orbFrame
-    local glow = self._orbGlow
-    if not orb then return end
-    local x = gs.orb.x + CFG.orb_size / 2
-    local y = -(gs.orb.y + CFG.orb_size / 2)
-    orb:ClearAllPoints()
-    orb:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", x, y)
-    if glow then
-        glow:ClearAllPoints()
-        glow:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", x, y)
-    end
+    self._orbFrame:ClearAllPoints()
+    self._orbFrame:SetPoint("CENTER", self._duel, "TOPLEFT", gs.orb.x + CFG.orb / 2, -(gs.orb.y + CFG.orb / 2))
 end
 
 function R:UpdateOrbPosition(gs)
     self:_PlaceOrb(gs)
 end
 
+--- Schein pulsieren lassen: ruhig im Duell, flackernd, wenn die Täuschung getroffen wurde.
+function R:_AnimateGlow(speed, depth)
+    local glow, t = self._orbGlow, 0
+    Animate(self._orbFrame, function(dt)
+        t = t + dt
+        glow:SetAlpha(CFG.glow_alpha * (1 - depth * math.abs(math.sin(t * speed * math.pi))))
+    end)
+end
+
+--- Stern oder Schädel: im selben Bild voll da. Die Bewegung des Scheins beginnt erst danach.
 function R:_ShowOrb(gs, orbType)
-    local orb  = self._orbFrame
-    local glow = self._orbGlow
-    if not orb then return end
-    if orbType == "SIGNAL" then
-        orb._tex:SetTexture(ICON_SIGNAL)
-        if glow then glow:SetVertexColor(0.20, 0.40, 1.00, 1) end
-    else
-        orb._tex:SetTexture(ICON_FAKEOUT)
-        if glow then glow:SetVertexColor(1.00, 0.20, 0.10, 1) end
-    end
+    local orb, color = self._orbFrame, GLOW_COLOR[orbType]
+    StopAnimation(orb)
+    orb.art.SIGNAL:SetShown(orbType == "SIGNAL")
+    orb.art.FAKEOUT:SetShown(orbType == "FAKEOUT")
+    self._orbGlow:SetVertexColor(color[1], color[2], color[3])
+    self._orbGlow:SetAlpha(CFG.glow_alpha)
+    orb:SetSize(CFG.orb, CFG.orb)
+    orb:SetAlpha(1)
     self:_PlaceOrb(gs)
-    orb:SetAlpha(1); orb:Show()
-    if glow then glow:Show() end
+    orb:Show()
+    self:_AnimateGlow(0.8, 0.35)
 end
 
 function R:_HideOrb()
-    if self._orbFrame then self._orbFrame:Hide() end
-    if self._orbGlow  then self._orbGlow:Hide()  end
+    StopAnimation(self._orbFrame)
+    self._orbFrame:Hide()
+end
+
+--- Überstandener Schädel: wird kleiner und blasser.
+function R:_PoofOrb()
+    local orb, t = self._orbFrame, 0
+    Animate(orb, function(dt)
+        t = t + dt
+        local left = 1 - t / CFG.poof_time
+        if left <= 0 then
+            orb:Hide()
+            return false
+        end
+        orb:SetSize(CFG.orb * (0.4 + 0.6 * left), CFG.orb * (0.4 + 0.6 * left))
+        orb:SetAlpha(left)
+    end)
+end
+
+--- Lichtstoß an der Stelle des Sterns.
+function R:_PlayHit(gs)
+    local hit, t = self._hitFrame, 0
+    hit:ClearAllPoints()
+    hit:SetPoint("CENTER", self._duel, "TOPLEFT", gs.orb.x + CFG.orb / 2, -(gs.orb.y + CFG.orb / 2))
+    hit:SetSize(CFG.hit * 0.7, CFG.hit * 0.7)
+    hit:SetAlpha(1)
+    hit:Show()
+    Animate(hit, function(dt)
+        t = t + dt
+        local u = t / CFG.hit_time
+        if u >= 1 then
+            hit:Hide()
+            return false
+        end
+        local size = CFG.hit * (1 - 0.3 * (1 - u) ^ 3)
+        hit:SetSize(size, size)
+        hit:SetAlpha(u < 0.4 and 1 or (1 - u) / 0.6)
+    end)
+end
+
+--- Gesprungener Runenkreis: wackelt kurz und bleibt bis zum Ende der Strafe.
+function R:_PlayMiss()
+    local miss, t = self._missFrame, 0
+    miss:SetPoint("CENTER", self._duel, "CENTER", 0, 0)
+    miss:Show()
+    Animate(miss, function(dt)
+        t = math.min(t + dt, CFG.shake_time)
+        local u = t / CFG.shake_time
+        miss:SetPoint("CENTER", self._duel, "CENTER", CFG.shake_amp * (1 - u) * math.sin(u * 6 * math.pi), 0)
+        return u < 1
+    end)
+end
+
+--- Neue Bestzeit: goldene Funken rings um das Schild.
+function R:_PlaySparks()
+    for i, spark in ipairs(self._sparks) do
+        local angle, size = (i + math.random()) / CFG.sparks * 2 * math.pi, math.random(12, 20)
+        spark:SetSize(size, size)
+        spark:SetAlpha(0)
+        spark._dx, spark._dy = math.cos(angle), math.sin(angle)
+        spark._life = 0.5 + math.random() * 0.3
+        spark._from = math.random() * (CFG.spark_time - spark._life)
+    end
+    self._sparkFrame:Show()
+    local t = 0
+    Animate(self._sparkFrame, function(dt)
+        t = t + dt
+        if t >= CFG.spark_time then
+            self._sparkFrame:Hide()
+            return false
+        end
+        for _, spark in ipairs(self._sparks) do
+            local u = (t - spark._from) / spark._life
+            if u > 0 and u < 1 then
+                spark:SetPoint("CENTER", self._fieldFrame, "TOPLEFT",
+                    CFG.sign_x + spark._dx * (46 + 14 * u), spark._dy * (16 + 12 * u) - CFG.best_y)
+                spark:SetAlpha(math.sin(u * math.pi))
+            else
+                spark:SetAlpha(0)
+            end
+        end
+    end)
+end
+
+--- Alles weg, auch ein noch ausstehender oder offener Ergebnisdialog.
+function R:_ClearStage()
+    self._dialogGuard:Cancel()
+    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
+    self:_HideOrb()
+    self:_StopPulse()
+    for _, f in ipairs({ self._hitFrame, self._missFrame, self._sparkFrame }) do
+        StopAnimation(f)
+        f:Hide()
+    end
 end
 
 -- ============================================================
 -- STATE-ANZEIGEN (aufgerufen vom Engine)
 -- ============================================================
 function R:OnGameStarted(gs)
-    self.state     = "PLAYING"
-    self._lastDiff = gs.difficulty
-
-    if self.overlay      then self.overlay:Hide()      end
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._hintFS  then self._hintFS:Hide()  end
-    if self._logoTex then self._logoTex:Hide() end
-    if self._borderFrame then self._borderFrame:Show() end
-
-    if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")["btn_exit"])
-    end
-
-    -- HUD einblenden
-    if self._scoreBox then self._scoreBox:Show() end
-    if self._msBox    then self._msBox:Show()    end
-    if self._scoreFS then
-        local L = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-        self._scoreFS:SetText((L["lbl_score"] or "Score") .. ": " .. tostring(gs.score or 0))
-    end
-    if self._reactionFS then
-        local L = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-        self._reactionFS:SetText((L["lbl_ms"] or "ms") .. ": --")
-    end
-
+    self.state = "PLAYING"
+    self._logoTex:Hide()
+    self._startBtn:SetLabel(Text()["btn_exit"])
     self:_EnableKeyboard(true)
-    self:_RefreshStatus(gs.difficulty)
     self:RefreshConfiguration()
+    self:_UpdateSigns(gs.score or 0)
 end
 
-function R:RefreshConfiguration()
-    local E=ArcadiaNexus.RS_Engine
-    if self._difficultyDD then
-        self._difficultyDD:SetEnabled(not E._gameState)
-        self._difficultyDD:RefreshDisplay()
-    end
-    self._lastDiff=E._gameState and E._gameState.difficulty or ArcadiaNexus.RS_Settings:Get("difficulty")
-end
-
-function R:ShowWaiting(gs)
-    local L = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-    self:_HideOrb()
-    self:_StartPulse()
+function R:ShowWaiting(_)
+    self:_ClearStage()
     self:_EnableKeyboard(true)
-    if self.overlay then self.overlay:Hide() end
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._scoreFS then self._scoreFS:SetText((L.lbl_score or "Score")..": 0") end
-    if self._reactionFS then self._reactionFS:SetText("ms: --") end
-    if self._waitHintFS then
-        self._waitHintFS:SetText(L["state_waiting"] or "Warte auf den Orb...")
-        self._waitHintFS:Show()
-    end
+    self:_SetBreath(false)
+    self:_SetMood("wait")
+    self:_UpdateSigns(0)
+    self:_Head(Text().state_waiting)
+    self:_StartPulse()
 end
 
 function R:ShowSignal(gs)
     self:_StopPulse()
-    self:_EnableKeyboard(true)
-    if self._waitHintFS then
-        self._waitHintFS:SetText(ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE").state_signal)
-        self._waitHintFS:Show()
-    end
     self:_ShowOrb(gs, "SIGNAL")
+    self:_Head(Text().state_signal, CLR_SIGNAL)
 end
 
 function R:ShowFakeout(gs)
     self:_StopPulse()
-    self:_EnableKeyboard(true)
-    local L = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-    if self._waitHintFS then
-        self._waitHintFS:SetText("|cffff4444" .. (L["state_fakeout_hint"] or "Roter Orb = NICHT klicken!") .. "|r")
-        self._waitHintFS:Show()
-    end
     self:_ShowOrb(gs, "FAKEOUT")
+    self:_Head(Text().state_fakeout_hint, CLR_BAD)
 end
 
-function R:ShowFakeoutSurvived(gs)
-    local L = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-    self:_HideOrb()
-    self:_StopPulse()
-    local ov = self.overlay
-    if not ov then return end
-    ov.titleFS:SetText("|cff00ff88" .. (L["fakeout_survived"] or "Nicht getäuscht!") .. "|r")
-    ov.titleFS:SetTextColor(0.20, 1.00, 0.50)
-    ov.subFS:SetText("")
-    ov.sub2FS:SetText("")
-    if ov.retryBtn then ov.retryBtn:Hide() end
-    if ov.exitBtn  then ov.exitBtn:Hide()  end
-    ov:SetAlpha(0.70); ov:Show()
+function R:ShowFakeoutSurvived(_)
+    self:_PoofOrb()
+    self:_SetMood("cheer")
+    self:_Head(Text().fakeout_survived, CLR_GOOD)
 end
 
 function R:ShowResult(gs)
-    local L     = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-    local UI    = ArcadiaNexus.UI
-    local Logic = ArcadiaNexus.RS_Logic
+    local L  = Text()
+    local UI = ArcadiaNexus.UI
+    local E  = ArcadiaNexus.RS_Engine
 
-    self:_HideOrb()
-    self:_StopPulse()
-    self:_EnableKeyboard(true)
-    if self._waitHintFS then self._waitHintFS:Hide() end
+    self:_ClearStage()
+    self:_SetMood("cheer")
+    self:_PlayHit(gs)
+    self:_UpdateSigns(gs.score or 0)
 
     local ms = gs.reactionMs or 0
-    if self._reactionFS then
-        self._reactionFS:SetText((L["lbl_ms"] or "ms") .. ": " .. tostring(ms))
-    end
-    if self._scoreFS then
-        self._scoreFS:SetText((L["lbl_score"] or "Score") .. ": " .. tostring(gs.score or 0))
-    end
-    self:_RefreshStatus(gs.difficulty)
-
     local key,color="result_slow",{0.75,0.80,0.90}
     if ms<200 then key,color="result_great",{0.20,1.00,0.20}
     elseif ms<350 then key,color="result_good",{1.00,0.84,0.00}
     elseif ms<500 then key,color="result_ok",{1.00,0.65,0.10} end
-    local label=L[key]
-    local E=ArcadiaNexus.RS_Engine
+    self:_Head(L[key], color)
+
+    local data=gs.resultData or {}
+    if data.newMetricRecords and data.newMetricRecords.bestTimes then self:_PlaySparks() end
+
     local sid,runId=E._sessionId,gs.runId
     local function owned() return E._sessionId==sid and E._gameState==gs and gs.runId==runId end
-    local data=gs.resultData or {}
-
-    UI.ShowArcadeResult(self._fieldFrame, {
-        title      = label,
-        titleColor = color,
-        subtitle   = ms .. " " .. (L["lbl_ms"] or "ms"),
-        score      = gs.score,
-        result     = "WIN",
-        xp         = data.awardedXP or 0,
-        gold       = data.awardedGold or 0,
-        hideHighscore = true,
-        lines      = { (L.lbl_besttime or "Best Time")..": "..tostring(ArcadiaNexus.RS_Settings:GetBestMs(gs.difficulty) or ms).." ms" },
-        gameId     = "REACTIONSTRIKE",
-        difficulty = gs.difficulty,
-        L          = L,
-        isCurrent  = owned,
-        onRetry    = function()
-            local E = ArcadiaNexus.RS_Engine
-            if owned() then E:Retry() end
-        end,
-        onExit = function()
-            local E = ArcadiaNexus.RS_Engine
-            if owned() then E:StopGame() end
-        end,
-    })
+    -- Gebucht ist schon; nur der Dialog wartet, bis der Treffer zu sehen war.
+    self._dialogGuard:After(CFG.result_in, function()
+        if not owned() then return end
+        UI.ShowArcadeResult(self._fieldFrame, {
+            title      = L[key],
+            titleColor = color,
+            subtitle   = Milliseconds(ms),
+            score      = gs.score,
+            result     = "WIN",
+            xp         = data.awardedXP or 0,
+            gold       = data.awardedGold or 0,
+            hideHighscore = true,
+            lines      = { L.lbl_besttime .. ": " .. Milliseconds(ArcadiaNexus.RS_Settings:GetBestMs(gs.difficulty) or ms) },
+            gameId     = "REACTIONSTRIKE",
+            difficulty = gs.difficulty,
+            L          = L,
+            isCurrent  = owned,
+            onRetry    = function() if owned() then E:Retry() end end,
+            onExit     = function() if owned() then E:StopGame() end end,
+        })
+    end)
 end
 
 function R:ShowResultPending(gs)
-    self:_HideOrb(); self:_StopPulse()
-    if self.overlay then self.overlay:Hide() end
+    self:_ClearStage()
+    self:_SetMood("wait")
     local E,UI=ArcadiaNexus.RS_Engine,ArcadiaNexus.UI
     local sid=E._sessionId
-    local L=ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
+    local L=Text()
+    self:_Head(L.result_pending, CLR_BAD)
     UI.ShowResultDialog({parent=self._fieldFrame,title=L.result_pending,hideHighscore=true,buttons={
         {label=L.btn_retry,onClick=function() if E._sessionId==sid and E._gameState==gs then E:RetryResult() end end},
         {label=L.btn_exit,onClick=function() if E._sessionId==sid and E._gameState==gs then E:StopGame() end end},
     }})
 end
 
+--- Strafe: Nach einem Fehlstart der gesprungene Kreis, nach einer Täuschung bleibt der Schädel stehen und flackert.
 function R:ShowPenalty(gs, duration)
-    local L = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-    self:_HideOrb()
-    self:_StopPulse()
-    if self._waitHintFS then self._waitHintFS:Hide() end
-
-    local penaltyText
-    if gs.penaltyType == "EARLYCLICK" then
-        penaltyText = L["penalty_early"] or "Zu früh!"
-    elseif gs.penaltyType == "FAKEOUT" then
-        penaltyText = L["penalty_fakeout"] or "Falscher Orb!"
+    self:_ClearStage()
+    self:_SetMood("laugh")
+    if gs.penaltyType == "FAKEOUT" then
+        self:_ShowOrb(gs, "FAKEOUT")
+        self:_AnimateGlow(5, 0.7)
+        self._penaltyText = Text().penalty_fakeout
     else
-        penaltyText = "|cffff4444X|r"
+        self:_PlayMiss()
+        self._penaltyText = Text().penalty_early
     end
-
-    local ov = self.overlay
-    if not ov then return end
-    ov.titleFS:SetText("|cffff4444" .. penaltyText .. "|r")
-    ov.titleFS:SetTextColor(1, 0.3, 0.3)
-    ov.subFS:SetText((L["penalty_wait"] or "Warte") .. " " .. string.format("%.1f", duration) .. "s...")
-    ov.subFS:SetTextColor(0.80, 0.75, 0.60)
-    ov.sub2FS:SetText("")
-    if ov.retryBtn then ov.retryBtn:Hide() end
-    if ov.exitBtn  then ov.exitBtn:Hide()  end
-    ov:SetAlpha(0.88); ov:Show()
+    self:UpdatePenaltyCountdown(duration)
 end
 
 function R:UpdatePenaltyCountdown(remaining)
-    local L  = ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")
-    local ov = self.overlay
-    if not ov then return end
-    local secs = math.max(0, remaining)
-    ov.subFS:SetText((L["penalty_wait"] or "Warte") .. " " .. string.format("%.1f", secs) .. "s...")
-    if secs <= 0 then ov:Hide() end
+    local L = Text()
+    local secs = string.format("%.1f", math.max(0, remaining)):gsub("%.", L.decimal_sep)
+    self:_Head(self._penaltyText .. " " .. L.penalty_wait .. " " .. secs .. " s", CLR_BAD)
 end
 
 -- ============================================================
@@ -771,43 +645,39 @@ end
 -- ============================================================
 function R:EnterIdleState()
     self.state = "IDLE"
-    self:_HideOrb()
-    self:_StopPulse()
+    self:_ClearStage()
     self:_EnableKeyboard(false)
     self._spaceHeld=nil
     self:RefreshConfiguration()
-
-    if self.overlay      then self.overlay:Hide()      end
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._scoreBox then self._scoreBox:Hide() end
-    if self._msBox    then self._msBox:Hide()    end
-    if self._statusFS    then self._statusFS:Hide()    end
-    if self._waitHintFS  then self._waitHintFS:Hide()  end
-    if self._logoTex     then self._logoTex:Show()     end
-    if self._borderFrame then self._borderFrame:Show() end
-
-    if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")["btn_start"])
-        self._startBtn:Show()
-    end
-
-    if self._hintFS then
-        self._hintFS:SetText(ArcadiaNexus.GetLocaleTable("REACTIONSTRIKE")["state_idle"] or "")
-        self._hintFS:Show()
-    end
+    self:_UpdateSigns(0)
+    self:_SetMood("wait")
+    self:_SetBreath(true)
+    self._logoTex:Show()
+    self:_Head(Text().state_idle)
+    self._startBtn:SetLabel(Text()["btn_start"])
 end
 
 -- ============================================================
 -- REGISTRIERUNG (Datei-Ebene)
 -- ============================================================
 -- [GAMEHUB_REGISTERED]
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 0 },
     id        = "REACTIONSTRIKE",
     label     = "Reaction Strike",
     category  = "GESCHICK",
     renderer  = "RS_Renderer",
     engine    = "RS_Engine",
     container = "_rsContainer",
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\ReactionStrike\\assets\\logo\\logo_reaktionstrike",
+    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\ReactionStrike\\assets\\rs_logo",
     xp        = 8,
+    -- Gamepad (Roadmap 1.5, Schritt 6): derselbe Weg wie die Leertaste (E:HandleInput("STRIKE")).
+    input = {
+        actions = {
+            { id = "STRIKE", key = "SPACE", pad = "PAD1", labelKey = "pad_action_strike" },
+        },
+        send = function(_, down)
+            local E = ArcadiaNexus.RS_Engine
+            if down and E._gameState and E.state ~= "RESULT" and E.state ~= "RESULT_PENDING" then E:HandleInput("STRIKE") end
+        end,
+    },
 })

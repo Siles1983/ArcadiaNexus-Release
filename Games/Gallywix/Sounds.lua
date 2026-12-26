@@ -1,4 +1,5 @@
 -- Local presentation only: settings never change rules or MATCH timing.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 A.GWX_Sounds={}
 local S=A.GWX_Sounds

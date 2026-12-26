@@ -45,10 +45,14 @@ end
 -- Scrollbar
 -- ============================================================
 local function UpdateScrollbar()
-    if not _sf or not _sf.ScrollBar then return end
-    local sb       = _sf.ScrollBar
+    if not _sf then return end
     local contentH = _sc:GetHeight()
     local viewH    = _sf:GetHeight()
+    -- Inhalt kürzer geworden (Zuklappen): Position auf den Scrollbereich begrenzen (Audit 1.3.0, N-056).
+    local maxScroll = math.max(0, contentH - viewH)
+    if _sf:GetVerticalScroll() > maxScroll then _sf:SetVerticalScroll(maxScroll) end
+    local sb = _sf.ScrollBar
+    if not sb then return end
     sb.visibleExtentPercentage = viewH / math.max(contentH, 1)
     if contentH <= viewH then
         sb:Hide()
@@ -66,7 +70,7 @@ end
 -- ============================================================
 local function BuildScrollFrame()
     if not _panel then return end
-    _sf = CreateFrame("ScrollFrame", "AchScrollFrame", _panel)
+    _sf = CreateFrame("ScrollFrame", "ArcadiaNexus_AchScrollFrame", _panel)
     _sf:SetPoint("TOPLEFT",     _panel, "TOPLEFT",      4, -4)
     _sf:SetPoint("BOTTOMRIGHT", _panel, "BOTTOMRIGHT", -4,  4)
 
@@ -74,8 +78,8 @@ local function BuildScrollFrame()
     _sc:SetHeight(1)
     _sf:SetScrollChild(_sc)
 
-    if _G.CreateNexusScrollbar then
-        _G.CreateNexusScrollbar(_sf, _panel)
+    if ArcadiaNexus.UI.CreateNexusScrollbar then
+        ArcadiaNexus.UI.CreateNexusScrollbar(_sf, _panel)
     end
 
     _sf:SetScript("OnSizeChanged", function(self, w, h)
@@ -88,14 +92,6 @@ local function BuildScrollFrame()
     end)
 end
 
--- ============================================================
--- Zeilen recyceln
--- ============================================================
-local function ClearRows()
-    Row().ReleaseAll()
-    _rows = {}
-    HideEmptyHint()
-end
 
 local function ShowEmptyHint(parent, text)
     if not _emptyHint then
@@ -109,17 +105,31 @@ local function ShowEmptyHint(parent, text)
 end
 
 -- ============================================================
+-- Lage der Karten: immer gleich breit, schmal genug für die Bildlaufleiste. Mit Leiste stehen sie mittig zwischen Rahmen
+-- und Leiste, ohne Leiste mittig im Fenster (Siles, 2026-12-19). Die Leiste samt Pfeilen belegt rechts 23 px.
+-- ============================================================
+local ROW_INSET, ROW_X_BAR = 27, 6   -- schmaler als der ScrollFrame, linker Rand mit Leiste
+
+local function RowX()
+    if _sc:GetHeight() > _sf:GetHeight() then return ROW_X_BAR end
+    return math.floor(ROW_INSET / 2)
+end
+
+local function PlaceRows()
+    local x = RowX()
+    for _, entry in ipairs(_rows) do
+        entry.frame:ClearAllPoints()
+        entry.frame:SetPoint("TOPLEFT", _sc, "TOPLEFT", x, entry.yOff)
+    end
+end
+
+-- ============================================================
 -- Höhenänderung einer Zeile → alle Folgezeilen verschieben
 -- ============================================================
 local function OnRowHeightChanged(rowIdx, delta)
     for i = rowIdx + 1, #_rows do
         local entry = _rows[i]
-        if entry and entry.frame then
-            local f = entry.frame
-            f:ClearAllPoints()
-            entry.yOff = entry.yOff - delta
-            f:SetPoint("TOPLEFT", _sc, "TOPLEFT", 0, entry.yOff)
-        end
+        if entry then entry.yOff = entry.yOff - delta end
     end
     -- Content-Höhe neu berechnen
     local totalH = 0
@@ -129,6 +139,7 @@ local function OnRowHeightChanged(rowIdx, delta)
         end
     end
     _sc:SetHeight(math.max(totalH + H().PAD, 1))
+    PlaceRows()
     C_Timer.After(0, UpdateScrollbar)
 end
 
@@ -138,14 +149,14 @@ end
 function AUI:ShowGame(gameId)
     if not _sc then return end
     _currentGame = gameId
-    ClearRows()
+    self:_ClearRows()
 
     local achData = ArcadiaNexus.AchievementData
     if not achData then return end
 
     local groups=ArcadiaNexus.AchievementManager:GetDisplayGroups(gameId)
 
-    local W = _sc:GetWidth() or 0
+    local W = (_sf:GetWidth() or 0) - ROW_INSET
     if W < 10 then
         C_Timer.After(0.05, function() AUI:ShowGame(gameId) end)
         return
@@ -154,6 +165,7 @@ function AUI:ShowGame(gameId)
     if #groups == 0 then
         ShowEmptyHint(_sc,gameId=="HELDENTATEN" and ArcadiaNexus.GetLocaleTable("UI").ach_feats_empty or H().loc("Keine Erfolge für dieses Spiel.", "No achievements for this game."))
         _sc:SetHeight(80)
+        _sf:SetVerticalScroll(0)
         C_Timer.After(0, UpdateScrollbar)
         return
     end
@@ -171,6 +183,7 @@ function AUI:ShowGame(gameId)
     end
 
     _sc:SetHeight(math.abs(yOff) + H().PAD)
+    PlaceRows()
     if _sf then _sf:SetVerticalScroll(0) end
     C_Timer.After(0, UpdateScrollbar)
 
@@ -188,7 +201,7 @@ function AUI:FocusGroup(groupId)
         local row = entry.frame
         if row and row._achGroup and row._achGroup.id == groupId then
             if row._achExpand then
-                pcall(row._achExpand)
+                ArcadiaNexus.SafeCall("Achievements", row._achExpand)
             end
             if _sf then
                 local y = math.abs(entry.yOff or 0)
@@ -227,7 +240,7 @@ function AUI:Attach(panel)
     end)
 
     C_Timer.After(0.1, function()
-        local gameId = NexusTabState.activeAchCategory
+        local gameId = ArcadiaNexus.UI.TabState.activeAchCategory
         if gameId == "ZUSAMMENFASSUNG" then
             if AUI.ShowSummary then AUI:ShowSummary() end
         elseif gameId then

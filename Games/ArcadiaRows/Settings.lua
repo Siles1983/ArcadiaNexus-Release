@@ -20,17 +20,8 @@ local S = ArcadiaNexus.AR_Settings
 S.Defaults = {
     -- Symbole
     symbolMode       = "STANDARD",  -- "STANDARD" | "FACTION"
-    symbolAutoDetect = false,
-    player1Symbol    = "",           -- "ALLIANCE" | "HORDE" | ""
-
-    -- Hintergrund
-    backgroundMode   = "NEUTRAL",   -- "NEUTRAL" | "FACTION" | "CLASS" | "RACE"
-    backgroundFactionAuto = true,
-    backgroundFaction     = "",
-    backgroundClassAuto   = true,
-    backgroundClass       = "",
-    backgroundRaceAuto    = true,
-    backgroundRace        = "",
+    symbolAutoDetect = true,         -- bei FACTION: eigene Münze nach der Charakter-Fraktion
+    player1Symbol    = "ALLIANCE",   -- bei FACTION ohne Automatik: "ALLIANCE" | "HORDE"
 
     -- Sound
     soundEnabled = true,
@@ -97,33 +88,6 @@ end
 
 function S:_EnforceRules(changedKey)
     local db = GetDB()
-
-    -- Auto-Flags löschen manuellen Wert
-    if changedKey == "backgroundFactionAuto" and db["backgroundFactionAuto"] == true then
-        db["backgroundFaction"] = ""
-    end
-    if changedKey == "backgroundClassAuto" and db["backgroundClassAuto"] == true then
-        db["backgroundClass"] = ""
-    end
-    if changedKey == "backgroundRaceAuto" and db["backgroundRaceAuto"] == true then
-        db["backgroundRace"] = ""
-    end
-
-    -- backgroundMode NEUTRAL → alles zurücksetzen
-    if changedKey == "backgroundMode" and db["backgroundMode"] == "NEUTRAL" then
-        db["backgroundFactionAuto"] = true
-        db["backgroundFaction"]     = ""
-        db["backgroundClassAuto"]   = true
-        db["backgroundClass"]       = ""
-        db["backgroundRaceAuto"]    = true
-        db["backgroundRace"]        = ""
-    end
-
-    -- symbolAutoDetect → symbolMode auf FACTION setzen
-    if changedKey == "symbolAutoDetect" and db["symbolAutoDetect"] == true then
-        db["symbolMode"]    = "FACTION"
-        db["player1Symbol"] = ""
-    end
 
     -- Sounds: Master aus → alle Einzel-Sounds aus
     if changedKey == "soundEnabled" and db["soundEnabled"] == false then

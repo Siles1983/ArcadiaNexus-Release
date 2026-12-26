@@ -3,6 +3,7 @@
     Games/ShellGame/ShellGame_Leaderboard.lua
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local LR = ArcadiaNexus.LeaderboardRegistry
 if not LR or not LR.SECTION then return end
 local S  = LR.SECTION
@@ -13,6 +14,5 @@ ArcadiaNexus.RegisterLeaderboard({
     sections = {
         S.GlobalStats("lb_capital", {{fromStats="finalChips",labelKey="lb_max_capital",format="halfChips",valueColor="gold"}}),
         S.StatsWL("lb_rounds"),
-        {type="stats",titleKey="lb_legacy_sessions",difficulties={"easy","normal","hard","default"},rows=S.StatsWL().rows},
     },
 })

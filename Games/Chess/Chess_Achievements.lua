@@ -33,6 +33,7 @@ ArcadiaNexus.RegisterAchievements({
         icon="Interface\\Icons\\Ability_Rogue_Sprint",
         condition = function(data, db)
             if data.gameId ~= "CHESS" or data.result ~= "WIN" then return 0 end
+            if data.resigned then return 0 end  -- Aufgabe des Gegners im Mehrspieler: Nur ein echtes Matt zählt.
             local moves = data.stats and data.stats.moveCount or 999
             if moves <= 8  then return 3 end
             if moves <= 12 then return 2 end

@@ -1,6 +1,7 @@
 -- Darkmoon Pinball – TableDefinition-Registry.
 -- Kein UI. Neue Tische: Register oder Clone, ohne Logic/Engine-Duplikat.
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.DMP_TableRegistry = {}
 local TR = ArcadiaNexus.DMP_TableRegistry
 ArcadiaNexus.DMP_Tables = ArcadiaNexus.DMP_Tables or {}

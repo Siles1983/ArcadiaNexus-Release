@@ -1,7 +1,7 @@
 -- Games/ReactionStrike/Language.lua
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RegisterLocale("REACTIONSTRIKE", "deDE", {
-    game_title         = "Reaction Strike",
 
     diff_easy          = "Einfach",
     diff_normal        = "Normal",
@@ -24,8 +24,9 @@ ArcadiaNexus.RegisterLocale("REACTIONSTRIKE", "deDE", {
     result_slow        = "Gültiger Treffer", -- kein Zeitlimit
 
     penalty_early      = "Zu früh!",
-    penalty_fakeout    = "Falscher Orb!",
+    penalty_fakeout    = "Reingefallen!",
     penalty_wait       = "Warte",
+    decimal_sep        = ",",
 
     btn_start          = "Spiel starten",
     btn_retry          = "Nochmal",
@@ -33,25 +34,23 @@ ArcadiaNexus.RegisterLocale("REACTIONSTRIKE", "deDE", {
 
     fakeout_survived   = "Nicht getäuscht!",
 
-    guide_1            = "Warte auf den blauen Orb und den Text SIGNAL.",
-    guide_2            = "Klick irgendwo im Spielfeld, Leertaste oder Gamepad-A / rechte Schulter reagieren gleichberechtigt.",
-    guide_3            = "Roter Orb und TÄUSCHUNG: Nicht reagieren. Beide Signale haben denselben Ton.",
+    guide_1            = "Warte auf den arkanen Stern und den Text SIGNAL.",
+    guide_2            = "Klick irgendwo auf dem Platz oder Leertaste reagieren gleichberechtigt.",
+    guide_3            = "Flammenschädel und TÄUSCHUNG: Nicht reagieren. Beide Signale haben denselben Ton.",
     guide_4            = "Klick vor dem Signal = Fehlstart und Strafe.",
-    guide_5            = "Normal/Schwer bewegt sich der Orb nur zur Darstellung. Gültige Treffer haben kein Zeitlimit; Top 3 und Bestzeit verwenden aufgerundete echte Millisekunden. Beenden verwirft offene Versuche, ohne Saves.",
+    guide_5            = "Normal/Schwer bewegen sich Stern und Schädel nur zur Darstellung. Gültige Treffer haben kein Zeitlimit; Top 3 und Bestzeit verwenden aufgerundete echte Millisekunden. Beenden verwirft offene Versuche, ohne Saves.",
 
     box_sounds         = "Sound",
     box_guide          = "Anleitung",
     sound_enabled      = "Sound aktiviert",
-    sound_signal       = "Orb erscheint",
+    sound_signal       = "Stern oder Schädel erscheint",
     sound_strike       = "Treffer",
     sound_penalty      = "Fehlstart / Fakeout",
     sound_result       = "Ergebnis",
 
-    btn_reset          = "Reset",
 })
 
 ArcadiaNexus.RegisterLocale("REACTIONSTRIKE", "enUS", {
-    game_title         = "Reaction Strike",
 
     diff_easy          = "Easy",
     diff_normal        = "Normal",
@@ -74,8 +73,9 @@ ArcadiaNexus.RegisterLocale("REACTIONSTRIKE", "enUS", {
     result_slow        = "Valid strike",
 
     penalty_early      = "Too early!",
-    penalty_fakeout    = "Wrong orb!",
+    penalty_fakeout    = "Fooled!",
     penalty_wait       = "Wait",
+    decimal_sep        = ".",
 
     btn_start          = "Start Game",
     btn_retry          = "Retry",
@@ -83,19 +83,18 @@ ArcadiaNexus.RegisterLocale("REACTIONSTRIKE", "enUS", {
 
     fakeout_survived   = "Not fooled!",
 
-    guide_1            = "Wait for the blue orb and the SIGNAL text.",
-    guide_2            = "Click anywhere in the field, press Space or gamepad A / right shoulder; all inputs are equivalent.",
-    guide_3            = "Red orb and FAKE: Do not react. Both signals use the same sound.",
+    guide_1            = "Wait for the arcane star and the SIGNAL text.",
+    guide_2            = "Click anywhere on the dueling ground or press Space; both inputs are equivalent.",
+    guide_3            = "Flaming skull and FAKE: Do not react. Both signals use the same sound.",
     guide_4            = "Click before signal = false start penalty.",
-    guide_5            = "On Normal/Hard the moving orb is visual only. Valid strikes have no time limit; Top 3 and best time use rounded-up measured milliseconds. Leaving discards open attempts, with no saves.",
+    guide_5            = "On Normal/Hard the movement of star and skull is visual only. Valid strikes have no time limit; Top 3 and best time use rounded-up measured milliseconds. Leaving discards open attempts, with no saves.",
 
     box_sounds         = "Sound",
     box_guide          = "Guide",
     sound_enabled      = "Sound enabled",
-    sound_signal       = "Orb appears",
+    sound_signal       = "Star or skull appears",
     sound_strike       = "Strike",
     sound_penalty      = "False start / Fakeout",
     sound_result       = "Result",
 
-    btn_reset          = "Reset",
 })

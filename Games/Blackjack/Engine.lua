@@ -1,4 +1,5 @@
 -- Fixed blackjack table: stable draws, slot ownership and one result per round.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local E={state="IDLE"}; A.BJ_Engine=E
 local guard=A.TimerGuard.New(); E._timerGuard=guard
@@ -7,8 +8,8 @@ local function Render(method,...)
 end
 local function Sound(key)
     local S=A.BJ_Settings
-    local options={deal="soundOnDeal",flip="soundOnFlip",win="soundOnWin",lose="soundOnLose",chip="soundOnChip"}
-    if S:Get("soundEnabled") and S:Get(options[key]) then PlaySound(({deal=774,flip=774,win=888,lose=847,chip=774})[key],"SFX") end
+    local options={deal="soundOnDeal",flip="soundOnFlip",win="soundOnWin",lose="soundOnLose",bust="soundOnBust",chip="soundOnChip"}
+    if S:Get("soundEnabled") and S:Get(options[key]) then PlaySound(({deal=774,flip=774,win=888,lose=847,bust=846,chip=774})[key],"SFX") end
 end
 function E:_Snapshot()
     if not self.gameState then return true end
@@ -41,14 +42,23 @@ end
 function E:StartGame(config)
     if self.gameState then return false end
     config=type(config)=="table" and config or {}; local S=A.BJ_Settings
-    S:EnsureMigration()
+    S:EnsureSlots()
     local slot=config.slot or 1; local mode=config.mode or "new"
-    if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>3 or (mode~="new" and mode~="continue") then return false end
+    if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>S.MAX_SLOTS or (mode~="new" and mode~="continue") then return false end
     local save=S:LoadSlot(slot); local gs
     if mode=="continue" then
         if not self:CanContinueSave(save) then return false end
         gs=A.BJ_Logic:Copy(save)
     else
+        -- Ein ungebuchtes Ergebnis wird vor dem Überschreiben nachgebucht (PLAN_AUDIT_2026-11-22, G-33, E-AU3):
+        -- Fortsetzen bucht über RetryResult; scheitert das, bleibt der alte Stand offen („Buchung ausstehend“).
+        if save and config.overwrite and save.phase=="RESULT_PENDING" then
+            if self:CanContinueSave(save) then
+                if not self:StartGame({slot=slot,mode="continue"}) then return false end
+                if not self.gameState or self.gameState.phase=="RESULT_PENDING" then return false end
+                self:SaveAndPause(); save=S:LoadSlot(slot)
+            else GH_LogError("Blackjack","Ungebuchtes Ergebnis nicht buchbar, Spielstand wird überschrieben") end
+        end
         local count=config.aiCount or S:Get("aiCount")
         if save and not config.overwrite or type(count)~="number" or count~=math.floor(count) or count<0 or count>2 then return false end
         gs=A.BJ_Logic:NewGameState("table",count,100)
@@ -80,11 +90,6 @@ function E:SetBet(amount)
     self:_Snapshot(); Sound("chip"); Render("UpdateBetDisplay",self.gameState); Render("UpdateActionButtons",self.gameState); return true
 end
 function E:RemoveLastBetOfColor(_,amount) return self:SetBet(-amount) end
-function E:ClearBet()
-    if self.state~="BETTING" then return false end
-    self.gameState.bet2=0; self.gameState.betConfirmed=false; A.BJ_Logic:Sync(self.gameState)
-    self:_Snapshot(); Render("_ClearBetChip"); Render("UpdateBetDisplay",self.gameState); return true
-end
 function E:StartRound()
     if not self.gameState or not A.BJ_Logic:BeginRound(self.gameState) then return false end
     self:_Refresh(); self:_ContinueDeal(); return true
@@ -109,8 +114,10 @@ function E:CanAction(action)
     return self.gameState and not self._busy and A.BJ_Logic:CanAction(self.gameState,action) or false
 end
 function E:_Action(method,key)
+    local hand=self.gameState and self.gameState.activeHand
     if not self:CanAction(key) or not A.BJ_Logic[method](A.BJ_Logic,self.gameState) then return false end
-    self._busy=true; self:_Refresh(); if key~="stand" then Sound("deal") end
+    self._busy=true; self:_Refresh()
+    if self.gameState.handStates[hand]=="bust" then Sound("bust") elseif key~="stand" then Sound("deal") end
     self:_Schedule(0.15,function()
         E._busy=false; E:_Refresh()
         if E.state=="DEALER_TURN" then E:_ContinueDealer() end
@@ -131,8 +138,9 @@ function E:DeclineInsurance()
 end
 function E:_ContinueDealer()
     self:_Schedule(0.35,function()
+        local covered=not E.gameState.dealerRevealed
         local draw=A.BJ_Logic:DealerStep(E.gameState); E:_Refresh()
-        if draw then Sound("deal"); E:_ContinueDealer()
+        if draw then Sound(covered and "flip" or "deal"); E:_ContinueDealer()
         else A.BJ_Logic:SettleRound(E.gameState); E:_Refresh(); E:RetryResult() end
     end)
 end

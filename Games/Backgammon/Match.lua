@@ -1,4 +1,5 @@
 -- Public Match callback contract. No transport or lobby implementation.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A, L = ArcadiaNexus, ArcadiaNexus.BG_Logic
 A.BG_Match = {}
 function A.BG_Match.Options(engine, rng)

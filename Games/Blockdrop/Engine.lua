@@ -1,11 +1,12 @@
 -- Blockdrop: one shared landing operation, bounded gameplay clock and owned saves.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 A.BLD_Engine={state="IDLE",_board=nil,_sessionId=nil,_generation=0}
 local E=A.BLD_Engine
 local GAME_ID="BLOCKDROP"
 local loop=A.GameLoop.Create("ArcadiaNexus_BLD_LoopFrame")
 local SND_PATH="Interface\\AddOns\\ArcadiaNexus\\Games\\Blockdrop\\assets\\sounds\\"
-local sounds={move="move_piece.wav",rotate="rotate_piece.wav",line="line_clear.wav",blockdrop="4_lines_clear.wav",levelup="level_up.wav"}
+local sounds={move="move_piece.ogg",rotate="rotate_piece.ogg",line="line_clear.ogg",blockdrop="4_lines_clear.ogg",levelup="level_up.ogg"}
 local function Sound(key)
     if A.BLD_Settings:Get("snd_"..key) then PlaySoundFile(SND_PATH..sounds[key],"Master") end
 end
@@ -13,22 +14,17 @@ local function Call(method,...)
     local R=A.BLD_Renderer; if R and R[method] then R[method](R,...) end
 end
 function E:Init() end
-function E:EnableKeys(on) if self._keyFrame then self._keyFrame:EnableKeyboard(on) end end
-function E:_setupKeyFrame()
-    if self._keyFrame then return end
-    local R=A.BLD_Renderer; local parent=R and R.frame or UIParent
-    local k=CreateFrame("Frame",nil,parent); k:SetAllPoints(parent); k:EnableKeyboard(false); k:SetPropagateKeyboardInput(true)
-    k:SetScript("OnKeyDown",function(f,key)
-        local mapped=({A=true,LEFT=true,D=true,RIGHT=true,W=true,UP=true,S=true,DOWN=true,SPACE=true,P=true,ESCAPE=true})[key]
-        local focused=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
-        f:SetPropagateKeyboardInput(not (mapped and not focused and (E.state=="PLAYING" or E.state=="PAUSED")))
-        if mapped then E:HandlePlayKey(key) end
-    end)
-    k:SetScript("OnKeyUp",function(_,key) E:HandleKeyUp(key) end)
-    self._keyFrame=k
-end
+-- Tastatur-Frame gehört dem Renderer (PLAN_ARCHITEKTUR_PAKET9 Schritt 3, G-53); die Engine schaltet ihn nur.
+function E:EnableKeys(on) Call("EnableKeys", on) end
+function E:_setupKeyFrame() Call("SetupKeyFrame") end
 function E:_startTick() loop:Start(function(dt) E:_Tick(dt) end,{stateCheck=function() return E.state=="PLAYING" end}) end
 function E:_stopTick() loop:Stop() end
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, P2).
+function E:DialogOpen()
+    local UI = A.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+
 function E:_NeutralizeInput()
     self._blocked=self._blocked or {}
     for token in pairs(self._held or {}) do self._blocked[token]=true end
@@ -66,14 +62,14 @@ function E:SoftDrop()
 end
 function E:HardDrop()
     local b=self._board; if self.state~="PLAYING" or not b then return false end
-    A.BLD_Logic:HardDrop(b); return self:_Land(b.piece)
+    A.BLD_Logic:HardDrop(b); return self:_Land(b.piece,true)
 end
 function E:_InputDown(token,command)
     self._held,self._blocked=self._held or {},self._blocked or {}
     if self._held[token] then return end
     self._held[token]=command
     if self._blocked[token] then return end
-    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput(); return end
+    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() or self:DialogOpen() then self:_NeutralizeInput(); return end
     if command=="PAUSE" then self:TogglePause(); return
     elseif command=="EXIT" then self:StopGame(); return end
     if self.state~="PLAYING" then self._blocked[token]=true; return end
@@ -93,11 +89,6 @@ function E:HandleKeyUp(token)
         local opposite=self._moveDir=="LEFT" and "RIGHT" or "LEFT"
         self._moveDir=self:_Held(opposite) and opposite or nil; self._moveRemaining=A.BLD_Logic.MOVE_DELAY
     end
-end
-function E:HandlePadButton(btn,pressed)
-    local command=({PADLEFT="LEFT",PADRIGHT="RIGHT",PADUP="ROTATE",PADDOWN="DOWN",PAD1="DROP",PAD4="PAUSE",PADFORWARD="PAUSE"})[btn]
-    if not command then return end
-    if pressed then self:_InputDown(btn,command) else self:HandleKeyUp(btn) end
 end
 function E:_Save()
     local b=self._board
@@ -161,12 +152,12 @@ function E:_spawnNext()
     self:_GroundChanged(b,false)
     if L:CheckGameOver(b,b.piece) then self:_gameOver() end
 end
-function E:_Land(expected)
+function E:_Land(expected,hard)
     local b=self._board; local L=A.BLD_Logic
     if self.state~="PLAYING" or not b or b.piece~=expected or b.lockedPieceSerial==b.pieceSerial then return false end
     if L:CanPlace(b,b.piece,1,0) then return false end
     b.lockedPieceSerial=b.pieceSerial; self:_NeutralizeInput()
-    L:LockPiece(b,b.piece); local cleared=L:ClearLines(b); local oldLevel=b.level
+    L:LockPiece(b,b.piece); local cleared,rows=L:ClearLines(b); local oldLevel=b.level
     L:AddScore(b,cleared); self:_spawnNext()
     -- Spawn/top-out is fixed and booked before effects, sounds and callbacks.
     local gen=self._generation
@@ -176,12 +167,14 @@ function E:_Land(expected)
     if self._board~=b or self._generation~=gen then return true end
     Call("FullRedraw",b)
     if self._board~=b or self._generation~=gen then return true end
+    Call("ShowLanding",expected,hard,rows,b.level~=oldLevel)
     if cleared>0 then Call("ShowLineFeedback",cleared); A.Engine:Emit("BLD_LINES_CLEARED",{lines=cleared,score=b.score}) end
     return true
 end
 function E:_Tick(dt)
     local b=self._board; if self.state~="PLAYING" or not b then return end
     local L=A.BLD_Logic
+    if self:DialogOpen() then self:_NeutralizeInput(); return end
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput() end
     b.simRemainder=b.simRemainder+math.max(0,math.min(dt or 0,0.1))
     for _=1,12 do
@@ -210,16 +203,18 @@ function E:_Tick(dt)
     end
     Call("UpdateFeedback",math.max(0,math.min(dt or 0,0.1)))
 end
-function E:_tick() self:_Tick(1/120) end
 function E:_gameOver()
     local b=self._board; if not b or b.terminal then return end
     b.terminal=true; self.state="GAMEOVER"; self:_stopTick(); self:_NeutralizeInput(); self:EnableKeys(false)
-    A.BLD_Settings:DeleteSlot(self.activeSlot)
     -- Session bleibt bis SaveAndPause/StopGame, damit der Ergebnisdialog beim Verlassen schließt.
     local data={gameId=GAME_ID,difficulty="normal",ruleVersion=2,runId=b.runId,score=b.score,result="LOSS",
-        legacyContinuation=b.legacyContinuation==true,stats={linesCleared=b.lines}}
-    local S=A.BLD_Settings; S:SavePending(data); A.Engine:Emit("GAME_RESULT",data)
-    if data.processed then S:ClearPending(b.runId) end
+        stats={linesCleared=b.lines}}
+    -- Erst das Ergebnis sichern, dann den Spielstand löschen (Roadmap 1.25, Schritt 2).
+    local S,slot=A.BLD_Settings,self.activeSlot; local saved=S:SavePending(data)
+    if saved then S:DeleteSlot(slot) end
+    A.Engine:Emit("GAME_RESULT",data)
+    if data.processed then S:ClearPending(b.runId); if not saved then S:DeleteSlot(slot) end
+    elseif not saved and GH_LogError then GH_LogError("Blockdrop","Ergebnis nicht gesichert, Spielstand bleibt erhalten") end
     b.resultData=data
     if self._board~=b then return end
     Call("ShowGameOver",b)

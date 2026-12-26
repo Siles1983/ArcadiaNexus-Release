@@ -1,3 +1,4 @@
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 A.GWX_Settings = {}
 local S = A.GWX_Settings

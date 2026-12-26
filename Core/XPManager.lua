@@ -12,8 +12,8 @@
       - Emittet XP_UPDATED und ARCADE_LEVEL_UP
 
     Oeffentliche API:
-      XPManager:GetProfile()           -> ArcadiaNexusDB.profile
-      XPManager:NormalizeProfile()     -> ArcadiaNexusDB.profile
+      XPManager:GetProfile()           -> Profil (über ProfileStore)
+      XPManager:NormalizeProfile()     -> Profil (über ProfileStore)
       XPManager:GetXPRequired(level)   -> number
       XPManager:GetBaseXP(gameId)      -> number  (RegisterGame.xp)
       XPManager:GetTitle(level)        -> string (kanonischer Key)
@@ -243,23 +243,12 @@ local function ClampInt(value, default, minV, maxV)
     return math.floor(value)
 end
 
-function XPM:NormalizeProfile(profile)
+--- Profilwerte in gültige Grenzen bringen. Nur ProfileStore schreibt das Profil (Core/Stores.lua lädt vorher).
+--- (Der frühere Zweig mit übergebenem Profil rief ein nie vorhandenes ProfileStore.Replace auf und ist entfernt.)
+function XPM:NormalizeProfile()
     local PS = ArcadiaNexus.ProfileStore
-    local p
-    if PS then
-        if type(profile) == "table" then
-            PS.Replace(profile)
-        end
-        p = PS.Get()
-    else
-        if not ArcadiaNexusDB then return nil end
-        if type(profile) == "table" then
-            ArcadiaNexusDB.profile = profile
-        elseif type(ArcadiaNexusDB.profile) ~= "table" then
-            ArcadiaNexusDB.profile = {}
-        end
-        p = ArcadiaNexusDB.profile
-    end
+    if not PS then return nil end
+    local p = PS.Get()
     p.level      = ClampInt(p.level, 1, 1, MAX_LEVEL)
     p.xp         = ClampInt(p.xp, 0, 0)
     p.totalXP    = ClampInt(p.totalXP, 0, 0)
@@ -314,15 +303,14 @@ function XPM:HandleGameResult(data)
         return
     end
 
-    local xp = self:CalculateXP(data.gameId, data.difficulty, data.result)
-    -- Spiel des Tages: +25% XP Bonus
+    local isGameOfDay = false
     local CM = ArcadiaNexus.ChallengeManager
     if CM and CM.GetGameOfDay then
         local ok, gid = pcall(function() return CM:GetGameOfDay() end)
-        if ok and gid and gid == data.gameId then
-            xp = math.floor(xp * 1.25)
-        end
+        if not ok then ArcadiaNexus.ReportError("XPManager GetGameOfDay", gid) end
+        isGameOfDay = ok and gid ~= nil and gid == data.gameId
     end
+    local xp = self:CalculateXP(data.gameId, data.difficulty, data.result, isGameOfDay)
     if xp > 0 then
         self:AddXP(xp)
     else
@@ -342,11 +330,19 @@ function XPM:GetBaseXP(gameId)
     return (GR and GR.DEFAULT_BASE_XP) or 10
 end
 
-function XPM:CalculateXP(gameId, difficulty, result)
+--- Spiel des Tages: +25 % vom ungerundeten Wert, mindestens 1 XP. Wer ohne Bonus nichts bekommt, bekommt auch keinen.
+local GAME_OF_DAY_MULTI = 1.25
+
+function XPM:CalculateXP(gameId, difficulty, result, isGameOfDay)
     local base = self:GetBaseXP(gameId)
     local diff = DIFF_MULTI[difficulty and difficulty:lower() or ""] or 1.0
     local res  = RESULT_MULTI[result] or 0
-    return math.floor(base * diff * res)
+    local raw  = base * diff * res
+    local xp   = math.floor(raw)
+    if isGameOfDay and xp > 0 then
+        xp = math.max(xp + 1, math.floor(raw * GAME_OF_DAY_MULTI))
+    end
+    return xp
 end
 
 -- ============================================================

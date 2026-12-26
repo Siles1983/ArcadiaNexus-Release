@@ -3,9 +3,11 @@
     API and consumer contract: docs/Hub/CampaignMap.md.
     Owns presentation only; games supply progress and validate selections.
 ]]
+local ArcadiaNexus = _G.ArcadiaNexus
 local UI = ArcadiaNexus.UI
 
-local PAGE_SIZE = 10
+local MAX_PAGE_SIZE = 10
+local WIDE_W, WIDE_H = 700, 440   -- layout = "wide": Querformat-Karten (z. B. 2:1-Bilder auf 720×500-Canvas)
 local COLS = 5
 local PANEL_W, PANEL_H = 348, 268
 local TILE_W, TILE_H = 54, 62
@@ -66,7 +68,13 @@ function UI.CreateCampaignMap(config)
     assert(type(config.getView) == "function", "CreateCampaignMap: getView is required")
     assert(type(config.onSelect) == "function", "CreateCampaignMap: onSelect is required")
     local illustrated = type(config.getPage) == "function"
-    local panelW, panelH = illustrated and 450 or PANEL_W, illustrated and 450 or PANEL_H
+    local wide = illustrated and config.layout == "wide"
+    local PAGE_SIZE = math.max(1, math.min(MAX_PAGE_SIZE, math.floor(tonumber(config.pageSize) or MAX_PAGE_SIZE)))
+    -- Optional `chapterSize` (Seiten je Kapitel): zusätzliche Tasten « und ». Ohne das Feld bleibt die Karte unverändert.
+    local chapterSize = math.floor(tonumber(config.chapterSize) or 0)
+    if chapterSize < 1 then chapterSize = nil end
+    local panelW = wide and WIDE_W or (illustrated and 450 or PANEL_W)
+    local panelH = wide and WIDE_H or (illustrated and 450 or PANEL_H)
     local tileW, tileH = illustrated and ROUND_SIZE or TILE_W, illustrated and ROUND_SIZE or TILE_H
 
     local frame = CreateFrame("Frame", nil, config.parent)
@@ -92,7 +100,8 @@ function UI.CreateCampaignMap(config)
     subtitle:SetWidth(panelW - 20)
     subtitle:SetTextColor(0.80, 0.80, 0.70)
 
-    local api = { frame = frame, _tiles = {}, _page = 1, _pages = 1, _illustrated = illustrated }
+    local api = { frame = frame, _tiles = {}, _page = 1, _pages = 1, _illustrated = illustrated,
+                  _pageSize = PAGE_SIZE, _panelW = panelW, _panelH = panelH, _title = title }
     local art, lines
     if illustrated then
         art = panel:CreateTexture(nil, "BACKGROUND")
@@ -118,9 +127,7 @@ function UI.CreateCampaignMap(config)
         HideTooltip()
         if api._overlayOpen then
             api._overlayOpen = nil
-            local GI = ArcadiaNexus.GameInput
-            if GI and GI.OnUiOverlayClosed then GI.OnUiOverlayClosed(api._overlayButtons) end
-            api._overlayButtons = nil
+            if UI.PopInputOverlay then UI.PopInputOverlay(frame) end
         end
     end)
 
@@ -205,6 +212,29 @@ function UI.CreateCampaignMap(config)
         pageText:ClearAllPoints(); pageText:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 57, 15)
         action:ClearAllPoints(); action:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -10, 9)
     end
+    local chapterPrev, chapterNext
+    if chapterSize then
+        -- Sprung auf die erste Seite des vorigen bzw. nächsten Kapitels.
+        local function Jump(step)
+            local chapter = math.floor((api._page - 1) / chapterSize) + step
+            api:SetPage(chapter * chapterSize + 1)
+        end
+        chapterPrev = UI.CreateArcadiaButton(panel, "«", 36, 28)
+        chapterPrev:SetScript("OnClick", function() Jump(-1) end)
+        chapterNext = UI.CreateArcadiaButton(panel, "»", 36, 28)
+        chapterNext:SetScript("OnClick", function() Jump(1) end)
+        if illustrated then
+            chapterPrev:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 10, 9)
+            prev:ClearAllPoints(); prev:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 50, 9)
+            pageText:ClearAllPoints(); pageText:SetPoint("BOTTOM", panel, "BOTTOMLEFT", 123, 15)
+            nextPage:ClearAllPoints(); nextPage:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 160, 9)
+            chapterNext:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 200, 9)
+        else
+            chapterPrev:SetPoint("BOTTOM", panel, "BOTTOM", -130, 12)
+            chapterNext:SetPoint("BOTTOM", panel, "BOTTOM", 130, 12)
+        end
+        api._chapterPrev, api._chapterNext = chapterPrev, chapterNext
+    end
     action:Hide()
     action:SetScript("OnClick", function()
         if frame:IsShown() and action:IsShown() and config.onAction then config.onAction() end
@@ -228,15 +258,22 @@ function UI.CreateCampaignMap(config)
         self._page = math.max(1, math.min(self._page, self._pages))
         local first = (self._page - 1) * PAGE_SIZE + 1
         local last = view.padLastPage and self._page * PAGE_SIZE or math.min(count, self._page * PAGE_SIZE)
-        title:SetText(string.format(view.titleFormat or "Level %d–%d", first, last))
+        local titleText = string.format(view.titleFormat or "Level %d–%d", first, last)
         subtitle:SetText(view.subtitle or "")
         pageText:SetText(string.format("%d / %d", self._page, self._pages))
         prev:SetEnabled(self._page > 1)
         nextPage:SetEnabled(self._page < self._pages)
+        if chapterSize then
+            local chapter = math.floor((self._page - 1) / chapterSize)
+            chapterPrev:SetEnabled(chapter > 0)
+            chapterNext:SetEnabled((chapter + 1) * chapterSize < self._pages)
+        end
         local nodes
         if illustrated then
             local page = config.getPage(self._page)
             if type(page) ~= "table" then page = {} end
+            -- Optionaler Seitentitel (z. B. Kapitelname) ersetzt den Levelbereich.
+            if type(page.title) == "string" and page.title ~= "" then titleText = page.title end
             local texture = type(page.texture) == "string" and page.texture ~= "" and page.texture or nil
             art:SetTexture(texture); art:SetShown(texture ~= nil)
             nodes = {}
@@ -250,6 +287,7 @@ function UI.CreateCampaignMap(config)
                 tile:SetPoint("CENTER", panel, "TOPLEFT", nodes[i][1], nodes[i][2])
             end
         end
+        title:SetText(titleText)
         action:SetLabel(view.actionLabel or "")
         action:SetShown(view.actionLabel ~= nil and view.actionLabel ~= "" and config.onAction ~= nil)
 
@@ -297,6 +335,8 @@ function UI.CreateCampaignMap(config)
                         kind = "current"
                     end
                     PaintRound(tile, kind)
+                    -- Optional `special` (z. B. Sternbild-Level): eigener Ring, Zustand bleibt am Knoten sichtbar.
+                    if data.special == true and tile._ring then tile._ring:SetVertexColor(0.78, 0.55, 1, 1) end
                 else
                     tile._text:SetText(unlocked and (data.text or "—") or (data.lockedText or view.lockedText or "—"))
                     tile._subtext:SetText(unlocked and (data.subtext or "") or "")
@@ -342,17 +382,9 @@ function UI.CreateCampaignMap(config)
         self:Refresh(focusLevel)
         gold:Show()
         frame:Show()
-        if illustrated and not self._overlayOpen then
-            local GI = ArcadiaNexus.GameInput
-            if GI and GI.OnUiOverlay then
-                local buttons = {}
-                for _, tile in ipairs(self._tiles) do buttons[#buttons+1] = tile end
-                buttons[#buttons+1], buttons[#buttons+2] = prev, nextPage
-                buttons[#buttons+1] = action
-                self._overlayOpen = true
-                self._overlayButtons = buttons
-                GI.OnUiOverlay(buttons, {onCancel=config.onCancel})
-            end
+        if illustrated and not self._overlayOpen and UI.PushInputOverlay then
+            self._overlayOpen = true
+            UI.PushInputOverlay(frame)
         end
     end
     function api:Hide() frame:Hide(); gold:Hide() end

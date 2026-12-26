@@ -1,3 +1,4 @@
+local ArcadiaNexus = _G.ArcadiaNexus
 local A, L = ArcadiaNexus, ArcadiaNexus.BG_Logic
 A.BG_AI = {}
 local function Value(board,seat,difficulty)

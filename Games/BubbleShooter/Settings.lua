@@ -11,7 +11,8 @@ S.MAX_SLOTS = 3
 S.DB_KEY = "BUBBLESHOOTER"
 -- Bump when a campaign board layout changes in a way that makes paused
 -- snapshots incompatible with the authored/generated level definition.
-S.CAMPAIGN_VERSION = 3
+S.CAMPAIGN_VERSION = 5
+S.RULE_VERSION = 4     -- Ergebnisse und Levelrekorde ab dem Raster 11/10
 
 S.Defaults = {
     difficulty       = "easy",
@@ -70,11 +71,6 @@ function S:AddStat(key, amount)
     db.stats[key] = (db.stats[key] or 0) + (amount or 1)
 end
 
-function S:GetStats()
-    local db = GetDB()
-    return db.stats or {}
-end
-
 local function EnsureSaves(db)
     if not db.saves then db.saves = {} end
     if not db.activeSlot then db.activeSlot = 1 end
@@ -98,8 +94,13 @@ function S:LoadSlot(slot)
     slot = tonumber(slot) or self:GetActiveSlot()
     if slot < 1 or slot > S.MAX_SLOTS then return nil end
     local db = GetDB()
-    EnsureSaves(db)
-    return db.saves[slot]
+    local save = EnsureSaves(db)[slot]
+    -- Neue Level: Fortschritt, Sterne und Zwischenstand der alten Kampagne gelten nicht mehr (Siles, 2026-12-24, AB11).
+    if save and save.layoutVersion ~= S.CAMPAIGN_VERSION then
+        save = self:PackProgress(nil, { diff = save.diff })
+        db.saves[slot] = save
+    end
+    return save
 end
 
 function S:SaveSlot(slot, data)
@@ -157,22 +158,23 @@ function S:ApplyResult(data)
     if data.playMode=="shot" then
         local progress=self:LoadSlot(data.slot) or {}
         local bests=progress.levelBests or {}; progress.levelBests=bests
-        bests[3]=bests[3] or {}; bests[3][data.aiDifficulty]=bests[3][data.aiDifficulty] or {}
+        bests[S.RULE_VERSION]=bests[S.RULE_VERSION] or {}
+        local byDiff=bests[S.RULE_VERSION]; byDiff[data.aiDifficulty]=byDiff[data.aiDifficulty] or {}
         if data.result=="WIN" then
             local best,_,gained=ArcadiaNexus.CampaignProgress.RecordLevel(progress,data.levelIndex,data.stars,
                 {levelCount=100,maxStars=3})
             self:AddStat("totalStars",gained)
-            local old=bests[3][data.aiDifficulty][data.levelIndex] or {}
+            local old=byDiff[data.aiDifficulty][data.levelIndex] or {}
             old.score=math.max(old.score or 0,data.score)
             old.shots=math.min(old.shots or st.shotsUsed,st.shotsUsed)
             old.maxCombo=math.max(old.maxCombo or 1,st.maxCombo)
             old.maxDrop=math.max(old.maxDrop or 0,st.maxDrop)
             old.stars=math.max(old.stars or 0,data.stars)
-            bests[3][data.aiDifficulty][data.levelIndex]=old
+            byDiff[data.aiDifficulty][data.levelIndex]=old
             progress.currentLevel=math.min(100,data.levelIndex+1)
         else progress.currentLevel=data.levelIndex end
         progress.score=0; progress.midGame=nil; progress.runId=nil; progress.paused=false
-        progress.diff=data.aiDifficulty; progress.layoutVersion=3
+        progress.diff=data.aiDifficulty; progress.layoutVersion=S.CAMPAIGN_VERSION
         self:SaveSlot(data.slot,progress)
     end
 end
@@ -183,7 +185,8 @@ end
 function S:FlushResults()
     local db=GetDB()
     for id,data in pairs(db.pendingResults or {}) do
-        ArcadiaNexus.Engine:Emit("GAME_RESULT",data)
-        if data.processed then db.pendingResults[id]=nil end
+        local current=data.ruleVersion==S.RULE_VERSION
+        if current then ArcadiaNexus.Engine:Emit("GAME_RESULT",data) end
+        if data.processed or not current then db.pendingResults[id]=nil end
     end
 end

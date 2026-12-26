@@ -14,7 +14,7 @@
         delegieren automatisch an EventBus (siehe Engine.lua).
 ]]
 
-ArcadiaNexus = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.EventBus = {}
 
 local EventBus = ArcadiaNexus.EventBus

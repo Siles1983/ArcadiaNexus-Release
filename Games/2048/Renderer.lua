@@ -1,182 +1,116 @@
 --[[
     ArcadiaNexus
     Games/2048/Renderer.lua
-    Version: 2.1.0
+    Braustube der Pandaren (docs/GDD/2048/01_GDD.md, Maße und Farben: 02_CODEX_Auftrag_Stilprobe.md)
 
-    Layout-Strategie:
-      - Panel-großer Lifecycle-Container mit zentriertem 600x498 Design-Canvas
-      - Alle Elemente per CENTER-Ankern positioniert
-      - Spielfeld oben-mittig, Controls unten in fester Leiste
-      - Border einmalig als OVERLAY-Textur über dem Spielfeld
-      - Logo via UI.CreateGameLogo
+    Aufbau von hinten nach vorn: Braustube mit Tresen (tdg_brewery), Mulden, Kacheln (Grund, Schein, Schild, Gefäß, Zahl),
+    Effekte, Braumeister, Rahmen, Kopfzeile. Speichermenü und Dialoge liegen darüber.
+
+    Zwei Taktgeber: _animation bewegt die Kacheln eines Zugs und ist nach 0,22 s fertig, so lange sperrt die Engine die
+    Eingabe. Schaum und Schein laufen auf _fxFrame und dürfen den nächsten Zug überdauern.
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.TDG_Renderer = {}
 local Renderer = ArcadiaNexus.TDG_Renderer
 
--- ============================================================
--- CFG – alle Layout-Konstanten zentral (Upvalue-Limit: max 60)
--- ============================================================
+local Animate, StopAnimation = ArcadiaNexus.GameLoop.Animate, ArcadiaNexus.GameLoop.StopAnimation
+local _dialogGuard = ArcadiaNexus.TimerGuard.New()
+local _moodGuard   = ArcadiaNexus.TimerGuard.New()
 
 local CFG = {
-    -- Spielfeld
-    field_w      = 450,
-    field_h      = 450,
-    field_ofs_x  = 0,
-    field_ofs_y  = 5,
-
-    -- Border
-    border_w     = 790,
-    border_h     = 545,
-    border_ofs_x = 0,
-    border_ofs_y = 11,
-
-    -- Hintergrund (eigene Maße, unabhängig vom Rahmen)
-    bg_w         = 750,
-    bg_h         = 500,
-    bg_ofs_x     = 0,
-    bg_ofs_y     = 0,
-    bg_alpha     = 1.0,
-
-    -- Logo (IDLE)
-    logo_w       = 452,
-    logo_h       = 432,
-    logo_ofs_x   = 0,
-    logo_ofs_y   = 10,
-
-    -- HUD: Punkte / Highscore (Canvas, unabhängig)
-    hud_score_w     = 180,
-    hud_score_h     = 28,
-    hud_score_x     = -135,
-    hud_score_y     = 241,
-    hud_score_alpha = 0.75,
-    hud_best_w      = 180,
-    hud_best_h      = 28,
-    hud_best_x      = 135,
-    hud_best_y      = 241,
-    hud_best_alpha  = 0.75,
-
-    -- Controls-Widgets
-    dd_w         = 120,
-    btn_w        = 144,
-    btn_h        = 32,
+    -- Öffnung des Fensters auf der Leinwand, alle Lagen darunter gelten in der Öffnung
+    field_x     = 20,
+    field_y     = 36,
+    field_w     = 560,
+    field_h     = 436,
+    board_x     = 8,             -- Tresen, ins Bild der Braustube gemalt
+    board_y     = 10,
+    board       = 416,
+    gap         = 6,
+    sign_x      = 492,           -- Schilder: Mitte
+    sign_w      = 116,
+    sign_h      = 40,
+    score_y     = 30,
+    best_y      = 76,
+    top_y       = 130,
+    top_h       = 56,
+    top_icon    = 46,
+    brewer_x    = 494,           -- Braumeister: Mitte und Unterkante des Bilds, so stehen die Füße bei y 324 auf dem Podest
+    brewer_y    = 329,
+    brewer      = 130,
+    breath      = 0.02,
+    breath_time = 3.2,
+    slide_time  = 0.12,          -- Gleiten, danach settle_time für neue und verschmolzene Gefäße: zusammen die Sperre der Engine
+    settle_time = 0.10,
+    tilt        = math.rad(6),
+    slosh       = math.rad(4),
+    hop         = 0.08,          -- Hüpfen nach dem Verschmelzen, Anteil der Kachel
+    drop        = 8,
+    foam        = 10,            -- höchstens so viele Verschmelzungen je Zug (5 × 5: zwei je Reihe)
+    foam_time   = 0.25,
+    glow_time   = 0.6,
+    lantern_x   = 0.82,          -- Laterne im Bild des Riesenfasses
+    lantern_y   = 0.58,
+    joy_time    = 1.5,
+    shade       = 0.35,
+    shade_time  = 0.4,
+    win_in      = 1.2,           -- so viel später kommt der Dialog; gebucht ist dann längst
+    loss_in     = 1.0,
+    head_y      = 235,           -- Mitte der Kopfzeile, ab Mitte der Leinwand
+    logo        = 300,
+    frame_w     = 620,
+    frame_h     = 514,
+    dd_w        = 120,
+    btn_w       = 144,
+    btn_h       = 32,
 }
 
-
--- ============================================================
--- LAYOUT-KONSTANTEN (hier anpassen)
--- ============================================================
-
--- Spielfeld
-
--- Border über dem Spielfeld
-
--- Logo im Spielfeld (IDLE-Zustand)
-
--- Score-Boxen (relativ zum Spielfeld-CENTER)
-
--- ============================================================
--- FARB-THEMEN
--- ============================================================
-
-local THEMES = {
-    CLASSIC = {
-        name = "Classic (Orange)", boardBg = {0.44,0.40,0.36}, slotBg = {0.58,0.53,0.49},
-        tiles = {
-            [2]    = {bg={0.93,0.89,0.85}, fg={0.47,0.43,0.40}},
-            [4]    = {bg={0.93,0.88,0.78}, fg={0.47,0.43,0.40}},
-            [8]    = {bg={0.95,0.69,0.47}, fg={1.00,0.97,0.92}},
-            [16]   = {bg={0.96,0.58,0.39}, fg={1.00,0.97,0.92}},
-            [32]   = {bg={0.96,0.49,0.37}, fg={1.00,0.97,0.92}},
-            [64]   = {bg={0.96,0.37,0.23}, fg={1.00,0.97,0.92}},
-            [128]  = {bg={0.93,0.81,0.45}, fg={1.00,0.97,0.92}},
-            [256]  = {bg={0.93,0.80,0.38}, fg={1.00,0.97,0.92}},
-            [512]  = {bg={0.93,0.78,0.31}, fg={1.00,0.97,0.92}},
-            [1024] = {bg={0.93,0.77,0.25}, fg={1.00,0.97,0.92}},
-            [2048] = {bg={1.00,0.84,0.00}, fg={1.00,1.00,1.00}},
-            [4096] = {bg={1.00,0.92,0.50}, fg={1.00,1.00,1.00}},
-        },
-    },
-    HORDE = {
-        name = "Horde (Rot/Gold)", boardBg = {0.25,0.08,0.08}, slotBg = {0.35,0.12,0.12},
-        tiles = {
-            [2]    = {bg={0.55,0.18,0.18}, fg={1.00,0.90,0.80}},
-            [4]    = {bg={0.65,0.22,0.22}, fg={1.00,0.90,0.80}},
-            [8]    = {bg={0.78,0.28,0.18}, fg={1.00,0.95,0.85}},
-            [16]   = {bg={0.88,0.32,0.18}, fg={1.00,0.95,0.85}},
-            [32]   = {bg={0.90,0.35,0.10}, fg={1.00,0.95,0.85}},
-            [64]   = {bg={0.95,0.38,0.05}, fg={1.00,0.95,0.85}},
-            [128]  = {bg={0.85,0.65,0.10}, fg={0.20,0.08,0.08}},
-            [256]  = {bg={0.90,0.72,0.10}, fg={0.20,0.08,0.08}},
-            [512]  = {bg={0.95,0.78,0.12}, fg={0.20,0.08,0.08}},
-            [1024] = {bg={0.98,0.84,0.15}, fg={0.20,0.08,0.08}},
-            [2048] = {bg={1.00,0.92,0.20}, fg={0.20,0.08,0.08}},
-            [4096] = {bg={1.00,0.96,0.40}, fg={0.10,0.04,0.04}},
-        },
-    },
-    ALLIANCE = {
-        name = "Allianz (Blau/Silber)", boardBg = {0.10,0.15,0.30}, slotBg = {0.15,0.22,0.42},
-        tiles = {
-            [2]    = {bg={0.60,0.70,0.90}, fg={0.10,0.15,0.35}},
-            [4]    = {bg={0.50,0.62,0.88}, fg={0.10,0.15,0.35}},
-            [8]    = {bg={0.35,0.50,0.88}, fg={1.00,1.00,1.00}},
-            [16]   = {bg={0.28,0.42,0.85}, fg={1.00,1.00,1.00}},
-            [32]   = {bg={0.22,0.35,0.82}, fg={1.00,1.00,1.00}},
-            [64]   = {bg={0.18,0.28,0.78}, fg={1.00,1.00,1.00}},
-            [128]  = {bg={0.70,0.78,0.85}, fg={0.10,0.15,0.30}},
-            [256]  = {bg={0.78,0.84,0.90}, fg={0.10,0.15,0.30}},
-            [512]  = {bg={0.85,0.90,0.95}, fg={0.10,0.15,0.30}},
-            [1024] = {bg={0.90,0.94,0.98}, fg={0.10,0.15,0.30}},
-            [2048] = {bg={1.00,0.96,0.70}, fg={0.10,0.15,0.30}},
-            [4096] = {bg={1.00,0.98,0.80}, fg={0.05,0.10,0.20}},
-        },
-    },
-    NIGHTELF = {
-        name = "Nachtelf (Lila/Grün)", boardBg = {0.08,0.05,0.18}, slotBg = {0.14,0.08,0.28},
-        tiles = {
-            [2]    = {bg={0.35,0.20,0.55}, fg={0.90,0.80,1.00}},
-            [4]    = {bg={0.42,0.25,0.65}, fg={0.90,0.80,1.00}},
-            [8]    = {bg={0.20,0.55,0.35}, fg={0.90,1.00,0.90}},
-            [16]   = {bg={0.18,0.62,0.38}, fg={0.90,1.00,0.90}},
-            [32]   = {bg={0.55,0.20,0.65}, fg={1.00,0.90,1.00}},
-            [64]   = {bg={0.65,0.15,0.75}, fg={1.00,0.90,1.00}},
-            [128]  = {bg={0.20,0.75,0.45}, fg={0.05,0.15,0.10}},
-            [256]  = {bg={0.25,0.82,0.50}, fg={0.05,0.15,0.10}},
-            [512]  = {bg={0.78,0.35,0.90}, fg={1.00,0.95,1.00}},
-            [1024] = {bg={0.85,0.42,0.95}, fg={1.00,0.95,1.00}},
-            [2048] = {bg={0.55,0.95,0.65}, fg={0.05,0.20,0.10}},
-            [4096] = {bg={0.70,1.00,0.78}, fg={0.05,0.20,0.10}},
-        },
-    },
-    GOBLIN = {
-        name = "Goblin (Grün/Gelb)", boardBg = {0.08,0.18,0.05}, slotBg = {0.12,0.26,0.08},
-        tiles = {
-            [2]    = {bg={0.38,0.62,0.22}, fg={0.05,0.15,0.05}},
-            [4]    = {bg={0.44,0.70,0.25}, fg={0.05,0.15,0.05}},
-            [8]    = {bg={0.55,0.78,0.10}, fg={0.05,0.15,0.05}},
-            [16]   = {bg={0.65,0.85,0.10}, fg={0.05,0.15,0.05}},
-            [32]   = {bg={0.78,0.88,0.08}, fg={0.05,0.15,0.05}},
-            [64]   = {bg={0.88,0.90,0.05}, fg={0.05,0.15,0.05}},
-            [128]  = {bg={0.95,0.85,0.10}, fg={0.05,0.15,0.05}},
-            [256]  = {bg={0.98,0.78,0.08}, fg={0.05,0.10,0.05}},
-            [512]  = {bg={1.00,0.70,0.05}, fg={0.05,0.10,0.05}},
-            [1024] = {bg={1.00,0.60,0.02}, fg={0.05,0.10,0.05}},
-            [2048] = {bg={1.00,0.92,0.00}, fg={0.05,0.10,0.05}},
-            [4096] = {bg={1.00,0.96,0.30}, fg={0.03,0.08,0.03}},
-        },
-    },
+-- Lagen in der Kachel je Brettgröße: Gefäß (quadratisch) und Schild ab der Ecke links oben, Schrift bis 4, 5 und 6 Ziffern
+local LAYOUT = {
+    [3] = { vessel = 96, vx = 17, sw = 96, sh = 34, sx = 17, sy = 92, font = { 26, 26, 22 } },
+    [4] = { vessel = 70, vx = 13, sw = 70, sh = 25, sx = 13, sy = 68, font = { 20, 18, 15 } },
+    [5] = { vessel = 55, vx = 10, sw = 56, sh = 20, sx = 10, sy = 53, font = { 16, 14, 12 } },
 }
 
-local function GetActiveTheme()
-    local S  = _G.ArcadiaNexus and _G.ArcadiaNexus.TDG_Settings
-    local id = (S and S:Get("colorTheme")) or "CLASSIC"
-    return THEMES[id] or THEMES.CLASSIC
-end
+local LEGEND = 4096              -- ab hier das goldene Fass, sein Schein wächst mit jeder Stufe
 
-local function GetTileColor(value)
-    local theme = GetActiveTheme()
-    return theme.tiles[value] or {bg={0.50,0.20,0.60}, fg={1,1,1}}
+-- Farbe des Kachelgrunds je Stufe, von hellem Bambus bis Rotholz
+local TINTS = {
+    [2]    = { 0.918, 0.851, 0.659 },
+    [4]    = { 0.894, 0.796, 0.573 },
+    [8]    = { 0.871, 0.737, 0.494 },
+    [16]   = { 0.847, 0.678, 0.424 },
+    [32]   = { 0.816, 0.612, 0.361 },
+    [64]   = { 0.784, 0.549, 0.314 },
+    [128]  = { 0.745, 0.486, 0.275 },
+    [256]  = { 0.698, 0.424, 0.243 },
+    [512]  = { 0.651, 0.369, 0.220 },
+    [1024] = { 0.604, 0.314, 0.196 },
+    [2048] = { 0.557, 0.263, 0.176 },
+    [4096] = { 0.494, 0.227, 0.204 },
+}
+local INK = { 0.165, 0.086, 0.047 }
+
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+local ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\2048\\assets\\"
+local LOGO  = ASSET .. "tdg_logo"
+local FONT  = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+
+local function VesselArt(value) return string.format("tdg_v%04d", math.min(value, LEGEND)) end
+
+local PRELOAD = { "tdg_tile", "tdg_sign", "tdg_slot", "tdg_fx_foam", "tdg_fx_glow", "tdg_brewer_calm", "tdg_brewer_joy", "tdg_brewer_shock" }
+for step = 1, 12 do PRELOAD[#PRELOAD + 1] = VesselArt(2 ^ step) end
+
+local function Text() return ArcadiaNexus.GetLocaleTable("2048") end
+local function Reduced() return ArcadiaNexus.TDG_Settings:Get("reducedMotion") end
+
+local function SetArt(tex, name) tex:SetTexture(ASSET .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    if name then SetArt(tex, name) end
+    return tex
 end
 
 local function CreateTilePool()
@@ -186,23 +120,24 @@ local function CreateTilePool()
         create = function(poolParent)
             poolParentRef = poolParent
             local tf = CreateFrame("Frame", nil, poolParent)
-            local bgTex = tf:CreateTexture(nil, "ARTWORK")
-            bgTex:SetTexture("Interface\\Buttons\\WHITE8X8")
-            bgTex:SetAllPoints(tf)
-            local lbl = tf:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-            lbl:SetPoint("CENTER")
-            lbl:SetJustifyH("CENTER")
-            tf._bgTex = bgTex
-            tf._label = lbl
+            tf._ground = Art(tf, "BACKGROUND", "tdg_tile")
+            tf._ground:SetAllPoints(tf)
+            tf._glow = Art(tf, "BORDER", "tdg_fx_glow")
+            tf._glow:SetBlendMode("ADD")
+            tf._glow:Hide()
+            tf._sign = Art(tf, "BORDER", "tdg_sign", 1)
+            tf._vessel = Art(tf, "ARTWORK")
+            tf._label = tf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            tf._label:SetPoint("CENTER", tf._sign, "CENTER", 0, 0)
+            tf._label:SetShadowOffset(0, 0)
+            tf._label:SetTextColor(INK[1], INK[2], INK[3], 1)
             return tf
         end,
         onRelease = function(tf)
             tf:Hide()
             tf:SetAlpha(1)
-            tf:SetScale(1)
             tf:ClearAllPoints()
-            if tf._bgTex then tf._bgTex:SetVertexColor(0, 0, 0, 0) end
-            if tf._label then tf._label:SetText("") end
+            tf._label:SetText("")
             if poolParentRef then tf:SetParent(poolParentRef) end
         end,
     })
@@ -215,19 +150,12 @@ local function CreateSlotPool()
         create = function(poolParent)
             poolParentRef = poolParent
             local f = CreateFrame("Frame", nil, poolParent)
-            local tex = f:CreateTexture(nil, "BACKGROUND")
-            tex:SetTexture("Interface\\Buttons\\WHITE8X8")
-            tex:SetAllPoints(f)
-            f._slotTex = tex
+            Art(f, "BACKGROUND", "tdg_slot"):SetAllPoints(f)
             return f
         end,
         onRelease = function(f)
             f:Hide()
             f:ClearAllPoints()
-            if f._slotTex then
-                f._slotTex:SetTexture("Interface\\Buttons\\WHITE8X8")
-                f._slotTex:SetVertexColor(1, 1, 1, 1)
-            end
             if poolParentRef then f:SetParent(poolParentRef) end
         end,
     })
@@ -237,29 +165,25 @@ end
 -- STATE
 -- ============================================================
 
-Renderer.frame        = nil
-Renderer._canvas      = nil
+Renderer.frame          = nil
+Renderer._canvas        = nil
 Renderer._controlsFrame = nil
-Renderer._fieldFrame  = nil
-Renderer._borderFrame = nil
-Renderer._borderTex   = nil
-Renderer._logoTex     = nil
-Renderer.keyFrame     = nil
-Renderer.state        = "IDLE"
-Renderer.selectedSize = 4
-Renderer.boardSize    = 4
-Renderer.cellPx       = 0
-Renderer.tiles        = {}
-Renderer.emptySlots   = {}
-Renderer.boardBg      = nil
-Renderer.scoreFS      = nil
-Renderer.bestFS       = nil
-Renderer._scoreBox    = nil
-Renderer._bestBox     = nil
-Renderer._goldGrid    = nil
-Renderer._startBtn    = nil
-Renderer._animation = ArcadiaNexus.GameLoop.Create(nil)
-Renderer._exitBtn = nil
+Renderer._fieldFrame    = nil
+Renderer._board         = nil
+Renderer._borderFrame   = nil
+Renderer._logoTex       = nil
+Renderer.keyFrame       = nil
+Renderer.state          = "IDLE"
+Renderer.selectedSize   = 4
+Renderer.boardSize      = 4
+Renderer.cellPx         = 0
+Renderer.tiles          = {}
+Renderer.emptySlots     = {}
+Renderer._highest       = 0      -- höchstes gezeigtes Gefäß; gefeiert wird nur ein Anstieg während eines Zugs
+Renderer._fx            = {}     -- laufende Effekte
+Renderer._startBtn      = nil
+Renderer._exitBtn       = nil
+Renderer._animation     = ArcadiaNexus.GameLoop.Create(nil)
 
 -- ============================================================
 -- INIT
@@ -271,74 +195,41 @@ function Renderer:Init()
     if not ArcadiaNexus.TDG_Logic:GetDifficulty(self.selectedSize) then self.selectedSize = 4 end
     self:_CreateMainFrame()
     self:_CreateFieldFrame()
-    self:_CreateBackground()
-    self:_CreateBorderTex()
-    self:_CreateLogo()
-    self:_CreateScoreBoxes()
+    self:_CreateBorderFrame()
+    self:_CreateSigns()
+    self:_CreateBrewer()
     self:_CreateControls()
     self:_CreateKeyFrame()
     self:EnterIdleState()
     local Bus = ArcadiaNexus.Engine
     Bus:On("TDG_GAME_STARTED", function(state)
         Renderer.state = "PLAYING"
-        Renderer._slotMenu:Hide()
-        ArcadiaNexus.UI.HideResultDialog(Renderer._fieldFrame)
-        Renderer:RenderBoard(state)
-        Renderer:UpdateScore(state)
-        Renderer:RefreshControls()
-        Renderer._scoreBox:Show()
-        Renderer._bestBox:Show()
-        Renderer._goldGrid:Show()
+        Renderer:_ShowGame(state)
         Renderer.keyFrame:EnableKeyboard(true)
     end)
     Bus:On("TDG_BOARD_UPDATED", function(state)
         Renderer:AnimateBoard(state)
         Renderer:UpdateScore(state)
     end)
-    Bus:On("TDG_WIN_PROMPT", function(state, result)
-        Renderer:ShowGameOverOverlay(state, result)
-    end)
-    Bus:On("TDG_GAME_OVER", function(state, result)
-        Renderer:ShowGameOverOverlay(state, result)
-    end)
+    Bus:On("TDG_WIN_PROMPT", function(state, result) Renderer:_Finish(state, result) end)
+    Bus:On("TDG_GAME_OVER", function(state, result) Renderer:_Finish(state, result) end)
     Bus:On("TDG_GAME_CONTINUED", function(state)
         Renderer.state = "PLAYING"
+        Renderer:_StopEffects()
+        Renderer:_SetMood("calm")
         Renderer:UpdateBoard(state)
         Renderer:RefreshControls()
         Renderer.keyFrame:EnableKeyboard(true)
     end)
-    Bus:On("TDG_RESULT_FAILED", function()
-        Renderer.state = "RESULT_PENDING"
-        Renderer._slotMenu:Hide()
-        Renderer:_CancelAnimation()
-        local E = ArcadiaNexus.TDG_Engine
-        if E.activeGame then
-            Renderer:RenderBoard(E.activeGame:GetBoardState())
-            Renderer:UpdateScore(E.activeGame:GetBoardState())
-        end
-        Renderer:RefreshControls()
-        Renderer._scoreBox:Show()
-        Renderer._bestBox:Show()
-        Renderer._goldGrid:Show()
-        Renderer.keyFrame:EnableKeyboard(false)
-        local L = ArcadiaNexus.GetLocaleTable("2048")
-        ArcadiaNexus.UI.ShowArcadeResult(Renderer._fieldFrame, {
-            title = L.result_pending, result = "WIN", xp = 0, L = L,
-            lines = { L.result_retry_hint },
-            buttons = {
-                {label=L.btn_retry_result, onClick=function() ArcadiaNexus.TDG_Engine:RetryResult() end},
-                {label=L.btn_pause, onClick=function() ArcadiaNexus.TDG_Engine:SaveAndPause(); Renderer:ShowSlotMenu() end},
-            },
-        })
-    end)
+    Bus:On("TDG_RESULT_FAILED", function() Renderer:_ShowPendingResult() end)
     Bus:On("TDG_APPEARANCE_CHANGED", function()
         local E = ArcadiaNexus.TDG_Engine
-        if E.activeGame then Renderer:RenderBoard(E.activeGame:GetBoardState()) end
+        if E.activeGame then Renderer:UpdateBoard(E.activeGame:GetBoardState()) end
+        Renderer:_SetBreath(Renderer.state == "IDLE")
         Renderer:RefreshControls()
     end)
     Bus:On("TDG_GAME_STOPPED", function() Renderer:EnterIdleState() end)
 end
-
 
 -- ============================================================
 -- FRAME-AUFBAU
@@ -346,8 +237,8 @@ end
 
 function Renderer:_CreateMainFrame()
     if self.frame then return end
-    if _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel then
-        local gamesPanel = _G.ArcadiaNexusUI.GetGamesPanel()
+    if ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel then
+        local gamesPanel = ArcadiaNexus.UI.Hub.GetGamesPanel()
         local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
             outerName = "ArcadiaNexus_2048_Container",
             designW   = 600,
@@ -362,7 +253,7 @@ function Renderer:_CreateMainFrame()
         end
 
         container:SetScript("OnHide", function()
-            Renderer:_CancelAnimation()
+            Renderer:_StopEffects()
             if Renderer._slotMenu then Renderer._slotMenu:Hide() end
             local E = ArcadiaNexus.TDG_Engine
             if E.activeGame and not E._sessionId then E:StopGame() end
@@ -377,84 +268,156 @@ end
 
 function Renderer:_CreateFieldFrame()
     if self._fieldFrame then return end
-    local canvas = self._canvas
-    local ff = CreateFrame("Frame", nil, canvas, "BackdropTemplate")
-    ff:SetSize(CFG.field_w, CFG.field_h)
-    -- Mittig im GamesPanel, leicht nach oben verschoben
-    ff:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    ff:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-    ff:SetBackdropColor(0.44, 0.40, 0.36, 1)
-    ff:SetBackdropBorderColor(0, 0, 0, 0)
-    self._fieldFrame = ff
-end
+    local field = CreateFrame("Frame", nil, self._canvas)
+    field:SetSize(CFG.field_w, CFG.field_h)
+    field:SetPoint("TOPLEFT", self._canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    self._fieldFrame = field
 
-function Renderer:_CreateBackground()
-    local ff = self._fieldFrame
-    if not ff then return end
-    local tex = ff:CreateTexture(nil, "BACKGROUND", nil, -1)
-    tex:SetTexture("Interface\\AddOns\\ArcadiaNexus\\Games\\2048\\assets\\background\\background_2048")
-    tex:SetSize(CFG.bg_w, CFG.bg_h)
-    tex:SetPoint("CENTER", ff, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    tex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = tex
-end
+    -- Vorab laden: Alle Bilder liegen einmal verdeckt hinter der deckenden Braustube, so wartet kein Wechsel auf eine Datei.
+    for _, name in ipairs(PRELOAD) do
+        local tex = Art(field, "BACKGROUND", name, -8)
+        tex:SetSize(64, 64)
+        tex:SetPoint("CENTER", field, "CENTER", 0, 0)
+    end
+    Art(field, "BACKGROUND", "tdg_brewery", 0):SetAllPoints(field)
 
-function Renderer:_CreateBorderTex()
-    -- Border-Frame: eigener Frame eine Ebene über _fieldFrame
-    -- Kachel-Frames (CreateFrame-Kinder von _fieldFrame) liegen sonst über
-    -- reinen Texturen des Parent — daher braucht der Border einen eigenen Frame
-    -- mit explizit höherem FrameLevel.
-    local ff = self._fieldFrame
-    local borderFrame = CreateFrame("Frame", nil, self._canvas)
-    borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    borderFrame:SetPoint("CENTER", ff, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    borderFrame:SetFrameLevel(ff:GetFrameLevel() + 10)
+    self._logoTex = ArcadiaNexus.UI.CreateGameLogo(field, LOGO, {
+        w = CFG.logo, h = CFG.logo, x = CFG.board_x + CFG.board / 2 - CFG.field_w / 2,
+        y = CFG.field_h / 2 - CFG.board_y - CFG.board / 2,
+    })
 
-    local tex = borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetTexture("Interface\\AddOns\\ArcadiaNexus\\Games\\2048\\assets\\border\\border_2048")
-    tex:SetAllPoints(borderFrame)
+    local board = CreateFrame("Frame", nil, field)
+    board:SetSize(CFG.board, CFG.board)
+    board:SetPoint("TOPLEFT", field, "TOPLEFT", CFG.board_x, -CFG.board_y)
+    board:SetFrameLevel(field:GetFrameLevel() + 1)
+    board:Hide()
+    self._board = board
 
-    self._borderFrame = borderFrame
-    self._borderTex   = tex
-
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateGoldGridFrame then
-        self._goldGrid = UI.CreateGoldGridFrame(self._canvas, ff)
+    local fx = CreateFrame("Frame", nil, board)
+    fx:SetAllPoints(board)
+    fx:SetFrameLevel(field:GetFrameLevel() + 6)
+    self._fxFrame = fx
+    self._shade = fx:CreateTexture(nil, "BACKGROUND")
+    self._shade:SetTexture(WHITE)
+    self._shade:SetVertexColor(0.05, 0.02, 0.01, 1)
+    self._shade:SetAllPoints(fx)
+    self._shade:Hide()
+    self._foam = { next = 1 }
+    for i = 1, CFG.foam do
+        self._foam[i] = Art(fx, "ARTWORK", "tdg_fx_foam")
+        self._foam[i]:Hide()
+    end
+    self._shine, self._lantern = Art(fx, "OVERLAY", "tdg_fx_glow"), Art(fx, "OVERLAY", "tdg_fx_glow", 1)
+    for _, tex in ipairs({ self._shine, self._lantern }) do
+        tex:SetBlendMode("ADD")
+        tex:Hide()
     end
 end
 
-function Renderer:_CreateLogo()
-    local UI = ArcadiaNexus.UI
-    self._logoTex = UI.CreateGameLogo(
-        self._fieldFrame,
-        "Interface\\AddOns\\ArcadiaNexus\\Games\\2048\\assets\\logo\\logo_2048",
-        { w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_ofs_x, y = CFG.logo_ofs_y }
-    )
-end
-
-function Renderer:_CreateScoreBoxes()
+--- Rahmen um das ganze Fenster: außerhalb der Öffnung deckend, die Kopfzeile steht im oberen Band.
+function Renderer:_CreateBorderFrame()
+    if self._borderFrame then return end
     local canvas = self._canvas
-    local UI = ArcadiaNexus.UI
-    local L  = ArcadiaNexus.GetLocaleTable("2048")
-    if not canvas or not UI or not UI.CreateHudStatBox then return end
+    local bf = CreateFrame("Frame", nil, canvas)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+    bf:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 10)
+    self._borderFrame = bf
+    Art(bf, "ARTWORK", "tdg_frame"):SetAllPoints(bf)
 
-    self._scoreBox, self.scoreFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_score_w, h = CFG.hud_score_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_score_x, y = CFG.hud_score_y,
-        alpha = CFG.hud_score_alpha,
-        text = (L["score_label"] or "Punkte") .. ": 0",
-        shown = false,
-    })
-    self._bestBox, self.bestFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_best_w, h = CFG.hud_best_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_best_x, y = CFG.hud_best_y,
-        alpha = CFG.hud_best_alpha,
-        text = (L["best_label"] or "Highscore") .. ": 0",
-        shown = false,
-    })
+    self._headFS = bf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    self._headFS:SetPoint("CENTER", canvas, "CENTER", 0, CFG.head_y)
+    self._headFS:SetWidth(CFG.field_w)
 end
+
+-- ============================================================
+-- SCHILDER
+-- ============================================================
+
+function Renderer:_CreateSigns()
+    if self._scoreBox then return end
+    local field, UI = self._fieldFrame, ArcadiaNexus.UI
+    local function Sign(y, h)
+        return UI.CreateHudStatBox(field, {
+            w = CFG.sign_w, h = h, point = "CENTER", relativePoint = "TOPLEFT",
+            x = CFG.sign_x, y = -y, alpha = 0.75, shown = false,
+        })
+    end
+    self._scoreBox, self.scoreFS = Sign(CFG.score_y, CFG.sign_h)
+    self._bestBox, self.bestFS = Sign(CFG.best_y, CFG.sign_h)
+    self._topBox, self._topFS = Sign(CFG.top_y, CFG.top_h)
+    self._topIcon = Art(self._topBox, "ARTWORK")
+    self._topIcon:SetSize(CFG.top_icon, CFG.top_icon)
+    self._topIcon:SetPoint("LEFT", self._topBox, "LEFT", 6, 1)
+    self._topFS:ClearAllPoints()
+    self._topFS:SetPoint("CENTER", self._topBox, "CENTER", CFG.top_icon / 2, 0)
+end
+
+function Renderer:_ShowSigns(on)
+    for _, box in ipairs({ self._scoreBox, self._bestBox, self._topBox }) do
+        if on then box:Show() else box:Hide() end
+    end
+end
+
+function Renderer:UpdateScore(state)
+    local L, Score = Text(), ArcadiaNexus.Format.Score
+    self.scoreFS:SetText(L.score_label .. "\n" .. Score(state.score or 0))
+    self.bestFS:SetText(L.best_label .. "\n" .. Score(state.bestScore or 0))
+end
+
+function Renderer:_SetHighest(value)
+    self._highest = value
+    if value < 2 then return end
+    SetArt(self._topIcon, VesselArt(value))
+    self._topFS:SetText(tostring(value))
+end
+
+-- ============================================================
+-- BRAUMEISTER
+-- ============================================================
+
+function Renderer:_CreateBrewer()
+    if self._brewerFrame then return end
+    local f = CreateFrame("Frame", nil, self._fieldFrame)
+    f:SetSize(CFG.brewer, CFG.brewer)
+    f:SetPoint("BOTTOM", self._fieldFrame, "TOPLEFT", CFG.brewer_x, -CFG.brewer_y)
+    f:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 5)
+    self._brewerFrame = f
+    self._brewer = Art(f, "ARTWORK")
+    self._brewer:SetSize(CFG.brewer, CFG.brewer)
+    self._brewer:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
+end
+
+function Renderer:_SetMood(mood)
+    _moodGuard:Cancel()
+    if mood == self._mood then return end
+    self._mood = mood
+    SetArt(self._brewer, "tdg_brewer_" .. mood)
+end
+
+--- Begeistert für kurze Zeit; bei Sieg oder Ende bleibt die Stimmung stehen.
+function Renderer:_Cheer()
+    self:_SetMood("joy")
+    _moodGuard:After(CFG.joy_time, function()
+        if self.state == "PLAYING" then self:_SetMood("calm") end
+    end)
+end
+
+--- Atmen in der Startansicht: Das Bild hängt an der Unterkante, darum stehen die Füße fest auf dem Podest.
+function Renderer:_SetBreath(on)
+    StopAnimation(self._brewerFrame)
+    self._brewer:SetHeight(CFG.brewer)
+    if not on or Reduced() then return end
+    local t = 0
+    Animate(self._brewerFrame, function(dt)
+        t = (t + dt) % CFG.breath_time
+        self._brewer:SetHeight(CFG.brewer * (1 + CFG.breath * (1 - math.cos(t / CFG.breath_time * 2 * math.pi)) / 2))
+    end)
+end
+
+-- ============================================================
+-- STEUERLEISTE, SPEICHERMENÜ, TASTATUR
+-- ============================================================
 
 function Renderer:_CreateControls()
     local L, UI, S = ArcadiaNexus.GetLocaleTable("2048"), ArcadiaNexus.UI, ArcadiaNexus.TDG_Settings
@@ -485,14 +448,14 @@ function Renderer:_CreateControls()
     exitBtn:SetScript("OnClick", function() Renderer:EnterIdleState() end)
     self._exitBtn = exitBtn
     self._slotMenu = UI.CreateSaveSlotMenu({
-        parent = self._fieldFrame, maxSlots = S.MAX_SLOTS, L = L,
+        parent = self._canvas, maxSlots = S.MAX_SLOTS, L = L,
         loadSlot = function(slot) return S:LoadSlot(slot) end,
         deleteSlot = function(slot) S:DeleteSlot(slot) end,
         canContinue = function(save) return E:CanContinueSave(save) end,
         formatInfo = function(save)
             if not ArcadiaNexus.TDG_Logic:ValidateSave(save)
                 or ((save.phase ~= "FINISHED" or save.resultPending) and not E:CanContinueSave(save)) then return L.slot_invalid end
-            local text = string.format(L.slot_info, save.boardSize, save.boardSize,
+            local text = L["diff_" .. save.difficulty] .. " · " .. string.format(L.slot_info, save.boardSize, save.boardSize,
                 ArcadiaNexus.Format.Score(save.score))
             if save.resultPending then return text .. " · " .. L.result_pending end
             return text .. (save.phase == "FINISHED" and (" · " .. L.slot_finished) or "")
@@ -502,7 +465,6 @@ function Renderer:_CreateControls()
             E:StartGame({slot=slot, mode="new", size=S:Get("boardSize"), overwrite=true})
         end,
         onContinue = function(slot) E:StartGame({slot=slot, mode="continue"}) end,
-        onCancel = function() Renderer:EnterIdleState() end,
     })
 end
 
@@ -522,39 +484,32 @@ function Renderer:RefreshControls()
     end
 end
 
-function Renderer:ShowSlotMenu()
-    self:EnterIdleState()
-    self.state = "SLOT_MENU"
-    self._logoTex:Hide()
-    self._slotMenu:Show()
-    self:RefreshControls()
-end
-
 function Renderer:_CreateKeyFrame()
     if self.keyFrame then return end
-    local kf = CreateFrame("Frame", "ArcadiaNexus_2048_KeyFrame", self._fieldFrame)
+    local kf = CreateFrame("Frame", nil, self._fieldFrame)
     kf:SetAllPoints(self._fieldFrame)
     kf:EnableKeyboard(false)
-    kf:SetPropagateKeyboardInput(false)
+    ArcadiaNexus.UI.SetKeyPropagation(kf, false)
 
     local keyMap = {
         ["W"]="UP", ["S"]="DOWN", ["A"]="LEFT", ["D"]="RIGHT",
         ["UP"]="UP", ["DOWN"]="DOWN", ["LEFT"]="LEFT", ["RIGHT"]="RIGHT",
     }
     kf:SetScript("OnKeyDown", function(_, key)
+        if ArcadiaNexus.UI.DialogTakesKey(kf, key) then return end
         local dir = keyMap[key]
         if dir then
-            kf:SetPropagateKeyboardInput(false)
+            ArcadiaNexus.UI.SetKeyPropagation(kf, false)
             ArcadiaNexus.TDG_Engine:HandlePlayerMove(dir)
         else
-            kf:SetPropagateKeyboardInput(true)
+            ArcadiaNexus.UI.SetKeyPropagation(kf, true)
         end
     end)
     self.keyFrame = kf
 end
 
 -- ============================================================
--- IDLE STATE
+-- ANSICHTEN
 -- ============================================================
 
 function Renderer:_EnsureBoardPools()
@@ -563,139 +518,145 @@ function Renderer:_EnsureBoardPools()
 end
 
 function Renderer:_ReleaseBoardVisuals()
-    self:_CancelAnimation()
+    self:_StopEffects()
     if self._tilePool then self._tilePool:ReleaseAll() end
     if self._slotPool then self._slotPool:ReleaseAll() end
     self.tiles = {}
     self.emptySlots = {}
+    self._board:Hide()
 end
 
 function Renderer:EnterIdleState()
     self.state = "IDLE"
-    local L = ArcadiaNexus.GetLocaleTable("2048")
-
     self:_ReleaseBoardVisuals()
-
-    if self.boardBg    then self.boardBg:Hide() end
-    if self._fieldFrame then self._fieldFrame:SetBackdropColor(0, 0, 0, 0) end
-    if self.scoreFS    then self.scoreFS:SetText("0") end
-    if self._scoreBox  then self._scoreBox:Hide() end
-    if self._bestBox   then self._bestBox:Hide()  end
-    if self._fieldFrame and ArcadiaNexus.UI then
-        ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    end
-    if self.keyFrame   then self.keyFrame:EnableKeyboard(false) end
-    if self._logoTex    then self._logoTex:Show() end
-    if self._borderFrame then self._borderFrame:Show() end
-    if self._startBtn   then self._startBtn:SetLabel(L["btn_start"]) end
-    if self._slotMenu then self._slotMenu:Hide() end
+    self:_ShowSigns(false)
+    ArcadiaNexus.UI.HideResultDialog(self._canvas)
+    self.keyFrame:EnableKeyboard(false)
+    self._logoTex:Show()
+    self._slotMenu:Hide()
+    self:_SetMood("calm")
+    self._brewerFrame:Show()
+    self:_SetBreath(true)
+    self._headFS:SetText(Text().hint_start)
     self:RefreshControls()
-    if self._goldGrid   then self._goldGrid:Hide() end
+end
+
+--- Speichermenü: nur die leere Braustube bleibt dahinter stehen.
+function Renderer:ShowSlotMenu()
+    self:EnterIdleState()
+    self.state = "SLOT_MENU"
+    self._logoTex:Hide()
+    self:_SetBreath(false)
+    self._brewerFrame:Hide()
+    self._headFS:SetText("")
+    self._slotMenu:Show()
+    self:RefreshControls()
+end
+
+--- Brett, Schilder und Braumeister eines Stands, ohne Bewegung und ohne Feier.
+function Renderer:_ShowGame(state)
+    local L = Text()
+    self._slotMenu:Hide()
+    ArcadiaNexus.UI.HideResultDialog(self._canvas)
+    self:_SetBreath(false)
+    self:_SetMood("calm")
+    self._brewerFrame:Show()
+    self._headFS:SetText(L["diff_" .. state.difficulty] .. " · " .. state.size .. " × " .. state.size)
+    self:RenderBoard(state)
+    self:UpdateScore(state)
+    self:_ShowSigns(true)
+    self:RefreshControls()
 end
 
 -- ============================================================
--- RENDERBOARD
+-- BRETT
 -- ============================================================
 
 function Renderer:RenderBoard(state)
-    if self._logoTex then self._logoTex:Hide() end
-
+    self._logoTex:Hide()
     self:_ReleaseBoardVisuals()
     self:_EnsureBoardPools()
 
-    local parent  = self._fieldFrame
-    local size    = state.size
-    local GAP     = 8
-    local boardPx = CFG.field_w
-    local cell    = math.floor((boardPx - GAP * (size + 1)) / size)
-
-    self.boardSize = size
-    self.cellPx    = cell
-
-    local theme = GetActiveTheme()
-    if not self.boardBg then
-        self.boardBg = parent:CreateTexture(nil, "BACKGROUND", nil, 0)
-        self.boardBg:SetTexture("Interface\\Buttons\\WHITE8X8")
-    end
-    self.boardBg:ClearAllPoints()
-    self.boardBg:SetAllPoints(parent)
-    self.boardBg:SetVertexColor(theme.boardBg[1], theme.boardBg[2], theme.boardBg[3], 1)
-    self.boardBg:Show()
-    self._fieldFrame:SetBackdropColor(theme.boardBg[1], theme.boardBg[2], theme.boardBg[3], 1)
+    local board, size = self._board, state.size
+    local cell, lay = math.floor((CFG.board - CFG.gap * (size + 1)) / size), LAYOUT[size]
+    self.boardSize, self.cellPx = size, cell
+    -- Was beim Teilen übrig bleibt, verteilt sich auf beide Seiten
+    self._origin = CFG.gap + math.floor((CFG.board - CFG.gap * (size + 1) - cell * size) / 2)
 
     for r = 1, size do
-        self.emptySlots[r] = {}
+        self.emptySlots[r], self.tiles[r] = {}, {}
         for c = 1, size do
-            local px = GAP + (c-1) * (cell + GAP)
-            local py = GAP + (r-1) * (cell + GAP)
-            local slotFrame = self._slotPool:Acquire({})
-            slotFrame:SetParent(parent)
-            slotFrame:SetSize(cell, cell)
-            slotFrame:SetPoint("TOPLEFT", parent, "TOPLEFT", px, -py)
-            slotFrame._slotTex:SetVertexColor(theme.slotBg[1], theme.slotBg[2], theme.slotBg[3], 1)
-            slotFrame:Show()
-            self.emptySlots[r][c] = slotFrame
-        end
-    end
-
-    for r = 1, size do
-        self.tiles[r] = {}
-        for c = 1, size do
-            local px = GAP + (c-1) * (cell + GAP)
-            local py = GAP + (r-1) * (cell + GAP)
+            local slot = self._slotPool:Acquire({})
+            slot:SetParent(board)
+            slot:SetFrameLevel(board:GetFrameLevel() + 1)
+            slot:SetSize(cell, cell)
+            self:_TilePoint(slot, r, c)
+            slot:Show()
+            self.emptySlots[r][c] = slot
 
             local tf = self._tilePool:Acquire({})
-            tf:SetParent(parent)
+            tf:SetParent(board)
+            tf:SetFrameLevel(board:GetFrameLevel() + 2)
             tf:SetSize(cell, cell)
-            tf:SetPoint("TOPLEFT", parent, "TOPLEFT", px, -py)
-            tf._bgTex:SetVertexColor(0, 0, 0, 0)
-            tf._label:SetText("")
-            tf:Show()
-
-            self.tiles[r][c] = { frame = tf, bgTex = tf._bgTex, label = tf._label }
+            tf._sign:ClearAllPoints()
+            tf._sign:SetPoint("TOPLEFT", tf, "TOPLEFT", lay.sx, -lay.sy)
+            tf._sign:SetSize(lay.sw, lay.sh)
+            tf._vessel:SetSize(lay.vessel, lay.vessel)
+            tf._glow:ClearAllPoints()
+            tf._glow:SetPoint("CENTER", tf, "TOPLEFT", lay.vx + lay.vessel / 2, -lay.vessel / 2)
+            tf._glow:SetSize(cell, cell)
+            self.tiles[r][c] = { frame = tf, ground = tf._ground, glow = tf._glow, sign = tf._sign, vessel = tf._vessel, label = tf._label }
         end
     end
-
-    if self._borderFrame then self._borderFrame:Show() end
-
     self:UpdateBoard(state)
-end
-
--- ============================================================
--- UPDATEBOARD
--- ============================================================
-
-function Renderer:_CancelAnimation()
-    self._animation:Stop()
-    self._animating = nil
+    board:Show()
 end
 
 function Renderer:_TilePoint(frame, row, col)
     frame:ClearAllPoints()
-    frame:SetPoint("TOPLEFT", self._fieldFrame, "TOPLEFT",
-        8 + (col - 1) * (self.cellPx + 8), -(8 + (row - 1) * (self.cellPx + 8)))
+    frame:SetPoint("TOPLEFT", self._board, "TOPLEFT",
+        self._origin + (col - 1) * (self.cellPx + CFG.gap), -(self._origin + (row - 1) * (self.cellPx + CFG.gap)))
+end
+
+--- Gefäß auf der Kachel: y hebt es an, turn neigt es (positiv nach links).
+function Renderer:_PlaceVessel(tile, y, turn)
+    tile.vessel:ClearAllPoints()
+    tile.vessel:SetPoint("TOPLEFT", tile.frame, "TOPLEFT", LAYOUT[self.boardSize].vx, y)
+    tile.vessel:SetRotation(turn)
 end
 
 function Renderer:_PaintTile(tile, value)
-    local colors = GetTileColor(value)
     tile.frame:SetAlpha(1)
-    tile.frame:SetScale(1)
     if value == 0 then
-        tile.bgTex:SetVertexColor(0, 0, 0, 0)
         tile.label:SetText("")
-    else
-        tile.bgTex:SetVertexColor(colors.bg[1], colors.bg[2], colors.bg[3], 1)
-        tile.label:SetText(tostring(value))
-        tile.label:SetTextColor(colors.fg[1], colors.fg[2], colors.fg[3])
-        local digits = #tostring(value)
-        tile.label:SetFont(STANDARD_TEXT_FONT or "Fonts\\\\FRIZQT__.TTF",
-            math.min(30, math.floor(self.cellPx / math.max(3, digits * 0.65))), "OUTLINE")
+        tile.frame:Hide()
+        return
     end
+    local tint, lay = TINTS[math.min(value, LEGEND)], LAYOUT[self.boardSize]
+    tile.ground:SetVertexColor(tint[1], tint[2], tint[3], 1)
+    if tile.art ~= VesselArt(value) then
+        tile.art = VesselArt(value)
+        SetArt(tile.vessel, tile.art)
+    end
+    self:_PlaceVessel(tile, 0, 0)
+    if value >= LEGEND then
+        tile.glow:SetAlpha(math.min(0.8, 0.45 + 0.07 * math.floor(math.log(value / LEGEND) / math.log(2) + 0.5)))
+        tile.glow:Show()
+    else
+        tile.glow:Hide()
+    end
+    local text = tostring(value)
+    local size, room = lay.font[math.max(1, math.min(3, #text - 3))], lay.sw - 8
+    tile.label:SetFont(FONT, size, "")
+    tile.label:SetText(text)
+    local width = tile.label:GetStringWidth()
+    if width > room then tile.label:SetFont(FONT, math.floor(size * room / width), "") end
     tile.frame:Show()
 end
 
+--- Zeigt den Stand sofort und ohne Bewegung.
 function Renderer:UpdateBoard(state)
-    self:_CancelAnimation()
+    self:_StopTiles()
     for r = 1, state.size do
         for c = 1, state.size do
             local tile = self.tiles[r] and self.tiles[r][c]
@@ -705,98 +666,246 @@ function Renderer:UpdateBoard(state)
             end
         end
     end
+    self:_SetHighest(state.highestTile)
+end
+
+-- ============================================================
+-- BEWEGUNG
+-- ============================================================
+
+function Renderer:_StopTiles()
+    self._animation:Stop()
+    self._animating = nil
+end
+
+--- Bricht alles ab: Zug, Schaum, Schein, Abdunkeln, Stimmung auf Zeit und den verzögerten Dialog.
+function Renderer:_StopEffects()
+    _dialogGuard:Cancel()
+    _moodGuard:Cancel()
+    self:_StopTiles()
+    StopAnimation(self._fxFrame)
+    for i = #self._fx, 1, -1 do self._fx[i].tex:Hide() end
+    self._fx = {}
+    self._shade:Hide()
+end
+
+--- Effekt auf einem Bild. draw(u) stellt es ein, danach verschwindet es (außer bei keep).
+function Renderer:_PlayFx(tex, time, delay, draw, keep)
+    for i = #self._fx, 1, -1 do
+        if self._fx[i].tex == tex then table.remove(self._fx, i) end
+    end
+    tex:Hide()
+    self._fx[#self._fx + 1] = { tex = tex, t = -delay, time = time, draw = draw, keep = keep }
+    Animate(self._fxFrame, function(dt)
+        for i = #self._fx, 1, -1 do
+            local fx = self._fx[i]
+            fx.t = fx.t + dt
+            if fx.t >= fx.time then
+                table.remove(self._fx, i)
+                if fx.keep then fx.draw(1); fx.tex:Show() else fx.tex:Hide() end
+            elseif fx.t >= 0 then
+                fx.draw(fx.t / fx.time)
+                fx.tex:Show()
+            end
+        end
+        if #self._fx == 0 then return false end
+    end)
+end
+
+--- Bild auf ein Gefäß setzen; fx, fy: Punkt im Bild des Gefäßes, 0 bis 1.
+function Renderer:_AtVessel(tex, r, c, fx, fy)
+    local lay, step = LAYOUT[self.boardSize], self.cellPx + CFG.gap
+    tex:ClearAllPoints()
+    tex:SetPoint("CENTER", self._board, "TOPLEFT",
+        self._origin + (c - 1) * step + lay.vx + lay.vessel * fx, -(self._origin + (r - 1) * step + lay.vessel * fy))
+end
+
+function Renderer:_PlayFoam(r, c)
+    local tex = self._foam[self._foam.next]
+    self._foam.next = self._foam.next % #self._foam + 1
+    self:_AtVessel(tex, r, c, 0.5, 0.5)
+    local size = self.cellPx
+    self:_PlayFx(tex, CFG.foam_time, 0, function(u)
+        tex:SetSize(size * (0.5 + 0.6 * u), size * (0.5 + 0.6 * u))
+        tex:SetAlpha(0.95 * math.min(1, (1 - u) * 1.6))
+    end)
+end
+
+function Renderer:_PlayGlow(tex, r, c, fx, fy, size, delay)
+    self:_AtVessel(tex, r, c, fx, fy)
+    self:_PlayFx(tex, CFG.glow_time, delay, function(u)
+        local s = size * (0.6 + 0.4 * u)
+        tex:SetSize(s, s)
+        tex:SetAlpha(0.8 * math.sin(u * math.pi))
+    end)
+end
+
+--- Neues höchstes Gefäß: Schein auf der Kachel, beim Riesenfass leuchtet zusätzlich die Laterne auf.
+function Renderer:_Celebrate(state)
+    self:_Cheer()
+    if Reduced() then return end
+    for r = 1, state.size do
+        for c = 1, state.size do
+            if state.cells[r][c] == state.highestTile then
+                self:_PlayGlow(self._shine, r, c, 0.5, 0.5, self.cellPx * 1.3, 0)
+                if state.highestTile == 2048 then
+                    self:_PlayGlow(self._lantern, r, c, CFG.lantern_x, CFG.lantern_y, self.cellPx * 0.7, 0.25)
+                end
+                return
+            end
+        end
+    end
+end
+
+--- Richtung der Neigung: gegen den Zug. Senkrecht gibt es keine Seite, dort wechselt sie spaltenweise und ist halb so stark.
+local function Lean(motion)
+    if motion.toCol ~= motion.fromCol then return motion.toCol > motion.fromCol and 1 or -1 end
+    if motion.toRow ~= motion.fromRow then return motion.fromCol % 2 == 0 and 0.5 or -0.5 end
+    return 0
 end
 
 function Renderer:AnimateBoard(state)
-    self:_CancelAnimation()
-    if ArcadiaNexus.TDG_Settings:Get("reducedMotion") or not state.motions then self:UpdateBoard(state); return end
+    self:_StopTiles()
+    local rises = state.highestTile > self._highest
+    if Reduced() or not state.motions then
+        self:UpdateBoard(state)
+        if rises then self:_Celebrate(state) end
+        return
+    end
     local E, game = ArcadiaNexus.TDG_Engine, ArcadiaNexus.TDG_Engine.activeGame
     local runId = state.runId
     for r = 1, state.size do
         for c = 1, state.size do self.tiles[r][c].frame:Hide() end
     end
+    local moving = {}
     for _, motion in ipairs(state.motions) do
-        self:_PaintTile(self.tiles[motion.fromRow][motion.fromCol], motion.value)
+        local tile = self.tiles[motion.fromRow][motion.fromCol]
+        self:_TilePoint(tile.frame, motion.fromRow, motion.fromCol)
+        self:_PaintTile(tile, motion.value)
+        local lean = Lean(motion)
+        if lean ~= 0 then moving[#moving + 1] = { m = motion, tile = tile, lean = lean } end
     end
+
+    local function Slide(u)
+        local p = 1 - (1 - u) * (1 - u)
+        for _, e in ipairs(moving) do
+            self:_TilePoint(e.tile.frame, e.m.fromRow + (e.m.toRow - e.m.fromRow) * p, e.m.fromCol + (e.m.toCol - e.m.fromCol) * p)
+            self:_PlaceVessel(e.tile, 0, e.lean * CFG.tilt * math.min(1, u * 4))
+        end
+    end
+
+    local function Arrive()
+        self:UpdateBoard(state)
+        self._animating = true
+        for r = 1, state.size do
+            for c = 1, state.size do
+                if state.merged[r][c] then self:_PlayFoam(r, c) end
+            end
+        end
+        if rises then self:_Celebrate(state) end
+    end
+
+    -- Verschmolzene hüpfen, das neue fällt auf seinen Platz, die übrigen schwappen einmal nach
+    local function Settle(u)
+        for _, e in ipairs(moving) do
+            if not e.m.merged then
+                self:_PlaceVessel(self.tiles[e.m.toRow][e.m.toCol], 0, e.lean * CFG.slosh * math.cos(u * 1.5 * math.pi) * (1 - u))
+            end
+        end
+        for r = 1, state.size do
+            for c = 1, state.size do
+                if state.merged[r][c] then
+                    self:_PlaceVessel(self.tiles[r][c], self.cellPx * CFG.hop * math.sin(u * math.pi), 0)
+                end
+            end
+        end
+        local spawn = state.lastSpawn
+        if spawn then
+            local tile = self.tiles[spawn.row][spawn.col]
+            tile.frame:SetAlpha(u)
+            self:_PlaceVessel(tile, CFG.drop * (1 - u), 0)
+        end
+    end
+
     local elapsed, settled = 0, false
     self._animating = true
-    self._animation:Start(function(dt)
-        if E.activeGame ~= game or not game or game.runId ~= runId then self:_CancelAnimation(); return end
+    local function Step(dt)
+        if E.activeGame ~= game or not game or game.runId ~= runId then self:_StopTiles(); return end
         elapsed = elapsed + dt
-        if elapsed < 0.12 then
-            local p = elapsed / 0.12
-            p = 1 - (1 - p) * (1 - p)
-            for _, motion in ipairs(state.motions) do
-                local tile = self.tiles[motion.fromRow][motion.fromCol]
-                self:_TilePoint(tile.frame, motion.fromRow + (motion.toRow-motion.fromRow)*p,
-                    motion.fromCol + (motion.toCol-motion.fromCol)*p)
-            end
-        else
-            if not settled then
-                -- Draw final merge values before spawn/pop feedback.
-                for r = 1, state.size do
-                    for c = 1, state.size do
-                        local tile = self.tiles[r][c]
-                        self:_TilePoint(tile.frame, r, c)
-                        self:_PaintTile(tile, state.cells[r][c])
-                    end
-                end
-                settled = true
-            end
-            local p = math.min(1, (elapsed - 0.12) / 0.10)
-            for r = 1, state.size do
-                for c = 1, state.size do
-                    local tile = self.tiles[r][c]
-                    if state.lastSpawn and state.lastSpawn.row == r and state.lastSpawn.col == c then
-                        tile.frame:SetAlpha(p)
-                    elseif state.merged[r][c] then tile.frame:SetScale(1 + math.sin(p*math.pi)*0.06) end
-                end
-            end
-            if p == 1 then self:UpdateBoard(state) end
+        if elapsed < CFG.slide_time then Slide(elapsed / CFG.slide_time); return end
+        if not settled then
+            settled = true
+            Arrive()
+            self._animation:Start(Step)          -- UpdateBoard hält den Taktgeber an
         end
+        local u = (elapsed - CFG.slide_time) / CFG.settle_time
+        if u >= 1 then self:UpdateBoard(state) else Settle(u) end
+    end
+    self._animation:Start(Step)
+end
+
+-- ============================================================
+-- SIEG, ENDE, OFFENE BUCHUNG
+-- ============================================================
+
+--- Aus einem laufenden Zug heraus kommt der Dialog später, damit man das Brett noch sieht. Nach dem Fortsetzen, einer
+--- nachgeholten Buchung oder mit reduzierter Bewegung sofort.
+function Renderer:_Finish(state, result)
+    local E = ArcadiaNexus.TDG_Engine
+    local game, live = E.activeGame, self._animating
+    if not game then return end
+    local won = state.phase == "AWAITING_WIN_CHOICE"
+    self.state = won and "WIN_PROMPT" or "FINISHED"
+    self.keyFrame:EnableKeyboard(false)
+    self:RefreshControls()
+    self:_SetMood(won and "joy" or "shock")
+    if not live then
+        self:ShowGameOverOverlay(state, result)
+        return
+    end
+    if not won then
+        self:_PlayFx(self._shade, CFG.shade_time, CFG.slide_time + CFG.settle_time,
+            function(u) self._shade:SetAlpha(CFG.shade * u) end, true)
+    end
+    local shown = self.state
+    _dialogGuard:Cancel()
+    _dialogGuard:AfterHold(won and CFG.win_in or CFG.loss_in, function() return E:DialogOpen() end, function()
+        if E.activeGame == game and self.state == shown then self:ShowGameOverOverlay(state, result) end
     end)
 end
 
-
--- ============================================================
--- SCORE UPDATE
--- ============================================================
-
-function Renderer:UpdateScore(state)
-    local L = ArcadiaNexus.GetLocaleTable("2048")
-    if self.scoreFS then
-        self.scoreFS:SetText((L["score_label"] or "Punkte") .. ": " .. tostring(state.score or 0))
+function Renderer:_ShowPendingResult()
+    local E, L = ArcadiaNexus.TDG_Engine, Text()
+    self.state = "RESULT_PENDING"
+    if E.activeGame then
+        local state = E.activeGame:GetBoardState()
+        self:_ShowGame(state)
+        self:_SetMood(state.result == "WIN" and "joy" or "shock")
     end
-    if self.bestFS then
-        self.bestFS:SetText((L["best_label"] or "Highscore") .. ": " .. tostring(state.bestScore or 0))
-    end
+    self.keyFrame:EnableKeyboard(false)
+    ArcadiaNexus.UI.ShowArcadeResult(self._canvas, {
+        title = L.result_pending, result = "WIN", xp = 0, L = L,
+        lines = { L.result_retry_hint },
+        buttons = {
+            { label = L.btn_retry_result, onClick = function() E:RetryResult() end },
+            { label = L.btn_pause, onClick = function() E:SaveAndPause(); Renderer:ShowSlotMenu() end },
+        },
+    })
 end
 
--- ============================================================
--- GAME OVER OVERLAY
--- ============================================================
-
 function Renderer:ShowGameOverOverlay(state, result)
-    if not self._fieldFrame then return end
-    local E = ArcadiaNexus.TDG_Engine
-    local game = E.activeGame
-    if not game then return end
-    state = state or game:GetBoardState()
+    local E, UI, L = ArcadiaNexus.TDG_Engine, ArcadiaNexus.UI, Text()
     result = result or {}
-    local UI, L = ArcadiaNexus.UI, ArcadiaNexus.GetLocaleTable("2048")
-    self.state = state.phase == "AWAITING_WIN_CHOICE" and "WIN_PROMPT" or "FINISHED"
-    self.keyFrame:EnableKeyboard(false)
-    self:RefreshControls()
     local buttons = {}
     if state.phase == "AWAITING_WIN_CHOICE" then
-        buttons[#buttons+1] = {label=L.btn_keep_playing, onClick=function() E:ContinueAfterWin() end}
-        buttons[#buttons+1] = {label=L.btn_finish, onClick=function() if E:FinishRun() then Renderer:ShowSlotMenu() end end}
+        buttons[#buttons + 1] = { label = L.btn_keep_playing, onClick = function() E:ContinueAfterWin() end }
+        buttons[#buttons + 1] = { label = L.btn_finish, onClick = function() if E:FinishRun() then Renderer:ShowSlotMenu() end end }
     else
-        buttons[#buttons+1] = {label=L.btn_slots, onClick=function() E:StopGame(); Renderer:ShowSlotMenu() end}
+        buttons[#buttons + 1] = { label = L.btn_slots, onClick = function() E:StopGame(); Renderer:ShowSlotMenu() end }
     end
     local lines = { string.format(L.highest_tile, state.highestTile) }
-    if result.localReplay and state.result == "WIN" then lines[#lines+1] = L.win_already_recorded end
-    UI.ShowArcadeResult(self._fieldFrame, {
+    if result.localReplay and state.result == "WIN" then lines[#lines + 1] = L.win_already_recorded end
+    UI.ShowArcadeResult(self._canvas, {
         title = state.result == "WIN" and L.win_title or L.go_title,
         result = state.result, score = state.score, gameId = "2048", difficulty = state.difficulty,
         xp = result.awardedXP or 0, gold = result.awardedGold or 0,
@@ -805,19 +914,30 @@ function Renderer:ShowGameOverOverlay(state, result)
     })
 end
 
-
 -- ============================================================
 -- REGISTRIERUNG
 -- ============================================================
 
 -- [GAMEHUB_REGISTERED]
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 3 },
     id        = "2048",
     label     = "2048",
     renderer  = "TDG_Renderer",
     engine    = "TDG_Engine",
     container = "_2048Container",
     category  = "DENKSPIELE",
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\2048\\assets\\logo\\logo_2048",
+    logo      = LOGO,
     xp        = 12,
+    -- Gamepad (Roadmap 1.5, Schritt 6): Einzeldruck, wie Pfeiltasten.
+    input = {
+        actions = {
+            { id = "UP",    key = "UP",    pad = "PADDUP",    labelKey = "pad_action_up" },
+            { id = "DOWN",  key = "DOWN",  pad = "PADDDOWN",  labelKey = "pad_action_down" },
+            { id = "LEFT",  key = "LEFT",  pad = "PADDLEFT",  labelKey = "pad_action_left" },
+            { id = "RIGHT", key = "RIGHT", pad = "PADDRIGHT", labelKey = "pad_action_right" },
+        },
+        send = function(key, down)
+            if down then ArcadiaNexus.TDG_Engine:HandlePlayerMove(key) end
+        end,
+    },
 })

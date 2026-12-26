@@ -169,11 +169,11 @@ function CR.Register(info)
     }
     table.insert(registry, entry)
     byId[info.id] = entry
-    local UI = ArcadiaNexus.UI
-    if UI and UI.OnHubRegistryChanged then
-        pcall(UI.OnHubRegistryChanged)
-    end
+    -- K-02: Ereignis statt UI-Aufruf (Empfänger GamesPanel_Core)
+    local E = ArcadiaNexus.Engine
+    if E and E.Emit then E:Emit("HUB_REGISTRY_CHANGED") end
     return true
+
 end
 
 --- @return table|nil

@@ -8,32 +8,9 @@ local ArcadiaNexus = _G.ArcadiaNexus
 
 local groups = {}
 
--- ============================================================
--- HILFSFUNKTIONEN (lokal, geteilt mit anderen Ach-Dateien via Closure)
--- Hinweis: Die globalen Helpers sind in Achievement_Index.lua definiert
--- und per ArcadiaNexus.AchHelpers zugänglich.
--- ============================================================
-
-local function getAllGamesTotal(db)
-    if not db.leaderboard then return 0 end
-    local total = 0
-    for _, diffTable in pairs(db.leaderboard) do
-        for _, entry in pairs(diffTable) do
-            total = total + (entry.wins or 0) + (entry.losses or 0) + (entry.draws or 0)
-        end
-    end
-    return total
-end
-
-local function getAllWinsTotal(db)
-    if not db.leaderboard then return 0 end
-    local total = 0
-    for _, diffTable in pairs(db.leaderboard) do
-        for _, entry in pairs(diffTable) do
-            total = total + (entry.wins or 0)
-        end
-    end
-    return total
+--- Summen über alle Spiele, samt gesicherter Zähler und Kampagnenlevel (Core/ScoreManager.lua).
+local function Totals(db)
+    return ArcadiaNexus.ScoreManager:GetOverallTotals(db.leaderboard or {})
 end
 
 -- ============================================================
@@ -52,7 +29,7 @@ groups[#groups + 1] = {
     icon     = "Interface\\Icons\\INV_Misc_Dice_02",
     condition = function(data, db)
         if data._retroactive then return data.totalGames or 0 end
-        return getAllGamesTotal(db)
+        return Totals(db).games
     end,
     tiers = {
         { id="GLOBAL_GAMES_PLAYED_BRONZE", tierName="Bronze", target=25,  xp=15, desc_de="Spiele 25 Spiele.",   desc_en="Play 25 games."   },
@@ -68,12 +45,12 @@ groups[#groups + 1] = {
     category = nil,
     title_de = "Siegreicher Held",
     title_en = "Victorious Hero",
-    desc_de  = "Gewinne Spiele im Nexus Gaming Hub.",
-    desc_en  = "Win games in Nexus Gaming Hub.",
+    desc_de  = "Gewinne Spiele in Arcadia Nexus.",
+    desc_en  = "Win games in Arcadia Nexus.",
     icon     = 236700, -- Achievement_Win_Wintergrasp
     condition = function(data, db)
         if data._retroactive then return data.totalWins or 0 end
-        return getAllWinsTotal(db)
+        return Totals(db).wins
     end,
     tiers = {
         { id="GLOBAL_WINS_BRONZE", tierName="Bronze", target=10,  xp=15, desc_de="Gewinne 10 Spiele.",  desc_en="Win 10 games."  },

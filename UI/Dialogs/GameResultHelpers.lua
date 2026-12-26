@@ -17,7 +17,7 @@
       buttons                – optional, ersetzt Arcade-Preset (Labels/Callbacks pro Spiel)
 ]]
 
-ArcadiaNexus    = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.UI = ArcadiaNexus.UI or {}
 
 local UI = ArcadiaNexus.UI
@@ -34,10 +34,11 @@ local DEFAULT_TITLE_KEYS = {
     DRAW = { "lbl_draw", "result_draw", "state_draw" },
 }
 
+-- Letzte Stufe, wenn das Spiel keinen der Schlüssel oben kennt: UI-Schlüssel result_default_*.
 local DEFAULT_TITLE_FALLBACKS = {
-    WIN  = "Sieg!",
-    LOSS = "Niederlage!",
-    DRAW = "Unentschieden!",
+    WIN  = "result_default_win",
+    LOSS = "result_default_loss",
+    DRAW = "result_default_draw",
 }
 
 local function ResolveLabel(L, key)
@@ -64,7 +65,8 @@ function UI.ResolveArcadeTitle(L, result, opts)
     local r = result or "LOSS"
     local keys = (opts.titleKeys and opts.titleKeys[r]) or DEFAULT_TITLE_KEYS[r]
     local fallback = (opts.titleFallbacks and opts.titleFallbacks[r])
-        or DEFAULT_TITLE_FALLBACKS[r]
+        or (DEFAULT_TITLE_FALLBACKS[r] and ArcadiaNexus.LocaleText
+            and ArcadiaNexus.LocaleText("UI", DEFAULT_TITLE_FALLBACKS[r]))
         or r
     local title = FirstLabel(L, keys, fallback)
     local color = (opts.titleColors and opts.titleColors[r])
@@ -136,7 +138,6 @@ function UI.ShowArcadeResult(parent, opts)
         fadeIn       = opts.fadeIn,
         frameLevel   = opts.frameLevel,
         onShow       = opts.onShow,
-        onHide       = opts.onHide,
     })
 end
 

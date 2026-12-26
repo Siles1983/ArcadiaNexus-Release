@@ -5,6 +5,7 @@
     Der fachliche Abschluss bleibt bei GameRegistry.
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local Nav = {}
 ArcadiaNexus.UI = ArcadiaNexus.UI or {}
 ArcadiaNexus.UI.Navigation = Nav
@@ -131,7 +132,8 @@ function Nav.Cancel()
     if intent.localConfirm then
         local current = intent
         local GR = Registry()
-        local parent = GR and GR._confirm and GR._confirm.parent
+        local _, _, parent
+        if GR and GR.GetPendingConfirm then _, _, parent = GR.GetPendingConfirm() end
         current.hiding = true
         if parent and UI and UI.HideChoicePopup then UI.HideChoicePopup(parent) end
         if GR and GR.DeclineClose then
@@ -194,8 +196,9 @@ local function ShowDialog(current)
         layout = "pair",
         title = L("nav_leave_title"),
         body = L("nav_leave_body"),
-        onCancel = function() Nav.Cancel() end,
         owner = { kind = "navigation", gameId = current.gameId, sessionId = current.sessionId },
+        -- Ein sichtbares Ergebnis-Overlay liegt auf FULLSCREEN_DIALOG über der Rückfrage: abdecken (M-09).
+        cover = UI.ShownResultOverlay and UI.ShownResultOverlay() or nil,
         buttons = {
             { label = L("btn_cancel"), onClick = function() Nav.Cancel() end },
             { label = keep and L("nav_save_leave") or L("nav_leave"), onClick = function()
@@ -226,7 +229,8 @@ local function ShowDialog(current)
         if not wasShown then Notice(L("nav_failed")) end
         return
     end
-    popup:SetScript("OnHide", function()
+    popup:SetScript("OnHide", function(self)
+        if UI.ReleaseChoiceCover then UI.ReleaseChoiceCover(self) end
         if intent == current and not current.done and not current.hiding then
             ClearIntent()
         end
@@ -240,12 +244,12 @@ function Nav.Request(spec)
     end
     if intent and intent.localConfirm and not intent.closing and not intent.done then
         local GR = Registry()
-        local pending = GR and GR._confirm
-        local parent = pending and pending.parent
+        local pGame, pSession, parent
+        if GR and GR.GetPendingConfirm then pGame, pSession, parent = GR.GetPendingConfirm() end
         local UI = ArcadiaNexus.UI
         local popup = parent and UI and UI._choicePopups and UI._choicePopups[parent]
         local shown = popup and popup.IsShown and popup:IsShown()
-        local same = pending and pending.gameId == intent.gameId and pending.sessionId == intent.sessionId
+        local same = pGame ~= nil and pGame == intent.gameId and pSession == intent.sessionId
         if not same or not shown then
             if same and GR and GR.DeclineClose then
                 GR.DeclineClose(intent.gameId, intent.sessionId)
@@ -259,7 +263,7 @@ function Nav.Request(spec)
     local gameId, sessionId = Owner()
     local GR = Registry()
     local terminal = GR and GR.HasTerminalWork and GR.HasTerminalWork()
-    if spec.kind == "tab" and _G.NexusTabState and NexusTabState.activeTab == spec.target then
+    if spec.kind == "tab" and ArcadiaNexus.UI.TabState and ArcadiaNexus.UI.TabState.activeTab == spec.target then
         if gameId or not terminal then return false end
         local ok, reason = GR.LeaveActiveGame()
         if Released(ok, reason) then return false end

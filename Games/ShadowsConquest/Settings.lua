@@ -1,4 +1,5 @@
 -- Campaign books are independent of preserved legacy settings and leaderboard data.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local S={MAX_SLOTS=3,Defaults={difficulty='easy',moveLimitActive=false,soundEnabled=true,soundOnToggle=true,soundOnWin=true,soundOnLose=true}}
 A.SC_Settings=S
@@ -25,23 +26,18 @@ function S:QueueResult(d) Data().pendingResults[d.runId]=L():Copy(d) end
 function S:RecordStart() local st=Data().modern; st.played=st.played+1 end
 function S:NewBook(i,d,limit)
  if not L():Int(i,3) or i<1 or not L().DiffConfig[d] or type(limit)~='boolean' then return nil end
- local b={slotVersion=1,ruleVersion=2,catalogVersion=2,ratingVersion=2,scoreVersion=2,slot=i,difficulty=d,moveLimitActive=limit,campaignVersion=1,currentLevel=1,clearedLevel=0,stars={},bests={},legacyUnlocked={},mapLevel=1}
- local db=DB(); local legacy=type(db.puzzleIndex)=='table' and db.puzzleIndex[d]; local count=d=='hard' and 10 or 12
- local evidence=L():Int(legacy,count) and legacy>=1 or L():Int(db.puzzlesSolved) and db.puzzlesSolved>0
- -- Keep old published puzzles selectable, but never jump the new-campaign cursor
- -- onto a remapped catalog index (those sit on later map pages after minimum-sort).
- if evidence then for level,e in ipairs(A.SC_Catalog[d]) do if e.legacyIndex then b.legacyUnlocked[level]=true end end end
+ local b={slotVersion=1,ruleVersion=2,catalogVersion=2,ratingVersion=2,scoreVersion=2,slot=i,difficulty=d,moveLimitActive=limit,campaignVersion=1,currentLevel=1,clearedLevel=0,stars={},bests={},mapLevel=1}
+ -- Altfreischaltung (legacyUnlocked aus 1.2.x-Feldern) entfernt (Altformate Stufe A/B).
  return b
 end
-function S:IsUnlocked(b,i) return L():Int(i,50) and i>=1 and (A.CampaignProgress.IsLevelUnlocked(b,i,{levelCount=50}) or b.legacyUnlocked[i]==true) or false end
+function S:IsUnlocked(b,i) return L():Int(i,50) and i>=1 and A.CampaignProgress.IsLevelUnlocked(b,i,{levelCount=50}) or false end
 function S:Completed(b) for i=1,50 do if A.CampaignProgress.GetStars(b,i)<1 then return false end end return true end
 function S:ValidateBook(b,i)
- if type(b)~='table' or b.slotVersion~=1 or b.ruleVersion~=2 or b.catalogVersion~=2 or b.ratingVersion~=2 or b.scoreVersion~=2 or b.slot~=i or not L().DiffConfig[b.difficulty] or type(b.moveLimitActive)~='boolean' or b.campaignVersion~=1 or not L():Int(b.currentLevel,50) or b.currentLevel<1 or not L():Int(b.clearedLevel,50) or not L():Int(b.mapLevel,50) or b.mapLevel<1 or type(b.stars)~='table' or type(b.bests)~='table' or type(b.legacyUnlocked)~='table' then return nil end
+ if type(b)~='table' or b.slotVersion~=1 or b.ruleVersion~=2 or b.catalogVersion~=2 or b.ratingVersion~=2 or b.scoreVersion~=2 or b.slot~=i or not L().DiffConfig[b.difficulty] or type(b.moveLimitActive)~='boolean' or b.campaignVersion~=1 or not L():Int(b.currentLevel,50) or b.currentLevel<1 or not L():Int(b.clearedLevel,50) or not L():Int(b.mapLevel,50) or b.mapLevel<1 or type(b.stars)~='table' or type(b.bests)~='table' then return nil end
  for level,n in pairs(b.stars) do if not L():Int(level,50) or level<1 or not L():Int(n,3) then return nil end end
  local highest=0; for level,n in pairs(b.stars) do if n>0 then highest=math.max(highest,level) end end
  if b.clearedLevel~=highest or b.currentLevel~=math.min(50,highest+1) then return nil end
  for level,best in pairs(b.bests) do local e=L():Entry(b.difficulty,level); if not e or type(best)~='table' or best.puzzleId~=e.id or not L():Int(best.moves) or best.moves<e.optimalMoves or b.moveLimitActive and best.moves>e.moveLimit then return nil end end
- for level,v in pairs(b.legacyUnlocked) do local e=L():Entry(b.difficulty,level); if v~=true or not e or not e.legacyIndex then return nil end end
  if b.inProgress then
   local s=b.inProgress; local gs=L():ValidateState(s.gameState); local serial=A.LocalResults:GetSerial('SHADOWSCONQUEST',s.runId)
   if s.snapshotVersion~=1 or s.runId~=b.runId or not serial or A.LocalResults:GetJournal().issued[s.runId]~=serial or A.LocalResults:GetReceipt(s.runId) or not L():Int(s.revision) or not gs or gs.difficulty~=b.difficulty or gs.moveLimitActive~=b.moveLimitActive or not self:IsUnlocked(b,gs.puzzleIndex) or L():IsWon(gs) or L():IsMoveLimitReached(gs) then return nil end

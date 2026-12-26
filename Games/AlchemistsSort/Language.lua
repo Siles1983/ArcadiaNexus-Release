@@ -4,8 +4,8 @@
 --  catID: "ALCHEMISTSSORT"
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "deDE", {
-    lb_legacy_points = "Historische Punkte (alte Rätsel)",
     msg_hint_unknown = "In diesem Suchbudget kein hilfreicher Tipp belegt. Keine Hilfe verbraucht.",
     msg_no_hint = "Kein hilfreicher Lösungsweg gefunden. Rückgängig, Reset oder Zusatzflasche prüfen.",
     msg_deadlock = "Kein erlaubter Zug. Rückgängig, Reset oder verfügbare Zusatzflasche nutzen.",
@@ -22,10 +22,10 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "deDE", {
     aid_extra_bottle = "Zusatzflasche",
     best_independent = "Züge und Zeit sind unabhängige Bestwerte; gleiche Rätsel und Hilfsklassen werden verglichen.",
     map_best_class = "%s: %d Züge / %s",
-    map_legacy = "Historisch (Rätsel/Hilfen unbekannt): %d Züge / %s",
     tip_reset = "Ausgangsrätsel wiederherstellen. Zeit und verbrauchte Hilfen bleiben erhalten.",
     tip_undo = "Letzten Zug zurücknehmen. Verbleibend: %d. Mit Tipp/Rückgängig höchstens 2 Sterne.",
     tip_hint = "Zeigt den nächsten geprüften Lösungszug. Verbleibend: %d. Höchstens 2 Sterne; erfolglose Suche ist kostenlos.",
+    tip_level = "Klicken öffnet die Levelkarte. Dein Level bleibt gespeichert und geht dort mit „Fortsetzen“ weiter.",
     tip_add = "Einmalige leere Zusatzflasche. Verbleibend: %d. Höchstens 1 Stern; bleibt bei Reset/Rückgängig erhalten.",
     game_title       = "Alchemist's Sort",
 
@@ -35,6 +35,18 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "deDE", {
     lbl_moves        = "Züge",
     lbl_time         = "Zeit",
 
+    -- Gegenden der Kampagne (je 100 Level)
+    region_1         = "Kräutergarten",
+    region_2         = "Pilzgrotte",
+    region_3         = "Eisblumenhang",
+    region_4         = "Wüstenoase",
+    region_5         = "Glutfelder",
+    region_6         = "Mondsee",
+    region_7         = "Korallenküste",
+    region_8         = "Rankenwald",
+    region_9         = "Kristallhöhle",
+    region_10        = "Sternwarte",
+
     -- Buttons
     btn_start        = "Spiel starten",
     btn_reset        = "Reset",
@@ -43,8 +55,6 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "deDE", {
     btn_add_tube     = "Zusatzflasche",
     btn_next_level   = "Nächstes Level",
     btn_level_select = "Levelauswahl",
-    btn_prev_page    = "Zurück",
-    btn_next_page    = "Weiter",
     btn_resume_level = "Fortsetzen",
     btn_exit         = "Beenden",
     btn_new_game     = "Neues Spiel",
@@ -54,7 +64,6 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "deDE", {
     menu_title       = "Alchemist's Sort",
     slot_label       = "Slot %d",
     slot_empty       = "— Leer —",
-    slot_info        = "Level %d",
     slot_info_unlocked = "L%d · frei bis %d · %d Sterne",
     slot_paused      = "pausiert",
     confirm_overwrite = "Spielstand überschreiben?",
@@ -65,23 +74,17 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "deDE", {
     btn_no           = "Abbrechen",
 
     -- Zustände / Overlays
-    state_idle       = "Level wählen",
-    state_playing    = "Flaschen sortieren",
     state_win        = "Gelöst!",
     win_moves        = "Züge: %d",
     win_time         = "Zeit: %s",
-    win_score        = "Punkte: %d",
     map_title        = "Level %d–%d",
+    map_region_title = "%s · Level %d–%d",
     map_locked       = "—",
     map_progress     = "Frei bis %d · Sterne: %d",
     level_stars      = "Sterne: %d / 3",
     result_stars     = "Sterne: %d (Bestwert: %d)",
-    level_unlocked   = "Freigeschaltet bis Level %d",
-    level_page       = "%d / %d",
     level_best_moves = "%d Züge",
     level_best_time  = "%s",
-    level_no_best    = "—",
-    level_locked     = "Gesperrt",
 
     -- Bestätigungs-Dialog Reset
     confirm_reset    = "Level neu starten?",
@@ -89,19 +92,9 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "deDE", {
     confirm_yes      = "Ja",
     confirm_no       = "Nein",
 
-    -- Undo / Tipp erschöpft
-    lbl_undo_left    = "Rückgängig (%d)",
-    lbl_hint_left    = "Tipp (%d)",
-    lbl_undo_none    = "Rückgängig",
-    lbl_hint_none    = "Tipp",
-
-    -- Fehlermeldungen / Hinweise
-    msg_invalid_move = "Ungültiger Zug!",
-
     -- Settings
     box_sounds       = "Sound",
     box_guide        = "Anleitung",
-    btn_reset_settings = "Reset",
     sound_enabled    = "Sound aktiviert",
     sound_pour       = "Gießen",
     sound_win        = "Sieg",
@@ -116,7 +109,7 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "deDE", {
     guide_7 = "Zusatzflasche: Einmalig eine leere Flasche hinzufügen.",
     guide_8 = "Sterne: 3 ohne Hilfen; 2 mit Tipp/Rückgängig; 1 mit Zusatzflasche.",
     guide_9 = "Level 1–1000 sind feste Rätsel und werden allmählich schwerer. Ein schon begonnenes Brett bleibt im Speicherplatz erhalten. Ab Level 1001 wird je Platz einmalig ein Zufallsrätsel festgehalten.",
-    guide_10 = "Neue Speicherplätze öffnen die Karte. Bestwerte für Züge und Zeit stehen im Tooltip der Levelkachel.",
+    guide_10 = "Vor jedem Start öffnet sich die Levelkarte, ein laufendes Level geht dort mit „Fortsetzen“ weiter. Im Spiel öffnet sie ein Klick auf das Schild „Level“. Bestwerte für Züge und Zeit stehen im Tooltip der Levelkachel.",
 
     box_level_info = "Level-Info",
     level_info_1   = "Level   1– 40:  3 Farben, 5 Röhren",
@@ -131,7 +124,6 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "deDE", {
 })
 
 ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "enUS", {
-    lb_legacy_points = "Historical points (previous puzzles)",
     msg_hint_unknown = "No helpful hint proved within this search budget. No aid used.",
     msg_no_hint = "No helpful solution found. Check Undo, Reset or Extra bottle.",
     msg_deadlock = "No legal move. Use Undo, Reset or an available Extra bottle.",
@@ -148,10 +140,10 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "enUS", {
     aid_extra_bottle = "Extra bottle",
     best_independent = "Moves and time are independent records; comparisons use the same puzzle and assistance class.",
     map_best_class = "%s: %d moves / %s",
-    map_legacy = "Historical (puzzle/aids unknown): %d moves / %s",
     tip_reset = "Restore the initial puzzle. Time and used aids are retained.",
     tip_undo = "Undo the last move. Remaining: %d. Hint/Undo allows at most 2 stars.",
     tip_hint = "Shows the next verified solution move. Remaining: %d. At most 2 stars; unsuccessful search is free.",
+    tip_level = "Click to open the level map. Your level stays saved and continues there with \"Resume\".",
     tip_add = "One extra empty bottle. Remaining: %d. At most 1 star; retained across Reset/Undo.",
     game_title       = "Alchemist's Sort",
 
@@ -161,6 +153,18 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "enUS", {
     lbl_moves        = "Moves",
     lbl_time         = "Time",
 
+    -- Gegenden der Kampagne (je 100 Level)
+    region_1         = "Herb Garden",
+    region_2         = "Mushroom Grotto",
+    region_3         = "Frostbloom Slope",
+    region_4         = "Desert Oasis",
+    region_5         = "Ember Fields",
+    region_6         = "Moon Lake",
+    region_7         = "Coral Coast",
+    region_8         = "Vinewood",
+    region_9         = "Crystal Cave",
+    region_10        = "Observatory",
+
     -- Buttons
     btn_start        = "Start Game",
     btn_reset        = "Reset",
@@ -169,8 +173,6 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "enUS", {
     btn_add_tube     = "Extra bottle",
     btn_next_level   = "Next Level",
     btn_level_select = "Level Select",
-    btn_prev_page    = "Previous",
-    btn_next_page    = "Next",
     btn_resume_level = "Resume",
     btn_exit         = "Exit",
     btn_new_game     = "New Game",
@@ -180,7 +182,6 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "enUS", {
     menu_title       = "Alchemist's Sort",
     slot_label       = "Slot %d",
     slot_empty       = "— Empty —",
-    slot_info        = "Level %d",
     slot_info_unlocked = "L%d · open to %d · %d stars",
     slot_paused      = "paused",
     confirm_overwrite = "Overwrite save?",
@@ -191,23 +192,17 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "enUS", {
     btn_no           = "Cancel",
 
     -- States / Overlays
-    state_idle       = "Choose a level",
-    state_playing    = "Sort the bottles",
     state_win        = "Solved!",
     win_moves        = "Moves: %d",
     win_time         = "Time: %s",
-    win_score        = "Score: %d",
     map_title        = "Level %d–%d",
+    map_region_title = "%s · Level %d–%d",
     map_locked       = "—",
     map_progress     = "Open to %d · Stars: %d",
     level_stars      = "Stars: %d / 3",
     result_stars     = "Stars: %d (Best: %d)",
-    level_unlocked   = "Unlocked through level %d",
-    level_page       = "%d / %d",
     level_best_moves = "%d moves",
     level_best_time  = "%s",
-    level_no_best    = "—",
-    level_locked     = "Locked",
 
     -- Confirm Reset
     confirm_reset    = "Restart level?",
@@ -215,19 +210,9 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "enUS", {
     confirm_yes      = "Yes",
     confirm_no       = "No",
 
-    -- Undo / Hint
-    lbl_undo_left    = "Undo (%d)",
-    lbl_hint_left    = "Hint (%d)",
-    lbl_undo_none    = "Undo",
-    lbl_hint_none    = "Hint",
-
-    -- Feedback
-    msg_invalid_move = "Invalid move!",
-
     -- Settings
     box_sounds       = "Sound",
     box_guide        = "Guide",
-    btn_reset_settings = "Reset",
     sound_enabled    = "Sound enabled",
     sound_pour       = "Pouring",
     sound_win        = "Victory",
@@ -242,7 +227,7 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "enUS", {
     guide_7 = "Extra bottle: Add one empty bottle (once per level).",
     guide_8 = "Stars: 3 without aids; 2 with hints/undo; 1 with an extra bottle.",
     guide_9 = "Levels 1–1000 are fixed puzzles and grow gradually harder. A board already started stays in that save slot. From level 1001, each slot keeps one random puzzle.",
-    guide_10 = "New save slots open the map. Hover over a level to see your best moves and time.",
+    guide_10 = "The level map opens before every start; a level in progress continues there with \"Resume\". During play, click the \"Level\" sign to open it. Hover over a level to see your best moves and time.",
 
     box_level_info = "Level Info",
     level_info_1   = "Level   1– 40:  3 colors, 5 tubes",

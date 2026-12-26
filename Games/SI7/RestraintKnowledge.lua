@@ -1,4 +1,5 @@
 -- Additive regular solo coverage. Frozen Knowledge v10 remains the reference.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = ArcadiaNexus
 local Base, K = A.SI7_Knowledge, {}
 A.SI7_RestraintKnowledge = K

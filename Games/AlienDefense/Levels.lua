@@ -13,6 +13,7 @@
 --  Zeilen von oben nach unten = vordere bis hintere Reihe.
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.AD_Levels = {}
 local L = ArcadiaNexus.AD_Levels
 

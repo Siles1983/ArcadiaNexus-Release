@@ -1,76 +1,83 @@
 local ArcadiaNexus = _G.ArcadiaNexus
-local function getTotalWins(db, gameId)
-    if not db.leaderboard or not db.leaderboard[gameId] then return 0 end
+local function Sum(db, value)
     local total = 0
-    for _, entry in pairs(db.leaderboard[gameId]) do
-        total = total + (entry.runRuleVersion==2 and (entry.legacyWins or 0)+(entry.clearedStages or 0) or (entry.wins or 0))
-    end
+    for _, entry in pairs(db.leaderboard and db.leaderboard.GOBLINBLAST or {}) do total = total + value(entry) end
     return total
+end
+
+-- Geschaffte Level beider Modi; Altbestand vor ruleVersion 2 zählt mit seinen Siegen.
+local function Cleared(entry)
+    if entry.runRuleVersion ~= 2 then return entry.wins or 0 end
+    return (entry.legacyWins or 0) + (entry.clearedStages or 0) + (entry.campaignWins or 0)
 end
 
 ArcadiaNexus.RegisterAchievements({
 
     {
         id="GB_WINS", gameId="GOBLINBLAST", category="ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
         title_de="Sprengmeister", title_en="Demolition Expert",
-        desc_de="Gewinne Goblin Blast-Level.", desc_en="Win Goblin Blast levels.",
+        desc_de="Schaffe Level in Kampagne und Endlos-Modus.", desc_en="Clear levels in campaign and endless mode.",
         icon="Interface\\Icons\\INV_Misc_Bomb_02",
         condition = function(data, db)
             if data.gameId ~= "GOBLINBLAST" then return 0 end
-            return getTotalWins(db, "GOBLINBLAST")
+            return Sum(db, Cleared)
         end,
         tiers = {
-            { id="GB_WINS_BRONZE", tierName="Bronze", target=3,  xp=15, desc_de="Schaffe 3 Level.",  desc_en="Clear 3 levels."  },
-            { id="GB_WINS_SILBER", tierName="Silber", target=10, xp=30, desc_de="Schaffe 10 Level.", desc_en="Clear 10 levels." },
-            { id="GB_WINS_GOLD",   tierName="Gold",   target=30, xp=55, desc_de="Schaffe 30 Level.", desc_en="Clear 30 levels." },
+            { id="GB_WINS_BRONZE", tierName="Bronze", target=5,  xp=15, desc_de="Schaffe 5 Level.",  desc_en="Clear 5 levels."  },
+            { id="GB_WINS_SILBER", tierName="Silber", target=20, xp=30, desc_de="Schaffe 20 Level.", desc_en="Clear 20 levels." },
+            { id="GB_WINS_GOLD",   tierName="Gold",   target=40, xp=55, desc_de="Schaffe 40 Level.", desc_en="Clear 40 levels." },
         },
     },
 
     {
         id="GB_WALLS", gameId="GOBLINBLAST", category="ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
         title_de="Abrissbirne", title_en="Wrecking Ball",
-        desc_de="Zerstöre viele Wände in einem Durchlauf.", desc_en="Destroy many walls in a single run.",
+        desc_de="Sprenge Kisten in Kampagne und Endlos-Modus.", desc_en="Blow up crates in campaign and endless mode.",
         icon="Interface\\Icons\\INV_Misc_StoneTablet_05",
         condition = function(data, db)
             if data.gameId ~= "GOBLINBLAST" then return 0 end
-            return data.stats and data.stats.walls or 0
+            return Sum(db, function(entry) return entry.crates or 0 end)
         end,
         tiers = {
-            { id="GB_WALLS_BRONZE", tierName="Bronze", target=25,  xp=15, desc_de="25 Wände in einem Durchlauf.",  desc_en="25 walls in one run."  },
-            { id="GB_WALLS_SILBER", tierName="Silber", target=75,  xp=35, desc_de="75 Wände in einem Durchlauf.",  desc_en="75 walls in one run."  },
-            { id="GB_WALLS_GOLD",   tierName="Gold",   target=150, xp=60, desc_de="150 Wände in einem Durchlauf!", desc_en="150 walls in one run!" },
+            { id="GB_WALLS_BRONZE", tierName="Bronze", target=100,  xp=15, desc_de="Sprenge 100 Kisten.",  desc_en="Blow up 100 crates."  },
+            { id="GB_WALLS_SILBER", tierName="Silber", target=500,  xp=35, desc_de="Sprenge 500 Kisten.",  desc_en="Blow up 500 crates."  },
+            { id="GB_WALLS_GOLD",   tierName="Gold",   target=2000, xp=60, desc_de="Sprenge 2000 Kisten!", desc_en="Blow up 2000 crates!" },
         },
     },
 
     {
         id="GB_LEVEL", gameId="GOBLINBLAST", category="ARCADE",
         title_de="Levelstürmer", title_en="Level Crusher",
-        desc_de="Schließe hohe Level ab in einem Durchlauf.", desc_en="Clear high levels in a single run.",
+        desc_de="Arbeite dich durch die Hallen der Kampagne.", desc_en="Work your way through the campaign halls.",
         icon="Interface\\Icons\\INV_Misc_Bomb_04",
         condition = function(data, db)
             if data.gameId ~= "GOBLINBLAST" then return 0 end
-            return data.stats and data.stats.clearedLevel or 0
+            -- Level öffnen sich der Reihe nach: Wer Level 20 schafft, hat Halle 1 und 2 hinter sich.
+            return data.mode == "campaign" and data.result == "WIN" and data.stats.level or 0
         end,
         tiers = {
-            { id="GB_LEVEL_BRONZE", tierName="Bronze", target=4,  xp=20, desc_de="Schaffe Level 4.",   desc_en="Clear level 4."   },
-            { id="GB_LEVEL_SILBER", tierName="Silber", target=8,  xp=40, desc_de="Schaffe Level 8.",   desc_en="Clear level 8."   },
-            { id="GB_LEVEL_GOLD",   tierName="Gold",   target=12, xp=70, desc_de="Schaffe alle 12 Level!", desc_en="Clear all 12 levels!" },
+            { id="GB_LEVEL_BRONZE", tierName="Bronze", target=10, xp=20, desc_de="Schaffe Halle 1.",   desc_en="Clear Hall 1."   },
+            { id="GB_LEVEL_SILBER", tierName="Silber", target=20, xp=40, desc_de="Schaffe Halle 2.",   desc_en="Clear Hall 2."   },
+            { id="GB_LEVEL_GOLD",   tierName="Gold",   target=40, xp=70, desc_de="Schaffe alle 40 Level!", desc_en="Clear all 40 levels!" },
         },
     },
 
     {
         id="GB_CHAIN", gameId="GOBLINBLAST", category="ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
         title_de="Kettenreaktion", title_en="Chain Reaction",
-        desc_de="Zünde mehrere Bomben in einer einzigen Kettenreaktion.", desc_en="Ignite multiple bombs in a single chain reaction.",
+        desc_de="Zünde Bomben und Pulverfässer in einer Kettenreaktion.", desc_en="Set off bombs and powder kegs in a single chain reaction.",
         icon="Interface\\Icons\\Spell_Fire_SelfDestruct",
         condition = function(data, db)
             if data.gameId ~= "GOBLINBLAST" then return 0 end
             return data.stats and data.stats.maxChain or 0
         end,
         tiers = {
-            { id="GB_CHAIN_BRONZE", tierName="Bronze", target=2, xp=20, desc_de="2er-Kette.", desc_en="Chain of 2." },
-            { id="GB_CHAIN_SILBER", tierName="Silber", target=3, xp=40, desc_de="3er-Kette.", desc_en="Chain of 3." },
-            { id="GB_CHAIN_GOLD",   tierName="Gold",   target=4, xp=60, desc_de="4er-Kette!", desc_en="Chain of 4!" },
+            { id="GB_CHAIN_BRONZE", tierName="Bronze", target=3, xp=20, desc_de="3er-Kette.", desc_en="Chain of 3." },
+            { id="GB_CHAIN_SILBER", tierName="Silber", target=5, xp=40, desc_de="5er-Kette.", desc_en="Chain of 5." },
+            { id="GB_CHAIN_GOLD",   tierName="Gold",   target=8, xp=60, desc_de="8er-Kette!", desc_en="Chain of 8!" },
         },
     },
 })

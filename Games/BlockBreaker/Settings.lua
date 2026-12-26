@@ -11,7 +11,6 @@ S.MAX_SLOTS = 3
 
 S.Defaults = {
     difficulty      = "easy",   -- "easy" | "normal" | "hard"
-    theme           = "random", -- "random" | "blue" | "green" | "red" | "violett" | "yellow"
     soundEnabled    = true,
     soundOnBounce   = true,
     soundOnBreak    = true,
@@ -21,14 +20,28 @@ S.Defaults = {
     soundOnLose     = true,
     screenFlash     = true,
     reducedMotion   = false,
-    debugOverlay    = true,  -- DevMode: F8 blendet Spawn-Buttons / Preview-HUD aus
 }
 
 local DB_KEY = "BLOCKBREAKER"
 local P = ArcadiaNexus.Persistence
 
 local function GetDB()
-    return P:GetGameSettings(DB_KEY)
+    local db = P:GetGameSettings(DB_KEY)
+    -- Schalter der Dev-Leiste (bis 1.2.6 `debugOverlay`) liegt im Dev-Addon (PLAN_DEVMODE Schritt 7); Altwert wegräumen.
+    db.debugOverlay = nil
+    -- Neue Level und Regeln (docs/GDD/BlockBreaker/01_GDD.md §8): Zeiten der alten Level, offene Ergebnisse alter Regeln
+    -- (nie mehr buchbar) und das Theme einmal wegräumen. Alte Spielstände bleiben liegen und zeigen „Alter Stand“.
+    local rules = ArcadiaNexus.BB_Logic.SAVE_VERSION
+    if db.rulesVersion ~= rules then
+        db.levelBestMs, db.theme = nil, nil
+        if type(db.pendingResults) == "table" then
+            for id, data in pairs(db.pendingResults) do
+                if type(data) ~= "table" or data.ruleVersion ~= rules then db.pendingResults[id] = nil end
+            end
+        end
+        db.rulesVersion = rules
+    end
+    return db
 end
 
 function S:Get(key)
@@ -66,18 +79,7 @@ end
 local function EnsureSaves(db)
     if not db.saves then db.saves = {} end
     if not db.activeSlot then db.activeSlot = 1 end
-    if not db.saves[1] and db.savedLevel then
-        db.saves[1] = {
-            level     = db.savedLevel,
-            score     = db.savedScore or 0,
-            lives     = db.savedLives or 3,
-            diff      = db.savedDiff or "easy",
-            completed = db.savedCompleted and true or nil,
-            timestamp = time(),
-        }
-        db.savedLevel, db.savedScore, db.savedLives = nil, nil, nil
-        db.savedDiff, db.savedCompleted = nil, nil
-    end
+    -- Altformat savedLevel/… entfernt: die neue DB enthält keine Spielstände aus 1.2.x (Altformate Stufe A).
     return db.saves
 end
 
@@ -147,9 +149,15 @@ function S:SaveProgress(state,slot,phase)
     if save then self:SaveSlot(slot,save) end
 end
 function S:LoadProgress(slot) return ArcadiaNexus.BB_Logic:Copy(self:LoadSlot(slot)) end
+--- Offenes Ergebnis sichern. true nur, wenn es wirklich abgelegt ist; ein fremder Wert bleibt unangetastet.
 function S:SavePending(data)
-    local db=GetDB(); db.pendingResults=db.pendingResults or {}
-    db.pendingResults[data.runId]=ArcadiaNexus.BB_Logic:Copy(data)
+    local db=GetDB()
+    if db.pendingResults==nil then db.pendingResults={} end
+    if type(db.pendingResults)~="table" or type(data)~="table" or data.runId==nil then return false end
+    local ok,copy=pcall(function() return ArcadiaNexus.BB_Logic:Copy(data) end)
+    if not ok or type(copy)~="table" then return false end
+    db.pendingResults[data.runId]=copy
+    return true
 end
 function S:ClearPending(id) local db=GetDB(); if db.pendingResults then db.pendingResults[id]=nil end end
 function S:GetPending() return GetDB().pendingResults or {} end

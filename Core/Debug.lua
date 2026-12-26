@@ -1,27 +1,24 @@
 --[[
     ArcadiaNexus – Core/Debug.lua
-    Zentrales Logging-System
+    Zentrales Logging-System und DevMode-Schranke
 
     Verwendung:
         GH_LogInfo("XPManager", "Initialisiert")
         GH_LogWarn("Engine", "StopGame ohne laufendes Spiel")
         GH_LogError("Bootstrap", "ChallengeManager Init fehlgeschlagen: " .. err)
-        GH_LogDebug("Snake", "Tick: pos=(" .. x .. "," .. y .. ")")  -- nur im devMode
+        GH_LogDebug("Snake", "Tick: pos=(" .. x .. "," .. y .. ")")  -- Chat nur im DevMode
 
-    devMode aktivieren:
-        DevStore.SetDevMode(true)  (via SettingsPanel-Checkbox)
-
-    Slash-Commands:
-        /andevcheck    – zeigt devMode-Status
-        /anlogs        – zeigt die letzten Log-Einträge
-        /anclearlogs   – leert den Log-Buffer
-        /anachcheck    – prüft Achievement-Icons auf Lücken
+    DevMode (PLAN_DEVMODE Schritt 1/2): Arcadia hat keinen eigenen Schalter mehr. DevMode ist an, wenn ein
+    Dev-Addon über RegisterDevProvider angemeldet ist und dessen Schalter (isEnabled) an ist. Schalter,
+    Reiter „Entwickler“ und die Log-Befehle (/anlogs …) liegen im Dev-Addon (ArcadiaNexusEditors).
+    Warnungen und Fehler stehen immer im Chat; Info/Debug gibt im DevMode der Provider aus (onLog).
 ]]
 
 -- ============================================================
 -- LOG HISTORY (Ring-Buffer)
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local LOG_MAX = 100
 local _logBuffer = {}
 local _logIndex  = 0
@@ -41,21 +38,39 @@ local function _StoreLog(level, source, msg)
 end
 
 -- ============================================================
--- INTERNE HILFSFUNKTIONEN
+-- DEV-PROVIDER
 -- ============================================================
 
-local function _IsAllowlisted()
-    if ArcadiaNexus.CanAccessDevMode then
-        return ArcadiaNexus.CanAccessDevMode() == true
+-- info = { id = string, isEnabled = function() → boolean (optional, fehlt = an),
+--          onLog = function(level, source, msg) (optional, Chat-Ausgabe von INFO/DEBUG im DevMode),
+--          onKey = function(gameId, key) → boolean (optional, Dev-Tasten der Spiele, siehe ArcadiaNexus.DevKey),
+--          failBooking = function(gameId) → boolean (optional, Testhilfe, siehe ArcadiaNexus.DevFailBooking) }
+local _provider = nil
+
+function ArcadiaNexus.RegisterDevProvider(info)
+    if type(info) ~= "table" or type(info.id) ~= "string" or info.id == "" then return false end
+    if info.isEnabled ~= nil and type(info.isEnabled) ~= "function" then return false end
+    if info.onLog ~= nil and type(info.onLog) ~= "function" then return false end
+    if info.onKey ~= nil and type(info.onKey) ~= "function" then return false end
+    if info.failBooking ~= nil and type(info.failBooking) ~= "function" then return false end
+    if _provider then
+        GH_LogWarn("Debug", "Dev-Provider bereits angemeldet: " .. tostring(_provider.id))
+        return false
     end
+    _provider = { id = info.id, isEnabled = info.isEnabled, onLog = info.onLog, onKey = info.onKey,
+        failBooking = info.failBooking }
     return true
 end
 
+function ArcadiaNexus.HasDevProvider()
+    return _provider ~= nil
+end
+
 local function _IsDevMode()
-    if not _IsAllowlisted() then
-        return false
-    end
-    return ArcadiaNexus.DevStore.IsDevMode()
+    if not _provider then return false end
+    if not _provider.isEnabled then return true end
+    local ok, on = pcall(_provider.isEnabled)
+    return ok and on == true
 end
 
 -- Öffentliche API — nutzbar von allen Modulen
@@ -63,24 +78,34 @@ function ArcadiaNexus.IsDevMode()
     return _IsDevMode()
 end
 
+-- Dev-Taste eines Spiels (PLAN_DEVMODE Schritt 7, E-D4). Das Spiel fragt in seinem Tastatur-Handler, bevor es über
+-- das Weiterreichen entscheidet: true = das Dev-Addon hat die Taste übernommen (nicht weiterreichen).
+-- Ohne Dev-Addon oder ohne DevMode sofort false; die Taste behandelt das Spiel dann wie jede andere.
+function ArcadiaNexus.DevKey(gameId, key)
+    if not (_provider and _provider.onKey) or not _IsDevMode() then return false end
+    local ok, used = pcall(_provider.onKey, gameId, key)
+    return ok and used == true
+end
+
+-- Testhilfe (PLAN_AUDIT_2026-11-22, 1.4): true = diese Buchung soll absichtlich scheitern. Gefragt wird nur von
+-- LocalResults innerhalb der Buchung, damit der echte Fehlerweg läuft (Sicherungspunkt zurück, kein processed).
+-- Ohne Dev-Addon, ohne DevMode oder bei einem Fehler im Provider immer false.
+function ArcadiaNexus.DevFailBooking(gameId)
+    if not (_provider and _provider.failBooking) or not _IsDevMode() then return false end
+    local ok, fail = pcall(_provider.failBooking, gameId)
+    return ok and fail == true
+end
+
 -- Gemeinsame Schranke für direkt aufrufbare Entwicklerbefehle.
 function ArcadiaNexus.RequireDevMode()
     if _IsDevMode() then return true end
-    print("|cffffaa00[Arcadia]|r Dieser Befehl erfordert aktiven DevMode.")
+    print("|cffffaa00[Arcadia]|r " .. ((GetLocale and GetLocale() == "deDE")
+        and "Dieser Befehl erfordert aktiven DevMode." or "This command requires DevMode to be active."))
     return false
 end
 
-local PREFIX_INFO  = "|cff7ec8e3[GH INFO]|r "
 local PREFIX_WARN  = "|cffffaa00[GH WARN]|r "
 local PREFIX_ERROR = "|cffff4444[GH ERROR]|r "
-local PREFIX_DEBUG = "|cffaaaaaa[GH DEBUG]|r "
-
-local PREFIXES = {
-    INFO  = PREFIX_INFO,
-    WARN  = PREFIX_WARN,
-    ERROR = PREFIX_ERROR,
-    DEBUG = PREFIX_DEBUG,
-}
 
 local function _Format(prefix, source, msg)
     if source and source ~= "" then
@@ -96,18 +121,21 @@ local function _ParseArgs(source, msg)
     return source, msg
 end
 
+local function _DevChat(level, source, msg)
+    if _provider and _provider.onLog and _IsDevMode() then
+        pcall(_provider.onLog, level, source, tostring(msg))
+    end
+end
+
 -- ============================================================
 -- ÖFFENTLICHE API
 -- ============================================================
 
---- Normaler Lifecycle-Log. Immer sichtbar im devMode.
---- Im Normalmode: nur gespeichert, nicht im Chat.
+--- Normaler Lifecycle-Log. Im DevMode über den Provider im Chat, sonst nur gespeichert.
 function GH_LogInfo(source, msg)
     source, msg = _ParseArgs(source, msg)
     _StoreLog("INFO", source, msg)
-    if _IsDevMode() then
-        print(_Format(PREFIX_INFO, source, msg))
-    end
+    _DevChat("INFO", source, msg)
 end
 
 --- Warnung bei behebbaren Anomalien. Immer sichtbar.
@@ -124,13 +152,42 @@ function GH_LogError(source, msg)
     print(_Format(PREFIX_ERROR, source, msg))
 end
 
---- Detail-Log. Nur sichtbar wenn devMode aktiv.
+-- Wiederholte Fehler derselben Stelle: nur das 1., 10., 100. … Mal melden, sonst füllt ein Fehler je Bild den Chat.
+local _errorCounts, _errorKinds = {}, 0
+
+--- Meldet einen selbst abgefangenen Fehler, gedrosselt (Audit 1.3.0, U-17).
+function ArcadiaNexus.ReportError(source, err)
+    local msg = tostring(err)
+    local key = tostring(source) .. "\n" .. msg
+    if _errorCounts[key] == nil then
+        if _errorKinds >= 200 then _errorCounts, _errorKinds = {}, 0 end
+        _errorKinds = _errorKinds + 1
+    end
+    local n = (_errorCounts[key] or 0) + 1
+    _errorCounts[key] = n
+    local step = n
+    while step % 10 == 0 do step = step / 10 end
+    if step ~= 1 then return end
+    GH_LogError(source, n > 1 and (msg .. " (" .. n .. "x)") or msg)
+end
+
+local function _Checked(source, ok, ...)
+    if not ok then ArcadiaNexus.ReportError(source, (...)) end
+    return ok, ...
+end
+
+--- Wie pcall(fn, ...), ein Fehler wird aber gemeldet statt verschluckt (Audit 1.3.0, U-17). Für Aufrufe, deren Scheitern
+--- den Rest nicht aufhalten soll. Bloßes pcall nur, wo ein Fehler erwartet ist oder selbst gemeldet wird.
+--- @param source string  Quelle für das Log, z. B. "TabsController onSelect"
+function ArcadiaNexus.SafeCall(source, fn, ...)
+    return _Checked(source, pcall(fn, ...))
+end
+
+--- Detail-Log. Im DevMode über den Provider im Chat, sonst nur gespeichert.
 function GH_LogDebug(source, msg)
     source, msg = _ParseArgs(source, msg)
     _StoreLog("DEBUG", source, msg)
-    if _IsDevMode() then
-        print(_Format(PREFIX_DEBUG, source, msg))
-    end
+    _DevChat("DEBUG", source, msg)
 end
 
 -- ============================================================
@@ -161,95 +218,4 @@ end
 
 function GH_GetLogCount()
     return _logIndex
-end
-
--- ============================================================
--- SLASH COMMANDS
--- ============================================================
-
--- /andevcheck – zeigt devMode-Status
-SLASH_ANDEVCHECK1 = "/andevcheck"
-SlashCmdList["ANDEVCHECK"] = function()
-    local active = _IsDevMode()
-    local raw    = ArcadiaNexus.DevStore.Get().devMode
-    local allowed = _IsAllowlisted()
-    if active then
-        print("|cff00ff88[GH]|r Developer-Modus ist |cff00ff88AKTIV|r. (DB-Wert: " .. tostring(raw) .. ")")
-    else
-        print("|cffffaa00[GH]|r Developer-Modus ist |cffffaa00INAKTIV|r. (DB-Wert: " .. tostring(raw) .. ")")
-        if not allowed then
-            print("|cffffaa00[GH]|r Dieser Charakter steht nicht auf der DevAccess-Allowlist. /andevwho")
-        end
-    end
-        print("|cff7ec8e3[GH]|r Log-Einträge: " .. _logIndex .. "/" .. LOG_MAX)
-end
-
--- /anlogs [count] [level] – zeigt die letzten Log-Einträge
-SLASH_ANLOGS1 = "/anlogs"
-SlashCmdList["ANLOGS"] = function(input)
-    if not ArcadiaNexus.RequireDevMode() then return end
-    local args = {}
-    for word in (input or ""):gmatch("%S+") do
-        args[#args + 1] = word
-    end
-    local count = tonumber(args[1]) or 20
-    local level = args[2] and args[2]:upper() or nil
-
-    local logs = GH_GetLogs(count, level)
-    if #logs == 0 then
-        print("|cff7ec8e3[GH]|r Keine Log-Einträge" .. (level and (" für Level " .. level) or "") .. ".")
-        return
-    end
-
-    print("|cff7ec8e3[GH]|r --- Letzte " .. #logs .. " Log-Eintraege ---")
-    for _, entry in ipairs(logs) do
-        local prefix = PREFIXES[entry.level] or ""
-        local src = entry.source ~= "" and ("|cffcccccc" .. entry.source .. ":|r ") or ""
-        print("|cff666666" .. entry.time .. "|r " .. prefix .. src .. entry.msg)
-    end
-    print("|cff7ec8e3[GH]|r --- Ende ---")
-end
-
--- /anclearlogs – leert den Buffer
-SLASH_ANCLEARLOGS1 = "/anclearlogs"
-SlashCmdList["ANCLEARLOGS"] = function()
-    if not ArcadiaNexus.RequireDevMode() then return end
-    GH_ClearLogs()
-    print("|cff7ec8e3[GH]|r Log-Buffer geleert.")
-end
-
--- /anachcheck – Achievement-Icon-Audit (Dev-Log + Chat)
-SLASH_ANACHCHECK1 = "/anachcheck"
-SlashCmdList["ANACHCHECK"] = function()
-    if not ArcadiaNexus.RequireDevMode() then return end
-    local AI = ArcadiaNexus and ArcadiaNexus.AchievementIcons
-    if not AI then
-        print("|cffff4444[GH]|r AchievementIcons-Modul nicht geladen.")
-        return
-    end
-
-    local result = AI:AuditRegistered()
-    local total  = result.total or 0
-    local count  = result.issueCount or 0
-
-    if count == 0 then
-        print("|cff00ff88[GH]|r Achievement-Icon-Check: " .. total .. " Gruppen, keine Probleme.")
-        GH_LogInfo("AchievementIcons", "Audit OK – " .. total .. " Gruppen geprüft.")
-        return
-    end
-
-    print("|cffffaa00[GH]|r Achievement-Icon-Check: " .. count .. " Problem(e) bei " .. total .. " Gruppen.")
-    for _, issue in ipairs(result.issues or {}) do
-        local iconStr = issue.icon == nil and "nil"
-            or (issue.icon == "" and '""')
-            or tostring(issue.icon)
-        local msg = string.format(
-            "%s (%s): ungültiges Icon %s",
-            tostring(issue.id),
-            tostring(issue.gameId or "?"),
-            iconStr
-        )
-        GH_LogWarn("AchievementIcons", msg)
-        print("|cffffaa00[GH WARN]|r |cffccccccAchievementIcons:|r " .. msg)
-    end
 end

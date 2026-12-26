@@ -4,20 +4,17 @@
 --  catID: "AZEROTHJEWELS"
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "deDE", {
-    game_title          = "Azeroth Jewels",
 
     -- HUD
     lbl_score           = "Punkte",
-    lbl_total_score     = "Gesamt",
     lbl_moves           = "Züge",
     lbl_time            = "Zeit",
     lbl_level           = "Level",
     lbl_endless         = "Endlos",
     lbl_highscore       = "Highscore",
-    lbl_goal            = "Ziel",
     goal_score          = "Punkte: %s / %s",
-    goal_collect        = "Sammeln:",
 
     -- Slot-Menü
     menu_title          = "Azeroth Jewels",
@@ -27,9 +24,9 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "deDE", {
     slot_stars          = "%d★",
     slot_endless        = "Endlos %d",
     slot_paused         = "Level %d läuft",
+    slot_paused_endless = "Endlos %d läuft",
     btn_new_game        = "Neues Spiel",
     btn_continue        = "Fortfahren",
-    btn_delete          = "Löschen",
     confirm_overwrite   = "Spielstand überschreiben?",
     confirm_overwrite_body = "Slot %d enthält einen Spielstand.",
     confirm_delete      = "Spielstand wirklich löschen?",
@@ -37,7 +34,6 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "deDE", {
     btn_yes             = "Ja",
     btn_no              = "Abbrechen",
     hint_select_slot    = "Wähle einen Speicherslot",
-    hint_select_level   = "Wähle ein freigeschaltetes Level",
     map_title           = "Level %d–%d",
     map_stars_total     = "Sterne: %d / %d",
     map_locked          = "—",
@@ -46,12 +42,12 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "deDE", {
     btn_start           = "Spiel starten",
     btn_exit            = "Beenden",
     btn_next_level      = "Nächstes Level",
-    btn_continue_campaign = "Kampagne fortsetzen",
     btn_endless         = "Endlos",
     btn_level_select    = "Levelauswahl",
     popup_play_again    = "Nochmal",
 
     -- Zustände / Hinweise
+    hint_start          = "Schwierigkeit wählen und starten",
     hint_select         = "Klicke oder ziehe einen Juwel",
     hint_swap           = "Klicke oder ziehe auf einen Nachbarn",
     hint_invalid        = "Kein Match! Tausch rückgängig.",
@@ -87,7 +83,6 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "deDE", {
     powerup_bomb_desc   = "3x3-Explosion um das Zielfeld.",
     powerup_holy_desc   = "Wandelt 3 zufällige Juwelen in Wildcards.",
     powerup_ready       = "Bereit zum Einsetzen!",
-    powerup_charging    = "Lädt auf...",
     powerup_inv         = "Vorrat: %d/3",
     powerup_full        = "Vorrat voll (3/3).",
     powerup_charge_combo = "Kombo-Ladung (ab ×2): %d / %d",
@@ -97,23 +92,15 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "deDE", {
     powerup_use_target  = "Klicken, dann Ziel wählen.",
     powerup_use_instant = "Klicken zum Einsetzen.",
 
-    -- Hindernisse
-    obstacle_ice        = "Eis-Block",
-    obstacle_stone      = "Stein-Block",
-    obstacle_locked     = "Gesperrtes Feld",
-
     -- Schwierigkeiten
     diff_easy           = "Einfach",
     diff_normal         = "Normal",
     diff_hard           = "Schwer",
 
     -- Settings Panel
-    box_mode            = "Spielmodus",
     box_sounds          = "Sound",
     box_guide           = "Anleitung",
-    lbl_timer_check     = "Zeitmodus (Punkte x 1,5)",
     lbl_timer_on        = "Zeitmodus",
-    lbl_difficulty      = "Schwierigkeit (bei neuem Spiel)",
     box_visuals         = "Hilfe",
     lbl_hint_sparkle    = "Zug-Hilfe (Funkeln nach 5 s)",
     lbl_reduced_motion  = "Weniger Bewegung",
@@ -123,34 +110,32 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "deDE", {
     sound_powerup       = "PowerUp-Sound",
     sound_gameover      = "Spiel-Ende-Sound",
     sound_lowmoves      = "Warn-Tick bei wenigen Zügen",
-    btn_reset           = "Reset",
 
     -- Spielanleitung
     guide_1             = "Ziel: Erfülle das Level-Ziel (Punkte oder Juwelen sammeln) bevor die Züge ausgehen. Sammelziele zeigen Fortschritt als Balken; hinterherhinkende Zielfarben erscheinen etwas häufiger.",
     guide_2             = "Tausche benachbarte Juwelen per Klick oder Ziehen für Reihen/Spalten aus 3+, oder bilde ein 2x2-Quadrat.",
     guide_3             = "4er-Match: +50% Punkte · 2x2: +25% · 5er+: +100% und alle laden PowerUps auf.",
     guide_4             = "PowerUps: Hover zeigt Ladestand. Kombos (ab ×2) laden Feuernova/Frost/Blitz, Punkte laden Bombe/Strahl – max. 3 pro Typ.",
-    guide_5             = "Ab Level 21: Eis (Match daneben, Brucheis-Overlay), Stein (Runenstein, nur PowerUp) und gesperrte Felder.",
+    guide_5             = "Ab Level 21: Eis (bricht durch einen Match daneben oder ein PowerUp), Runenblöcke (nur PowerUps zerstören sie) und vergitterte Felder (bleiben gesperrt).",
     guide_6             = "Zeitmodus: Zeitlimit statt Entspannung – dafür Punkte x 1,5.",
     guide_7             = "3 Speicherslots · Auto-Save nach jedem Level · Tab schließen pausiert das Level.",
     guide_8             = "Ohne Eingabe funkeln nach 5 Sekunden gültige Farbkombinationen (abschaltbar unter Hilfe).",
     guide_9             = "Nach Level 100: Endlos-Wellen (8×8, steigender Malus). Einstieg über die Karte oder den Abschluss-Dialog.",
+
+    -- Bestenliste (PLAN_ARCHITEKTUR_PAKET9 Schritt 4, U-16; bis 1.2.7 in UI/Core/Language.lua)
+    lb_stars = "Sterne",
 })
 
 ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "enUS", {
-    game_title          = "Azeroth Jewels",
 
     -- HUD
     lbl_score           = "Score",
-    lbl_total_score     = "Total",
     lbl_moves           = "Moves",
     lbl_time            = "Time",
     lbl_level           = "Level",
     lbl_endless         = "Endless",
     lbl_highscore       = "Highscore",
-    lbl_goal            = "Goal",
     goal_score          = "Score: %s / %s",
-    goal_collect        = "Collect:",
 
     -- Slot menu
     menu_title          = "Azeroth Jewels",
@@ -160,9 +145,9 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "enUS", {
     slot_stars          = "%d★",
     slot_endless        = "Endless %d",
     slot_paused         = "Level %d in progress",
+    slot_paused_endless = "Endless %d in progress",
     btn_new_game        = "New Game",
     btn_continue        = "Continue",
-    btn_delete          = "Delete",
     confirm_overwrite   = "Overwrite save?",
     confirm_overwrite_body = "Slot %d contains a save.",
     confirm_delete      = "Really delete save?",
@@ -170,7 +155,6 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "enUS", {
     btn_yes             = "Yes",
     btn_no              = "Cancel",
     hint_select_slot    = "Choose a save slot",
-    hint_select_level   = "Choose an unlocked level",
     map_title           = "Level %d–%d",
     map_stars_total     = "Stars: %d / %d",
     map_locked          = "—",
@@ -179,12 +163,12 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "enUS", {
     btn_start           = "Start Game",
     btn_exit            = "Exit",
     btn_next_level      = "Next Level",
-    btn_continue_campaign = "Continue campaign",
     btn_endless         = "Endless",
     btn_level_select    = "Level Select",
     popup_play_again    = "Play Again",
 
     -- States / hints
+    hint_start          = "Choose a difficulty and start",
     hint_select         = "Click or drag a jewel",
     hint_swap           = "Click or drag onto a neighbor",
     hint_invalid        = "No match! Swap undone.",
@@ -220,7 +204,6 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "enUS", {
     powerup_bomb_desc   = "3x3 explosion around the target.",
     powerup_holy_desc   = "Turns 3 random jewels into wildcards.",
     powerup_ready       = "Ready to use!",
-    powerup_charging    = "Charging...",
     powerup_inv         = "Stock: %d/3",
     powerup_full        = "Inventory full (3/3).",
     powerup_charge_combo = "Combo charge (from ×2): %d / %d",
@@ -230,23 +213,15 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "enUS", {
     powerup_use_target  = "Click, then choose a target.",
     powerup_use_instant = "Click to use.",
 
-    -- Obstacles
-    obstacle_ice        = "Ice Block",
-    obstacle_stone      = "Stone Block",
-    obstacle_locked     = "Locked Tile",
-
     -- Difficulties
     diff_easy           = "Easy",
     diff_normal         = "Normal",
     diff_hard           = "Hard",
 
     -- Settings panel
-    box_mode            = "Game Mode",
     box_sounds          = "Sound",
     box_guide           = "Guide",
-    lbl_timer_check     = "Time mode (score x 1.5)",
     lbl_timer_on        = "Time mode",
-    lbl_difficulty      = "Difficulty (for new games)",
     box_visuals         = "Help",
     lbl_hint_sparkle    = "Move hint (sparkle after 5s)",
     lbl_reduced_motion  = "Reduce motion",
@@ -256,16 +231,18 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "enUS", {
     sound_powerup       = "PowerUp sound",
     sound_gameover      = "Game over sound",
     sound_lowmoves      = "Warning tick at low moves",
-    btn_reset           = "Reset",
 
     -- How to play
     guide_1             = "Goal: Meet the level goal (score or collect jewels) before you run out of moves. Collect goals show a progress bar; lagging target colors spawn a bit more often.",
     guide_2             = "Swap adjacent jewels by click or drag to form rows/columns of 3+, or make a 2x2 square.",
     guide_3             = "4-match: +50% points · 2x2: +25% · 5+: +100%, and all charge PowerUps.",
     guide_4             = "PowerUps: hover shows charge. Combos (from ×2) fill Fire/Frost/Chain, score fills Bomb/Beam – max. 3 per type.",
-    guide_5             = "From level 21: ice (match next to it, cracked overlay), stone (runestone, PowerUp only) and locked tiles.",
+    guide_5             = "From level 21: ice (breaks with a match next to it or a PowerUp), rune blocks (only PowerUps destroy them) and barred tiles (stay locked).",
     guide_6             = "Time mode: a time limit instead of comfort – but score x 1.5.",
     guide_7             = "3 save slots · auto-save after each level · closing the tab pauses the level.",
     guide_8             = "After 5 seconds without input, valid color matches sparkle (toggle under Help).",
     guide_9             = "After level 100: Endless waves (8×8, rising malus). Start from the map or the completion dialog.",
+
+    -- Bestenliste (PLAN_ARCHITEKTUR_PAKET9 Schritt 4, U-16; bis 1.2.7 in UI/Core/Language.lua)
+    lb_stars = "Stars",
 })

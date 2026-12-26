@@ -1,128 +1,118 @@
 --[[
     ArcadiaNexus
     Games/Minesweeper/Renderer.lua
-    Version: 2.0.0  (Blueprint v2 – nach 2048-Muster)
+    Schneefeld vor Gnomeregan (docs/GDD/Minesweeper/01_GDD.md)
 
-    Layout-Strategie:
-      - Panel-großer Lifecycle-Container mit zentriertem 600x498 Design-Canvas
-      - CENTER-Ankern für Spielfeld, Border, Logo, Score
-      - Controls-Leiste am BOTTOM des Design-Canvas (1:1 wie 2048)
-      - Border als eigener Frame (FrameLevel +10 über _fieldFrame)
-      - Logo via UI.CreateGameLogo
-      - Spielfeld dynamisch: 9x9 / 12x12 / 16x16
+    Aufbau von hinten nach vorn: Schneefeld (ms_field), gefrorener Boden (ms_ground), Felder mit Scholle, Zeichen und Zahl,
+    Effekte, Sprengmeister, Rahmen, Kopfzeile. Speichermenü und Dialoge liegen darüber.
 
-    Zell-Zustände:
-      Verdeckt  → Zahnrad-Icon  (INV_Misc_Gear_01), mittleres Grau
-      Flagge    → Warnschild    (Ability_TownWatch), orange Hintergrund
-      Mine      → Goblin-Bombe  (INV_Misc_Bomb_03), roter Hintergrund
-      Aufgedeckt leer  → heller Hintergrund, kein Icon
-      Aufgedeckt Zahl  → heller Hintergrund, farbige Zahl
-
-    Zahlenfarben (klassisch):
-      1 → Blau      2 → Grün   3 → Rot    4 → Dunkelblau
-      5 → Maroon    6 → Türkis 7 → Schwarz 8 → Grau
-
-    Schachbrettmuster:
-      (r+c) gerade  → dunkel   { 0.18, 0.18, 0.18 }
-      (r+c) ungerade → heller  { 0.24, 0.24, 0.24 }
-    Aufgedeckt:
-      (r+c) gerade  → { 0.62, 0.58, 0.48 }
-      (r+c) ungerade→ { 0.72, 0.68, 0.56 }
+    Die Engine meldet nur den neuen Stand. Der Renderer merkt sich je Feld, was er zuletzt gezeigt hat (cd.kind), und bewegt
+    nur den Unterschied. Beim Start und Fortsetzen (MS_GAME_STARTED) wird ohne Bewegung gezeichnet.
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.MS_Renderer = {}
 local R = ArcadiaNexus.MS_Renderer
 
--- ============================================================
--- CFG – alle Layout-Konstanten zentral (Upvalue-Limit: max 60)
--- ============================================================
+local Animate, StopAnimation = ArcadiaNexus.GameLoop.Animate, ArcadiaNexus.GameLoop.StopAnimation
+local _dialogGuard = ArcadiaNexus.TimerGuard.New()
+
 local CFG = {
-    field_w      = 450,
-    field_h      = 450,
-    field_ofs_x  = 0,
-    field_ofs_y  = 5,
-    border_w     = 790,
-    border_h     = 545,
-    border_ofs_x = 0,
-    border_ofs_y = 10,
-    logo_w       = 487,
-    logo_h       = 332,
-    logo_ofs_x   = 0,
-    logo_ofs_y   = 30,
-    dd_w         = 120,
-    btn_w        = 144,
-    btn_h        = 32,
-    bg_w         = 750,
-    bg_h         = 500,
-    bg_ofs_x     = 0,
-    bg_ofs_y     = 0,
-    bg_alpha     = 1.0,
-    hud_mine_w      = 140,
-    hud_mine_h      = 28,
-    hud_mine_x      = -185,
-    hud_mine_y      = 241,
-    hud_mine_alpha  = 0.75,
-    hud_flag_w      = 150,
-    hud_flag_h      = 28,
-    hud_flag_x      = 185,
-    hud_flag_y      = 241,
-    hud_flag_alpha  = 0.75,
-    hud_time_w      = 140,
-    hud_time_h      = 28,
-    hud_time_x      = 0,
-    hud_time_y      = 241,
-    min_icon_size = 16,
+    -- Öffnung des Fensters auf der Leinwand, alle Lagen darunter gelten in der Öffnung
+    field_x     = 20,
+    field_y     = 36,
+    field_w     = 560,
+    field_h     = 436,
+    board_x     = 8,             -- Boden unter dem Raster
+    board_y     = 10,
+    board       = 416,
+    sign_x      = 492,           -- Schilder: Mitte
+    sign_w      = 116,
+    sign_h      = 40,
+    mines_y     = 30,
+    flags_y     = 76,
+    time_y      = 122,
+    gnome_x     = 494,           -- Sprengmeister: Mitte und Unterkante des Bilds, so stehen die Füße bei y 310 auf der Kiste
+    gnome_y     = 315,
+    gnome       = 130,
+    breath      = 0.02,
+    breath_time = 3.2,
+    wave_step   = 0.02,          -- Welle beim Aufdecken: je Ring, höchstens wave_max
+    wave_max    = 0.3,
+    dust        = 8,             -- so viele Staubwolken gibt es höchstens zugleich
+    dust_time   = 0.25,
+    flag_time   = 0.15,
+    blast_time  = 0.5,
+    shake       = 4,
+    shake_time  = 0.4,
+    mines_from  = 0.3,           -- Niederlage: die übrigen Minen nacheinander, vom Treffer aus
+    mine_step   = 0.03,
+    mines_max   = 0.8,
+    flags_in    = 0.15,          -- Sieg: Fähnchen auf allen Minen, dann Funkeln
+    sparks      = 12,
+    spark_run   = 0.35,
+    spark_time  = 0.25,
+    win_in      = 0.8,           -- so viel später kommt der Ergebnisdialog; gebucht ist dann längst
+    loss_in     = 1.2,
+    head_y      = 235,           -- Mitte der Kopfzeile, ab Mitte der Leinwand
+    logo        = 300,
+    frame_w     = 620,
+    frame_h     = 514,
+    dd_w        = 120,
+    btn_w       = 144,
+    btn_h       = 32,
 }
 
--- ============================================================
--- ASSET-PFADE
--- ============================================================
-local MS_ASSETS = {
-    logo   = "Interface\\AddOns\\ArcadiaNexus\\Games\\Minesweeper\\assets\\logo\\logo_minesweeper",
-    border = "Interface\\AddOns\\ArcadiaNexus\\Games\\Minesweeper\\assets\\border\\border_minesweeper",
-    bg     = "Interface\\AddOns\\ArcadiaNexus\\Games\\Minesweeper\\assets\\background\\background_minesweeper",
-}
+local FONT_SIZE = { [9] = 26, [12] = 20, [16] = 16 }
 
-local ICON_HIDDEN = "Interface\\Icons\\INV_Misc_Gear_01"
-local ICON_FLAG   = "Interface\\Icons\\Ability_TownWatch"
-local ICON_MINE   = "Interface\\Icons\\INV_Misc_Bomb_03"
-
--- ============================================================
--- LAYOUT-KONSTANTEN (hier anpassen)
--- ============================================================
-
--- Spielfeld (maximale Größe; Zellgröße dynamisch berechnet)
-
--- Border über dem Spielfeld
-
--- Logo im Spielfeld (IDLE-Zustand)
-
--- Statusbar (Minen-/Flaggen-Anzeige)
-
--- Zelleigenschaften
-
--- ============================================================
--- FARBEN
--- ============================================================
+-- Dunkle Töne für den hellen Boden, Kontrast mindestens 4,8 : 1 (Konzept §2)
 local NUMBER_COLORS = {
-    [1] = { 0.02, 0.05, 0.35 },
-    [2] = { 0.02, 0.20, 0.03 },
-    [3] = { 0.45, 0.02, 0.02 },
-    [4] = { 0.00, 0.00, 0.55 },
-    [5] = { 0.55, 0.00, 0.00 },
-    [6] = { 0.00, 0.20, 0.20 },
-    [7] = { 0.13, 0.13, 0.13 },
-    [8] = { 0.20, 0.20, 0.20 },
+    { 0.122, 0.310, 0.710 },     -- 1F4FB5
+    { 0.090, 0.376, 0.122 },     -- 17601F
+    { 0.627, 0.122, 0.094 },     -- A01F18
+    { 0.227, 0.165, 0.549 },     -- 3A2A8C
+    { 0.478, 0.231, 0.071 },     -- 7A3B12
+    { 0.051, 0.353, 0.353 },     -- 0D5A5A
+    { 0.165, 0.165, 0.165 },     -- 2A2A2A
+    { 0.290, 0.310, 0.337 },     -- 4A4F56
 }
 
-local CLR_HIDDEN_EVEN = { 0.18, 0.18, 0.18, 1 }
-local CLR_HIDDEN_ODD  = { 0.24, 0.24, 0.24, 1 }
-local CLR_OPEN_EVEN   = { 0.62, 0.58, 0.48, 1 }
-local CLR_OPEN_ODD    = { 0.72, 0.68, 0.56, 1 }
-local CLR_FLAG        = { 0.70, 0.40, 0.05, 1 }
-local CLR_MINE        = { 0.70, 0.08, 0.08, 1 }
-local CLR_MINE_HIT    = { 1.00, 0.10, 0.10, 1 }
+local ASSET   = "Interface\\AddOns\\ArcadiaNexus\\Games\\Minesweeper\\assets\\"
+local LOGO    = ASSET .. "ms_logo"
+local FONT    = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+local PRELOAD = { "ms_snow_1", "ms_snow_2", "ms_snow_3", "ms_flag", "ms_flag_wrong", "ms_mine", "ms_mine_hit", "ms_hover",
+    "ms_fx_blast", "ms_fx_snow", "ms_fx_sparkle", "ms_gnome_focus", "ms_gnome_cheer", "ms_gnome_soot" }
+
+-- Zustand eines Felds → Bild auf der Scholle bzw. auf dem Boden; covered: die Scholle liegt noch
+local MARKS   = { flag = "ms_flag", wrong = "ms_flag_wrong", mine = "ms_mine", hit = "ms_mine_hit" }
+local COVERED = { snow = true, flag = true, wrong = true }
+
+R.frame          = nil
+R._canvas        = nil
+R._controlsFrame = nil
+R._fieldFrame    = nil
+R._borderFrame   = nil
+R._logoTex       = nil
+R.state          = "IDLE"
+R.cells          = {}
+R.boardHolder    = nil
+R.currentSize    = 0
+R._cellPool      = nil
+R._startBtn      = nil
+R._queue         = {}            -- Felder, die noch auf ihren Auftritt warten, nach Zeit sortiert
+R._fx            = {}            -- laufende Effekte
+
+local function Text() return ArcadiaNexus.GetLocaleTable("MINESWEEPER") end
+
+local function SetArt(tex, name) tex:SetTexture(ASSET .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    if name then SetArt(tex, name) end
+    return tex
+end
+
+local function Ring(a, b) return math.max(math.abs(a.r - b.r), math.abs(a.c - b.c)) end
 
 local function CreateCellPool()
     local poolParentRef = nil
@@ -131,30 +121,16 @@ local function CreateCellPool()
         create = function(poolParent)
             poolParentRef = poolParent
             local tf = CreateFrame("Button", nil, poolParent)
-            tf:SetNormalTexture("Interface\\Buttons\\WHITE8X8")
             tf:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             tf:EnableMouse(true)
-
-            local iconFrame = CreateFrame("Frame", nil, tf)
-            iconFrame:EnableMouse(false)
-
-            local iconTex = iconFrame:CreateTexture(nil, "ARTWORK")
-            iconTex:SetAllPoints(iconFrame)
-            iconTex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-
-            local lbl = tf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            lbl:SetAllPoints(tf)
-            lbl:SetJustifyH("CENTER")
-            lbl:SetJustifyV("MIDDLE")
-
-            tf._iconFrame = iconFrame
-            tf._iconTex   = iconTex
-            tf._label     = lbl
-            local marker=iconFrame:CreateFontString(nil,"OVERLAY","GameFontNormal")
-            marker:SetAllPoints(iconFrame)
-            marker:SetJustifyH("CENTER")
-            marker:SetJustifyV("MIDDLE")
-            tf._marker=marker
+            tf._snow = Art(tf, "BACKGROUND")
+            tf._snow:SetAllPoints(tf)
+            tf._mark = Art(tf, "ARTWORK")
+            tf._hover = Art(tf, "HIGHLIGHT", "ms_hover")
+            tf._hover:SetAllPoints(tf)
+            tf._label = tf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            tf._label:SetPoint("CENTER", tf, "CENTER", 0, 0)
+            tf._label:SetShadowOffset(0, 0)
             return tf
         end,
         onRelease = function(tf)
@@ -163,61 +139,23 @@ local function CreateCellPool()
             tf:SetScript("OnClick", nil)
             tf._gridR = nil
             tf._gridC = nil
-            tf._isEven = nil
-            local bg = tf:GetNormalTexture()
-            if bg then bg:SetVertexColor(1, 1, 1, 1) end
-            if tf._iconTex then
-                tf._iconTex:SetTexture(ICON_HIDDEN)
-                tf._iconTex:SetVertexColor(1, 1, 1, 1)
-                tf._iconTex:Show()
-            end
-            if tf._label then tf._label:SetText("") end
-            if tf._marker then tf._marker:SetText("") end
+            tf._label:SetText("")
+            tf._mark:Hide()
             if poolParentRef then tf:SetParent(poolParentRef) end
         end,
     })
 end
 
 -- ============================================================
--- STATE
--- ============================================================
-R.frame         = nil
-R._canvas       = nil
-R._controlsFrame = nil
-R._fieldFrame   = nil
-R._borderFrame  = nil
-R._borderTex    = nil
-R._logoTex      = nil
-R.state         = "IDLE"
-R.selectedDiff  = nil
-
-R.cells         = {}
-R.boardHolder   = nil
-R.currentSize   = 0
-R._cellPool     = nil
-
-R._startBtn     = nil
-R._newGameBtn   = nil
-R._mineBox      = nil
-R._flagBox      = nil
-R._mineCountFS  = nil
-R._flagCountFS  = nil
-R._goldGrid     = nil
-R._hintFS       = nil
-
--- ============================================================
 -- INIT
 -- ============================================================
 function R:Init()
-    local S = ArcadiaNexus.MS_Settings
-    self.selectedDiff = (S and S:Get("difficulty")) or "easy"
-
     self:_CreateMainFrame()
     self:_CreateFieldFrame()
-    self:_CreateBackground()
+    self:_CreateBoardArea()
     self:_CreateBorderFrame()
-    self:_CreateLogo()
-    self:_CreateStatusBar()
+    self:_CreateSigns()
+    self:_CreateGnome()
     self:_CreateControls()
     self:EnterIdleState()
 
@@ -225,30 +163,17 @@ function R:Init()
     Engine:On("MS_GAME_STARTED",  function(s) R:OnGameStarted(s)  end)
     Engine:On("MS_CELL_REVEALED", function(s) R:OnBoardUpdated(s) end)
     Engine:On("MS_FLAG_TOGGLED",  function(s) R:OnBoardUpdated(s) end)
-    Engine:On("MS_GAME_WON",      function(s,d) R:OnGameWon(s,d) end)
-    Engine:On("MS_GAME_LOST",     function(s,d) R:OnGameLost(s,d) end)
-    Engine:On("MS_GAME_STOPPED", function() R:EnterIdleState() end)
-    Engine:On("MS_TIME_UPDATED",function(ms) R:UpdateTime(ms) end)
-    Engine:On("MS_RESULT_FAILED",function(state)
-        R.state="RESULT_PENDING"; R:RenderAll(state)
-        local L=ArcadiaNexus.GetLocaleTable("MINESWEEPER")
-        ArcadiaNexus.UI.ShowArcadeResult(R._fieldFrame,{
-            title=L.result_pending,subtitle=L.result_retry,hideHighscore=true,
-            buttons={
-                {label=L.btn_retry_result,onClick=function() ArcadiaNexus.MS_Engine:RetryResult() end},
-                {label=L.btn_pause,onClick=function() ArcadiaNexus.MS_Engine:SaveAndPause() end},
-            },
-        })
-    end)
+    Engine:On("MS_GAME_WON",      function(s, d) R:OnGameWon(s, d) end)
+    Engine:On("MS_GAME_LOST",     function(s, d) R:OnGameLost(s, d) end)
+    Engine:On("MS_GAME_STOPPED",  function() R:EnterIdleState() end)
+    Engine:On("MS_TIME_UPDATED",  function(ms) R:UpdateTime(ms) end)
+    Engine:On("MS_RESULT_FAILED", function(s) R:OnResultFailed(s) end)
 end
 
--- ============================================================
--- FRAME-AUFBAU
--- ============================================================
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
         outerName = "ArcadiaNexus_MS_Container",
@@ -259,9 +184,10 @@ function R:_CreateMainFrame()
     f:Hide()
     self.frame = f
     self._canvas = viewport.canvas
-    if _G.ArcadiaNexus then _G.ArcadiaNexus._msContainer = f end
+    _G.ArcadiaNexus._msContainer = f
 
     f:SetScript("OnHide", function()
+        R:_StopEffects()
         ArcadiaNexus.GameSession:HandleRendererHide("MINESWEEPER", ArcadiaNexus.MS_Engine, function(E)
             if E.activeGame then
                 return E:SaveAndPause()
@@ -270,437 +196,623 @@ function R:_CreateMainFrame()
     end)
 end
 
+-- ============================================================
+-- SCHNEEFELD, LOGO, BODEN, RAHMEN
+-- ============================================================
 function R:_CreateFieldFrame()
     if self._fieldFrame then return end
-    local canvas = self._canvas
-    local ff = CreateFrame("Frame", nil, canvas, "BackdropTemplate")
-    ff:SetSize(CFG.field_w, CFG.field_h)
-    ff:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    ff:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-    ff:SetBackdropColor(0.12, 0.12, 0.12, 0)
-    ff:SetBackdropBorderColor(0, 0, 0, 0)
-    self._fieldFrame = ff
+    local field = CreateFrame("Frame", nil, self._canvas)
+    field:SetSize(CFG.field_w, CFG.field_h)
+    field:SetPoint("TOPLEFT", self._canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    self._fieldFrame = field
+
+    -- Vorab laden: Alle Bilder liegen einmal verdeckt hinter dem deckenden Schneefeld, so wartet kein Wechsel auf eine Datei.
+    for _, name in ipairs(PRELOAD) do
+        local tex = Art(field, "BACKGROUND", name, -8)
+        tex:SetSize(64, 64)
+        tex:SetPoint("CENTER", field, "CENTER", 0, 0)
+    end
+    Art(field, "BACKGROUND", "ms_field", 0):SetAllPoints(field)
+
+    self._logoTex = ArcadiaNexus.UI.CreateGameLogo(field, LOGO, {
+        w = CFG.logo, h = CFG.logo, x = CFG.board_x + CFG.board / 2 - CFG.field_w / 2,
+        y = CFG.field_h / 2 - CFG.board_y - CFG.board / 2,
+    })
 end
 
-function R:_CreateBackground()
-    local ff = self._fieldFrame
-    if not ff then return end
-    local tex = ff:CreateTexture(nil, "BACKGROUND", nil, -1)
-    tex:SetTexture(MS_ASSETS.bg)
-    tex:SetSize(CFG.bg_w, CFG.bg_h)
-    tex:SetPoint("CENTER", ff, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    tex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = tex
+function R:_CreateBoardArea()
+    if self._board then return end
+    local field = self._fieldFrame
+    local board = CreateFrame("Frame", nil, field)
+    board:SetSize(CFG.board, CFG.board)
+    board:SetPoint("TOPLEFT", field, "TOPLEFT", CFG.board_x, -CFG.board_y)
+    board:SetFrameLevel(field:GetFrameLevel() + 1)
+    board:Hide()
+    self._board = board
+    Art(board, "BACKGROUND", "ms_ground"):SetAllPoints(board)
+
+    local holder = CreateFrame("Frame", nil, board)
+    holder:SetFrameLevel(field:GetFrameLevel() + 2)
+    self.boardHolder = holder
+
+    local fx = CreateFrame("Frame", nil, board)
+    fx:SetAllPoints(board)
+    fx:SetFrameLevel(field:GetFrameLevel() + 6)
+    self._fxFrame = fx
+    self._blast = Art(fx, "ARTWORK", "ms_fx_blast")
+    self._blast:Hide()
+    local function Pool(count, name)
+        local list = { next = 1 }
+        for i = 1, count do
+            list[i] = Art(fx, "OVERLAY", name)
+            list[i]:Hide()
+        end
+        return list
+    end
+    self._dust = Pool(CFG.dust, "ms_fx_snow")
+    self._sparks = Pool(CFG.sparks, "ms_fx_sparkle")
 end
 
+--- Rahmen um das ganze Fenster: außerhalb der Öffnung deckend, die Kopfzeile steht im oberen Band.
 function R:_CreateBorderFrame()
-    -- Eigener Frame mit FrameLevel +10 → liegt garantiert über allen Zell-Frames
-    local ff = self._fieldFrame
-    local borderFrame = CreateFrame("Frame", nil, self._canvas)
-    borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    borderFrame:SetPoint("CENTER", ff, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    borderFrame:SetFrameLevel(ff:GetFrameLevel() + 10)
+    if self._borderFrame then return end
+    local canvas = self._canvas
+    local bf = CreateFrame("Frame", nil, canvas)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+    bf:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 10)
+    self._borderFrame = bf
+    Art(bf, "ARTWORK", "ms_frame"):SetAllPoints(bf)
 
-    local tex = borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetTexture(MS_ASSETS.border)
-    tex:SetAllPoints(borderFrame)
+    self._headFS = bf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    self._headFS:SetPoint("CENTER", canvas, "CENTER", 0, CFG.head_y)
+    self._headFS:SetWidth(CFG.field_w)
+end
 
-    self._borderFrame = borderFrame
-    self._borderTex   = tex
+-- ============================================================
+-- SCHILDER
+-- ============================================================
+function R:_CreateSigns()
+    if self._mineBox then return end
+    local field, UI = self._fieldFrame, ArcadiaNexus.UI
+    local function Sign(y)
+        return UI.CreateHudStatBox(field, {
+            w = CFG.sign_w, h = CFG.sign_h, point = "CENTER", relativePoint = "TOPLEFT",
+            x = CFG.sign_x, y = -y, alpha = 0.75, shown = false,
+        })
+    end
+    self._mineBox, self._mineCountFS = Sign(CFG.mines_y)
+    self._flagBox, self._flagCountFS = Sign(CFG.flags_y)
+    self._timeBox, self._timeFS = Sign(CFG.time_y)
+end
 
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateGoldGridFrame then
-        self._goldGrid = UI.CreateGoldGridFrame(self._canvas, ff)
+function R:_ShowSigns(on)
+    for _, box in ipairs({ self._mineBox, self._flagBox, self._timeBox }) do
+        if on then box:Show() else box:Hide() end
     end
 end
 
-function R:_CreateLogo()
-    local UI = ArcadiaNexus.UI
-    self._logoTex = UI.CreateGameLogo(
-        self._fieldFrame,
-        MS_ASSETS.logo,
-        { w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_ofs_x, y = CFG.logo_ofs_y }
-    )
+function R:UpdateStatusBar(state)
+    local L = Text()
+    self._mineCountFS:SetText(L.hud_mines .. ": " .. state.mineCount)
+    self._flagCountFS:SetText(L.hud_flags .. ": " .. state.flagCount .. "/" .. state.mineCount)
+    self:UpdateTime(state.elapsedMs or 0)
 end
 
-function R:_CreateStatusBar()
-    if self._mineBox then return end
-    local canvas = self._canvas
-    local UI = ArcadiaNexus.UI
-    local L  = ArcadiaNexus.GetLocaleTable("MINESWEEPER")
-    if not canvas or not UI or not UI.CreateHudStatBox then return end
-
-    self._mineBox, self._mineCountFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_mine_w, h = CFG.hud_mine_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_mine_x, y = CFG.hud_mine_y,
-        alpha = CFG.hud_mine_alpha,
-        text = (L["hud_mines"] or "Dynamit") .. ": 0",
-        shown = false,
-    })
-    self._flagBox, self._flagCountFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_flag_w, h = CFG.hud_flag_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_flag_x, y = CFG.hud_flag_y,
-        alpha = CFG.hud_flag_alpha,
-        text = (L["hud_flags"] or "Gesetzt") .. ": 0",
-        shown = false,
-    })
-    self._timeBox,self._timeFS=UI.CreateHudStatBox(canvas,{
-        w=CFG.hud_time_w,h=CFG.hud_time_h,point="CENTER",relativePoint="CENTER",
-        x=CFG.hud_time_x,y=CFG.hud_time_y,alpha=0.75,text=L.hud_time..": 00:00",shown=false,
-    })
+function R:UpdateTime(ms)
+    if self._timeFS then self._timeFS:SetText(Text().hud_time .. ": " .. ArcadiaNexus.Format.SecondsMMSS(ms / 1000)) end
 end
 
+-- ============================================================
+-- SPRENGMEISTER
+-- ============================================================
+function R:_CreateGnome()
+    if self._gnomeFrame then return end
+    local f = CreateFrame("Frame", nil, self._fieldFrame)
+    f:SetSize(CFG.gnome, CFG.gnome)
+    f:SetPoint("BOTTOM", self._fieldFrame, "TOPLEFT", CFG.gnome_x, -CFG.gnome_y)
+    f:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 5)
+    self._gnomeFrame = f
+    self._gnome = Art(f, "ARTWORK")
+    self._gnome:SetSize(CFG.gnome, CFG.gnome)
+    self._gnome:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
+end
+
+function R:_SetMood(mood)
+    if mood == self._mood then return end
+    self._mood = mood
+    SetArt(self._gnome, "ms_gnome_" .. mood)
+end
+
+--- Atmen in der Startansicht: Das Bild hängt an der Unterkante, darum stehen die Füße fest auf der Kiste.
+function R:_SetBreath(on)
+    StopAnimation(self._gnomeFrame)
+    self._gnome:SetHeight(CFG.gnome)
+    if not on then return end
+    local t = 0
+    Animate(self._gnomeFrame, function(dt)
+        t = (t + dt) % CFG.breath_time
+        self._gnome:SetHeight(CFG.gnome * (1 + CFG.breath * (1 - math.cos(t / CFG.breath_time * 2 * math.pi)) / 2))
+    end)
+end
+
+-- ============================================================
+-- STEUERLEISTE, SPEICHERMENÜ
+-- ============================================================
 function R:_CreateControls()
-    local L,UI,S=ArcadiaNexus.GetLocaleTable("MINESWEEPER"),ArcadiaNexus.UI,ArcadiaNexus.MS_Settings
-    local bar=UI.CreateGameControlsBar(self.frame,"narrow")
-    self._controlsFrame=bar.frame
-    local anchor=CreateFrame("Frame",nil,bar.frame)
-    anchor:SetSize(CFG.dd_w,CFG.btn_h)
-    anchor:SetPoint("CENTER",bar.frame,"CENTER",bar.segX[1],bar.y.dropdownOfs)
-    self._diffDropdown=UI.CreateSimpleDropdown(anchor,0,0,CFG.dd_w,"",{
-        {key="easy",label=L.diff_easy},{key="normal",label=L.diff_normal},{key="hard",label=L.diff_hard},
-    },function()
-        local E=ArcadiaNexus.MS_Engine
+    local L, UI, S = Text(), ArcadiaNexus.UI, ArcadiaNexus.MS_Settings
+    local bar = UI.CreateGameControlsBar(self.frame, "narrow")
+    self._controlsFrame = bar.frame
+    local anchor = CreateFrame("Frame", nil, bar.frame)
+    anchor:SetSize(CFG.dd_w, CFG.btn_h)
+    anchor:SetPoint("CENTER", bar.frame, "CENTER", bar.segX[1], bar.y.dropdownOfs)
+    self._diffDropdown = UI.CreateSimpleDropdown(anchor, 0, 0, CFG.dd_w, "", {
+        { key = "easy", label = L.diff_easy }, { key = "normal", label = L.diff_normal }, { key = "hard", label = L.diff_hard },
+    }, function()
+        local E = ArcadiaNexus.MS_Engine
         return E.activeConfig and E.activeConfig.difficulty or S:Get("difficulty")
-    end,function(key) S:Set("difficulty",key) end)
-    self._startBtn=UI.CreateArcadiaButton(bar.frame,L.btn_start,CFG.btn_w,CFG.btn_h)
-    self._startBtn:SetPoint("BOTTOM",bar.frame,"BOTTOM",bar.segX[2],bar.y.button)
-    self._startBtn:SetScript("OnClick",function()
+    end, function(key) S:Set("difficulty", key) end)
+    self._startBtn = UI.CreateArcadiaButton(bar.frame, L.btn_start, CFG.btn_w, CFG.btn_h)
+    self._startBtn:SetPoint("BOTTOM", bar.frame, "BOTTOM", bar.segX[2], bar.y.button)
+    self._startBtn:SetScript("OnClick", function()
         if ArcadiaNexus.MS_Engine.activeGame then ArcadiaNexus.MS_Engine:SaveAndPause()
-        elseif R.state=="SLOT_MENU" then R:EnterIdleState()
+        elseif R.state == "SLOT_MENU" then R:EnterIdleState()
         else R:ShowSlotMenu() end
     end)
-    self._slotMenu=UI.CreateSaveSlotMenu({
-        parent=self._fieldFrame,maxSlots=S.MAX_SLOTS,L=L,
-        loadSlot=function(slot) return S:LoadSlot(slot) end,
-        deleteSlot=function(slot) S:DeleteSlot(slot) end,
-        canContinue=function(save) return ArcadiaNexus.MS_Engine:CanContinueSave(save) end,
-        formatInfo=function(save)
+    self._slotMenu = UI.CreateSaveSlotMenu({
+        parent = self._canvas, maxSlots = S.MAX_SLOTS, L = L,
+        loadSlot = function(slot) return S:LoadSlot(slot) end,
+        deleteSlot = function(slot) S:DeleteSlot(slot) end,
+        canContinue = function(save) return ArcadiaNexus.MS_Engine:CanContinueSave(save) end,
+        formatInfo = function(save)
             if not ArcadiaNexus.MS_Logic:ValidateSave(save) then return L.slot_invalid end
-            return L["diff_"..save.difficulty].." · "..ArcadiaNexus.Format.SecondsMMSS(save.elapsedMs/1000)
-                .. (save.resultPending and (" · "..L.result_pending) or (save.phase~="PLAYING" and (" · "..L.slot_finished) or ""))
+            return L["diff_" .. save.difficulty] .. " · " .. ArcadiaNexus.Format.SecondsMMSS(save.elapsedMs / 1000)
+                .. (save.resultPending and (" · " .. L.result_pending) or (save.phase ~= "PLAYING" and (" · " .. L.slot_finished) or ""))
         end,
-        isPaused=function(save) return save.phase=="PLAYING" or save.resultPending end,
-        onNewGame=function(slot) ArcadiaNexus.MS_Engine:StartGame({slot=slot,overwrite=true}) end,
-        onContinue=function(slot) ArcadiaNexus.MS_Engine:StartGame({slot=slot,mode="continue"}) end,
-        onCancel=function() R:EnterIdleState() end,
+        isPaused = function(save) return save.phase == "PLAYING" or save.resultPending end,
+        onNewGame = function(slot) ArcadiaNexus.MS_Engine:StartGame({ slot = slot, overwrite = true }) end,
+        onContinue = function(slot) ArcadiaNexus.MS_Engine:StartGame({ slot = slot, mode = "continue" }) end,
     })
 end
 
--- ============================================================
--- BOARD AUFBAUEN
--- ============================================================
--- BOARD AUFBAUEN
--- ============================================================
-function R:_EnsureCellPool()
-    if not self._cellPool then self._cellPool = CreateCellPool() end
+--- Speichermenü: nur das leere Schneefeld bleibt dahinter stehen.
+function R:ShowSlotMenu()
+    if ArcadiaNexus.MS_Engine.activeGame then ArcadiaNexus.MS_Engine:SaveAndPause() end
+    self.state = "SLOT_MENU"
+    self._logoTex:Hide()
+    self:_SetBreath(false)
+    self._gnomeFrame:Hide()
+    self._headFS:SetText("")
+    self._slotMenu:Show()
+    self._startBtn:SetLabel(Text().btn_back)
 end
 
+-- ============================================================
+-- RASTER
+-- ============================================================
 function R:BuildBoard(size)
     self:ClearBoard()
     self.currentSize = size
-
-    local cellSize = math.floor(CFG.field_w / size)
-    local boardPx  = cellSize * size
-    local parent   = self._fieldFrame
-
-    -- Board-Holder zentriert im Spielfeld
+    local cellSize = math.floor(CFG.board / size)
     local holder = self.boardHolder
-    if not holder then
-        holder = CreateFrame("Frame", nil, parent)
-        self.boardHolder = holder
-    end
-    holder:SetParent(parent)
-    holder:SetSize(boardPx, boardPx)
-    holder:SetPoint("CENTER", parent, "CENTER", 0, 0)
-    holder:Show()
-
-    local iconSize = math.max(CFG.min_icon_size, cellSize - 6)
-    self:_EnsureCellPool()
+    holder:SetSize(cellSize * size, cellSize * size)
+    self._cellSize = cellSize
+    self:_PlaceHolder(0, 0)
+    self._board:Show()
+    if not self._cellPool then self._cellPool = CreateCellPool() end
 
     for r = 1, size do
         self.cells[r] = {}
         for c = 1, size do
-            local px = (c-1) * cellSize
-            local py = (r-1) * cellSize
-
             local tf = self._cellPool:Acquire({})
             tf:SetParent(holder)
+            tf:SetFrameLevel(holder:GetFrameLevel() + 1)
             tf:SetSize(cellSize, cellSize)
-            tf:SetPoint("TOPLEFT", holder, "TOPLEFT", px, -py)
-
-            local bg      = tf:GetNormalTexture()
-            local isEven  = (r + c) % 2 == 0
-            local hiddenC = isEven and CLR_HIDDEN_EVEN or CLR_HIDDEN_ODD
-            bg:SetVertexColor(hiddenC[1], hiddenC[2], hiddenC[3], 1)
-
-            tf._iconFrame:SetSize(iconSize, iconSize)
-            tf._iconFrame:SetPoint("CENTER", tf, "CENTER", 0, 0)
-            tf._iconFrame:SetFrameLevel(tf:GetFrameLevel() + 2)
-            tf._iconTex:SetTexture(ICON_HIDDEN)
-            tf._iconTex:Show()
-
-            local fontSize = math.max(10, cellSize - 16)
-            tf._label:SetFont(tf._label:GetFont(), fontSize, "OUTLINE")
-            tf._label:SetText("")
-            tf._marker:SetFont(tf._label:GetFont(),math.max(12,fontSize),"OUTLINE")
-            tf._marker:SetText("")
-
-            tf._gridR = r
-            tf._gridC = c
-            tf._isEven = isEven
-            tf:SetScript("OnClick", function(selfBtn, btn)
-                if btn == "RightButton" then
-                    ArcadiaNexus.MS_Engine:HandleFlag(selfBtn._gridR, selfBtn._gridC)
-                else
-                    ArcadiaNexus.MS_Engine:HandleReveal(selfBtn._gridR, selfBtn._gridC)
-                end
-            end)
-            tf:Enable()
+            tf:SetPoint("TOPLEFT", holder, "TOPLEFT", (c - 1) * cellSize, -(r - 1) * cellSize)
+            -- Schollenvariante fest je Feld, damit beim Neuzeichnen nichts springt
+            SetArt(tf._snow, "ms_snow_" .. ((r * 7 + c * 5 + r * c) % 3 + 1))
+            tf._mark:SetSize(cellSize, cellSize)
+            tf._label:SetFont(FONT, FONT_SIZE[size] or math.floor(cellSize * 0.6), "")
+            tf._gridR, tf._gridC = r, c
+            tf:SetScript("OnClick", function(btn, button) R:_OnCellClick(btn._gridR, btn._gridC, button) end)
             tf:Show()
-
-            self.cells[r][c] = {
-                frame     = tf,
-                bg        = bg,
-                iconFrame = tf._iconFrame,
-                iconTex   = tf._iconTex,
-                label     = tf._label,
-                marker    = tf._marker,
-                isEven    = isEven,
-            }
+            self.cells[r][c] = { r = r, c = c, frame = tf, snow = tf._snow, mark = tf._mark, hover = tf._hover, label = tf._label }
         end
     end
+end
+
+function R:_PlaceHolder(dx, dy)
+    self.boardHolder:ClearAllPoints()
+    self.boardHolder:SetPoint("CENTER", self._board, "CENTER", dx, dy)
 end
 
 function R:ClearBoard()
+    self:_StopEffects()
     if self._cellPool then self._cellPool:ReleaseAll() end
     self.cells = {}
-    if self.boardHolder then self.boardHolder:Hide() end
     self.currentSize = 0
+    self._board:Hide()
 end
 
--- ============================================================
--- ZELLE RENDERN
--- ============================================================
-function R:RenderCell(r, c, cell, state)
-    local cd = self.cells[r] and self.cells[r][c]
-    if not cd then return end
-
-    local isEven = cd.isEven
-    cd.marker:SetText("")
-    cd.iconTex:SetVertexColor(1,1,1,1)
-
-    if state and state.phase=="LOST" and cell.flagged and not cell.isMine then
-        cd.bg:SetVertexColor(0.35,0.12,0.04,1)
-        cd.iconTex:SetTexture(ICON_FLAG)
-        cd.iconTex:Show()
-        cd.label:SetText("")
-        cd.marker:SetText("X")
-        cd.marker:SetTextColor(1,1,1,1)
-    elseif state and state.exploded and state.exploded.r==r and state.exploded.c==c then
-        cd.bg:SetVertexColor(CLR_MINE_HIT[1],CLR_MINE_HIT[2],CLR_MINE_HIT[3],1)
-        cd.iconTex:SetTexture(ICON_MINE)
-        cd.iconTex:Show()
-        cd.label:SetText("")
-        cd.marker:SetText("!")
-        cd.marker:SetTextColor(1,1,1,1)
-    elseif not cell.revealed then
-        if cell.flagged then
-            cd.bg:SetVertexColor(CLR_FLAG[1], CLR_FLAG[2], CLR_FLAG[3], 1)
-            cd.iconTex:SetTexture(ICON_FLAG)
-            cd.iconTex:SetVertexColor(1, 1, 1, 1)
-            cd.iconTex:Show()
-            cd.label:SetText("")
-        else
-            local col = isEven and CLR_HIDDEN_EVEN or CLR_HIDDEN_ODD
-            cd.bg:SetVertexColor(col[1], col[2], col[3], 1)
-            cd.iconTex:SetTexture(ICON_HIDDEN)
-            cd.iconTex:SetVertexColor(0.65, 0.65, 0.65, 1)
-            cd.iconTex:Show()
-            cd.label:SetText("")
-        end
-    else
-        if cell.isMine then
-            cd.bg:SetVertexColor(CLR_MINE[1], CLR_MINE[2], CLR_MINE[3], 1)
-            cd.iconTex:SetTexture(ICON_MINE)
-            cd.iconTex:SetVertexColor(1, 1, 1, 1)
-            cd.iconTex:Show()
-            cd.label:SetText("")
-        else
-            local col = isEven and CLR_OPEN_EVEN or CLR_OPEN_ODD
-            cd.bg:SetVertexColor(col[1], col[2], col[3], 1)
-            cd.iconTex:Hide()
-            if cell.neighbors > 0 then
-                local nc = NUMBER_COLORS[cell.neighbors] or { 0, 0, 0 }
-                cd.label:SetText(tostring(cell.neighbors))
-                cd.label:SetTextColor(nc[1], nc[2], nc[3], 1)
-            else
-                cd.label:SetText("")
-            end
-        end
+function R:_OnCellClick(r, c, button)
+    self:_FinishMotion()         -- der nächste Klick beendet die Welle: gezeigt wird immer der wahre Stand
+    if button == "RightButton" then
+        ArcadiaNexus.MS_Engine:HandleFlag(r, c)
+        return
     end
+    self._click = self.cells[r][c]
+    ArcadiaNexus.MS_Engine:HandleReveal(r, c)
+    self._click = nil
 end
 
-function R:RenderAll(state)
+-- ============================================================
+-- FELD ZEICHNEN
+-- ============================================================
+local function KindOf(state, cell, r, c)
+    if state.phase == "LOST" and cell.flagged and not cell.isMine then return "wrong" end
+    if state.exploded and state.exploded.r == r and state.exploded.c == c then return "hit" end
+    -- Nach dem Sieg liegt unter jeder übrigen Scholle eine Mine: Fähnchen nur in der Anzeige
+    if not cell.revealed then return (cell.flagged or state.phase == "WON") and "flag" or "snow" end
+    return cell.isMine and "mine" or "open"
+end
+
+function R:_Apply(cd, kind, neighbors)
+    cd.kind = kind
+    if COVERED[kind] then cd.snow:Show() else cd.snow:Hide() end
+    if kind == "snow" or kind == "flag" then cd.hover:Show() else cd.hover:Hide() end
+    local art = MARKS[kind]
+    if art then
+        SetArt(cd.mark, art)
+        self:_PlaceMark(cd, 0, 0)
+        cd.mark:Show()
+    else
+        cd.mark:Hide()
+    end
+    local color = kind == "open" and NUMBER_COLORS[neighbors]
+    cd.label:SetText(color and tostring(neighbors) or "")
+    if color then cd.label:SetTextColor(color[1], color[2], color[3], 1) end
+end
+
+function R:_PlaceMark(cd, y, turn)
+    cd.mark:ClearAllPoints()
+    cd.mark:SetPoint("CENTER", cd.frame, "CENTER", 0, y)
+    cd.mark:SetRotation(turn)
+end
+
+--- Alle Felder, deren Anzeige nicht mehr stimmt: { cd =, kind =, n = }.
+function R:_Changes(state)
+    local list = {}
     for r = 1, state.size do
         for c = 1, state.size do
-            self:RenderCell(r, c, state.cells[r][c],state)
+            local cd, cell = self.cells[r][c], state.cells[r][c]
+            local kind = KindOf(state, cell, r, c)
+            if cd.kind ~= kind then list[#list + 1] = { cd = cd, kind = kind, n = cell.neighbors, at = 0 } end
         end
     end
+    return list
+end
+
+--- Schilder und Bedienbarkeit; ohne Spiel lässt sich kein Feld anklicken.
+function R:_Sync(state)
     self:UpdateStatusBar(state)
-    local playing=ArcadiaNexus.MS_Engine.state=="PLAYING"
-    for r=1,state.size do for c=1,state.size do
-        local button=self.cells[r][c].frame
-        if playing then button:Enable() else button:Disable() end
-    end end
+    local playing = ArcadiaNexus.MS_Engine.state == "PLAYING"
+    for r = 1, state.size do
+        for c = 1, state.size do
+            local cd = self.cells[r][c]
+            if playing then cd.frame:Enable() else cd.frame:Disable(); cd.hover:Hide() end
+        end
+    end
+end
+
+--- Zeigt den Stand sofort und ohne Bewegung.
+function R:RenderAll(state)
+    self:_FinishMotion()
+    for r = 1, state.size do
+        for c = 1, state.size do
+            local cell = state.cells[r][c]
+            self:_Apply(self.cells[r][c], KindOf(state, cell, r, c), cell.neighbors)
+        end
+    end
+    self:_Sync(state)
 end
 
 -- ============================================================
--- STATUS-BAR
+-- BEWEGUNG
+-- Ein Taktgeber (_fxFrame) für alles: Warteschlange der Felder und laufende Effekte.
 -- ============================================================
-function R:UpdateStatusBar(state)
-    local L=ArcadiaNexus.GetLocaleTable("MINESWEEPER")
-    if self._mineCountFS then self._mineCountFS:SetText(L.hud_mines..": "..state.mineCount) end
-    if self._flagCountFS then self._flagCountFS:SetText(L.hud_flags..": "..state.flagCount.."/"..state.mineCount) end
-    self:UpdateTime(state.elapsedMs or 0)
+function R:_Run()
+    Animate(self._fxFrame, function(dt)
+        self._time = self._time + dt
+        while self._queue[1] and self._queue[1].at <= self._time do self:_ShowNext() end
+        for i = #self._fx, 1, -1 do
+            local fx = self._fx[i]
+            fx.t = fx.t + dt
+            if fx.t >= fx.time then
+                table.remove(self._fx, i)
+                fx.done()
+            elseif fx.t >= 0 then
+                fx.draw(fx.t / fx.time)
+            end
+        end
+        if not self._queue[1] and #self._fx == 0 then return false end
+    end)
+end
+
+function R:_ShowNext(quiet)
+    local e = table.remove(self._queue, 1)
+    self:_Apply(e.cd, e.kind, e.n)
+    if ArcadiaNexus.MS_Engine.state ~= "PLAYING" then e.cd.hover:Hide() end
+    if quiet then return end
+    if e.dust then self:_PlayDust(e.cd) end
+    if e.kind == "flag" or e.kind == "wrong" then self:_PlayFlag(e.cd) end
+end
+
+--- Felder nach ihrer Zeit zeigen. Was sofort dran ist, erscheint noch in diesem Bild.
+function R:_Queue(list)
+    table.sort(list, function(a, b)
+        if a.at ~= b.at then return a.at < b.at end
+        if a.cd.r ~= b.cd.r then return a.cd.r < b.cd.r end
+        return a.cd.c < b.cd.c
+    end)
+    self._queue, self._time = list, 0
+    while self._queue[1] and self._queue[1].at <= 0 do self:_ShowNext() end
+    self:_Run()
+end
+
+--- Beendet Welle und Wippen: Jedes Feld zeigt danach seinen Endstand. Staub darf ausklingen.
+function R:_FinishMotion()
+    while self._queue[1] do self:_ShowNext(true) end
+    for i = #self._fx, 1, -1 do
+        local fx = self._fx[i]
+        if fx.mark then
+            table.remove(self._fx, i)
+            fx.done()
+        end
+    end
+end
+
+--- Bricht alles ab: Bewegungen, Effekte und den verzögerten Dialog.
+function R:_StopEffects()
+    _dialogGuard:Cancel()
+    if not self._fxFrame then return end
+    StopAnimation(self._fxFrame)
+    self:_FinishMotion()
+    for i = #self._fx, 1, -1 do self._fx[i].done() end
+    self._fx = {}
+end
+
+function R:_AddFx(time, delay, draw, done, mark)
+    self._fx[#self._fx + 1] = { t = -delay, time = time, draw = draw, done = done, mark = mark }
+end
+
+function R:_AtCell(tex, cd)
+    tex:ClearAllPoints()
+    tex:SetPoint("CENTER", self.boardHolder, "TOPLEFT", (cd.c - 0.5) * self._cellSize, -(cd.r - 0.5) * self._cellSize)
+end
+
+--- Nächstes Bild aus einem festen Vorrat. Läuft es noch, übernimmt der neue Effekt es.
+function R:_TakeTex(pool)
+    local tex = pool[pool.next]
+    pool.next = pool.next % #pool + 1
+    for i = #self._fx, 1, -1 do
+        if self._fx[i].tex == tex then table.remove(self._fx, i) end
+    end
+    return tex
+end
+
+function R:_PlayTex(tex, cd, time, delay, size, draw)
+    self:_AtCell(tex, cd)
+    tex:Hide()
+    self:_AddFx(time, delay, function(u)
+        local scale, alpha = draw(u)
+        tex:SetSize(size * scale, size * scale)
+        tex:SetAlpha(alpha)
+        tex:Show()
+    end, function() tex:Hide() end)
+    self._fx[#self._fx].tex = tex
+end
+
+function R:_PlayDust(cd)
+    self:_PlayTex(self:_TakeTex(self._dust), cd, CFG.dust_time, 0, self._cellSize * 1.4,
+        function(u) return 0.6 + 0.5 * u, 0.9 * (1 - u) end)
+end
+
+function R:_PlayFlag(cd)
+    local drop = self._cellSize * 0.2
+    self:_AddFx(CFG.flag_time, 0, function(u)
+        self:_PlaceMark(cd, drop * (1 - u) ^ 2, 0.22 * math.sin(u * 2 * math.pi) * (1 - u))
+    end, function() self:_PlaceMark(cd, 0, 0) end, true)
+end
+
+function R:_PlayBlast(cd)
+    self:_PlayTex(self._blast, cd, CFG.blast_time, 0, math.max(80, self._cellSize * 3),
+        function(u) return 0.45 + 0.55 * math.min(1, u * 2.5), math.min(1, (1 - u) * 2) end)
+    self:_AddFx(CFG.shake_time, 0, function(u)
+        local swing = CFG.shake * (1 - u)
+        self:_PlaceHolder(math.sin(u * 40) * swing, math.cos(u * 33) * swing * 0.6)
+    end, function() self:_PlaceHolder(0, 0) end)
+end
+
+--- Funkeln läuft von links nach rechts über die übrigen Schollen.
+function R:_PlaySparks()
+    local spots = {}
+    for c = 1, self.currentSize do
+        for r = 1, self.currentSize do
+            if self.cells[r][c].kind ~= "open" then spots[#spots + 1] = self.cells[r][c] end
+        end
+    end
+    local count = math.min(#spots, CFG.sparks)
+    for i = 1, count do
+        local cd = spots[math.ceil(i * #spots / count)]
+        self:_PlayTex(self:_TakeTex(self._sparks), cd, CFG.spark_time, (cd.c - 1) / self.currentSize * CFG.spark_run,
+            self._cellSize * 0.8, function(u) return 0.5 + 0.5 * math.sin(u * math.pi), math.sin(u * math.pi) end)
+    end
+end
+
+--- Zeiten der Welle: geöffnete Felder vom Klick nach außen, Staub nur an wenigen Stellen.
+function R:_Wave(list)
+    local opened, far = {}, 0
+    for _, e in ipairs(list) do if e.kind == "open" then opened[#opened + 1] = e end end
+    if #opened == 0 then return end
+    local from = self._click or opened[1].cd
+    for _, e in ipairs(opened) do
+        e.ring = Ring(e.cd, from)
+        far = math.max(far, e.ring)
+    end
+    local step = math.min(CFG.wave_step, CFG.wave_max / math.max(1, far))
+    local every = math.ceil(#opened / CFG.dust)
+    for i, e in ipairs(opened) do
+        e.at = e.ring * step
+        e.dust = (i - 1) % every == 0
+    end
 end
 
 -- ============================================================
--- EXPLOSION-EFFEKT
--- ============================================================
-function R:PlayExplosionEffect(state)
-    -- Permanent hit marker, no deferred callbacks into a later run.
-    self:RenderAll(state)
-end
-
--- ============================================================
--- IDLE STATE
+-- ANSICHTEN
 -- ============================================================
 function R:EnterIdleState()
-    if self._slotMenu then self._slotMenu:Hide() end
-    if self._timeBox then self._timeBox:Hide() end
-    if self._diffDropdown then self._diffDropdown:SetEnabled(true); self._diffDropdown:RefreshDisplay() end
+    local L = Text()
     self.state = "IDLE"
     self:ClearBoard()
-
-    if self._fieldFrame and ArcadiaNexus.UI then
-        ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    end
-    if self._mineCountFS then self._mineCountFS:Hide() end
-    if self._mineBox     then self._mineBox:Hide()     end
-    if self._flagBox     then self._flagBox:Hide()     end
-    if self._newGameBtn  then self._newGameBtn:Hide()  end
-    if self._logoTex     then self._logoTex:Show()     end
-    if self._borderFrame then self._borderFrame:Show() end
-    if self._goldGrid    then self._goldGrid:Hide()    end
-
-    if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("MINESWEEPER")["btn_start"])
-        self._startBtn:Show()
-    end
-
-    -- Hint-Text (einmalig erstellen)
-    if not self._hintFS then
-        self._hintFS = self._canvas:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        self._hintFS:SetPoint("CENTER", self._canvas, "CENTER", 0, CFG.field_ofs_y)
-        self._hintFS:SetText(ArcadiaNexus.GetLocaleTable("MINESWEEPER")["hint_start"])
-        self._hintFS:SetJustifyH("CENTER")
-    end
-    self._hintFS:Show()
+    self._slotMenu:Hide()
+    ArcadiaNexus.UI.HideResultDialog(self._canvas)
+    self._diffDropdown:SetEnabled(true)
+    self._diffDropdown:RefreshDisplay()
+    self:_ShowSigns(false)
+    self._logoTex:Show()
+    self:_SetMood("focus")
+    self._gnomeFrame:Show()
+    self:_SetBreath(true)
+    self._headFS:SetText(L.hint_start)
+    self._startBtn:SetLabel(L.btn_start)
 end
 
--- ============================================================
--- EVENT-HANDLER
--- ============================================================
 function R:OnGameStarted(state)
-    if self._slotMenu then self._slotMenu:Hide() end
-    if self._timeBox then self._timeBox:Show() end
-    if self._diffDropdown then self._diffDropdown:SetEnabled(false); self._diffDropdown:RefreshDisplay() end
+    local L = Text()
     self.state = state.phase
-    self.selectedDiff = state.difficulty or self.selectedDiff
-
-    if self._fieldFrame and ArcadiaNexus.UI then
-        ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    end
-    if self._hintFS  then self._hintFS:Hide()   end
-    if self._logoTex then self._logoTex:Hide()  end
-    if self._mineCountFS then self._mineCountFS:Show() end
-    if self._mineBox     then self._mineBox:Show()     end
-    if self._flagBox     then self._flagBox:Show()     end
-    if self._goldGrid    then self._goldGrid:Show()    end
-    if self._newGameBtn  then self._newGameBtn:Show()  end
-
-    if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("MINESWEEPER").btn_pause)
-    end
-
+    self._slotMenu:Hide()
+    ArcadiaNexus.UI.HideResultDialog(self._canvas)
+    self._diffDropdown:SetEnabled(false)
+    self._diffDropdown:RefreshDisplay()
+    self._logoTex:Hide()
+    self:_ShowSigns(true)
+    self:_SetBreath(false)
+    self:_SetMood("focus")
+    self._gnomeFrame:Show()
+    self._headFS:SetText(L["diff_" .. state.difficulty] .. " · " .. state.size .. " × " .. state.size)
+    self._startBtn:SetLabel(L.btn_pause)
     self:BuildBoard(state.size)
     self:RenderAll(state)
-    if self._goldGrid then ArcadiaNexus.UI.FitGoldGridFrame(self._goldGrid,self.boardHolder); self._goldGrid:Show() end
 end
 
 function R:OnBoardUpdated(state)
-    self:RenderAll(state)
+    self:_FinishMotion()
+    local list = self:_Changes(state)
+    self:_Wave(list)
+    self:_Sync(state)
+    self:_Queue(list)
 end
 
-function R:OnGameWon(state,data)
-    self.state="WON"
-    self:RenderAll(state)
-    self:ShowResult(state,data)
+--- Aus dem laufenden Spiel heraus mit Bewegung und späterem Dialog, nach einer nachgeholten Buchung sofort.
+function R:_Finish(state, data, mood, delay, play)
+    local live = self.state == "PLAYING"
+    self.state = state.phase
+    self:_SetMood(mood)
+    if not live then
+        self:RenderAll(state)
+        self:ShowResult(state, data)
+        return
+    end
+    self:_FinishMotion()
+    local list = self:_Changes(state)
+    self:_Sync(state)
+    play(list)
+    local E = ArcadiaNexus.MS_Engine
+    local runId = E.activeGame and E.activeGame.runId
+    _dialogGuard:Cancel()
+    _dialogGuard:AfterHold(delay, function() return E:DialogOpen() end, function()
+        if E.activeGame and E.activeGame.runId == runId and self.state == state.phase then self:ShowResult(state, data) end
+    end)
 end
 
-function R:OnGameLost(state,data)
-    self.state="LOST"
-    self:PlayExplosionEffect(state)
-    self:ShowResult(state,data)
+function R:OnGameWon(state, data)
+    self:_Finish(state, data, "cheer", CFG.win_in, function(list)
+        self:_Wave(list)
+        for _, e in ipairs(list) do if e.kind == "flag" then e.at = CFG.flags_in end end
+        self:_PlaySparksLater()
+        self:_Queue(list)
+    end)
+end
+
+function R:_PlaySparksLater()
+    self:_AddFx(CFG.flags_in, 0, function() end, function() self:_PlaySparks() end)
+end
+
+function R:OnGameLost(state, data)
+    self:_Finish(state, data, "soot", CFG.loss_in, function(list)
+        local hit, late = self.cells[state.exploded.r][state.exploded.c], {}
+        for _, e in ipairs(list) do if e.kind == "mine" or e.kind == "wrong" then late[#late + 1] = e end end
+        table.sort(late, function(a, b)
+            local x, y = Ring(a.cd, hit), Ring(b.cd, hit)
+            if x ~= y then return x < y end
+            if a.cd.r ~= b.cd.r then return a.cd.r < b.cd.r end
+            return a.cd.c < b.cd.c
+        end)
+        local step = math.min(CFG.mine_step, CFG.mines_max / math.max(1, #late))
+        for i, e in ipairs(late) do e.at = CFG.mines_from + (i - 1) * step end
+        self:_PlayBlast(hit)
+        self:_Queue(list)
+    end)
+end
+
+function R:OnResultFailed(state)
+    local L = Text()
+    self:_StopEffects()
+    self.state = "RESULT_PENDING"
+    self:_SetMood(state.phase == "WON" and "cheer" or "soot")
+    self:RenderAll(state)
+    ArcadiaNexus.UI.ShowArcadeResult(self._canvas, {
+        title = L.result_pending, subtitle = L.result_retry, hideHighscore = true,
+        buttons = {
+            { label = L.btn_retry_result, onClick = function() ArcadiaNexus.MS_Engine:RetryResult() end },
+            { label = L.btn_pause, onClick = function() ArcadiaNexus.MS_Engine:SaveAndPause() end },
+        },
+    })
+end
+
+function R:ShowResult(state, data)
+    local UI, L = ArcadiaNexus.UI, Text()
+    local won = state.phase == "WON"
+    local lines = { L.hud_time .. ": " .. ArcadiaNexus.Format.Milliseconds(state.elapsedMs) }
+    if won and data and data.newMetricRecords and data.newMetricRecords.bestTimes then
+        lines[#lines + 1] = L.result_time_record
+    end
+    UI.ShowArcadeResult(self._canvas, {
+        title = won and L.result_win_title or L.result_loss_title,
+        subtitle = won and string.format(L.result_win_sub, state.revealCount) or
+            string.format(L.result_loss_sub, state.revealCount, state.size * state.size - state.mineCount),
+        gameId = "MINESWEEPER", difficulty = state.difficulty, result = won and "WIN" or "LOSS",
+        score = state.score, xp = data and data.awardedXP or 0, gold = data and data.awardedGold or 0,
+        hideHighscore = true, lines = lines, L = L,
+        onRetry = function() R:ShowSlotMenu() end,
+        onExit = function() ArcadiaNexus.MS_Engine:SaveAndPause() end,
+    })
 end
 
 -- ============================================================
 -- REGISTRIERUNG (Datei-Ebene)
 -- ============================================================
--- [GAMEHUB_REGISTERED]
-ArcadiaNexus.RegisterGame({
+-- Abschluss-Verhalten für Core/GameRegistry.lua (Phase 2.7).
+local LIFECYCLE = {
+    leave = "SaveAndPause",
+}
+ArcadiaNexus.RegisterGame({ save = { slots = 3 }, lifecycle = LIFECYCLE,
     id        = "MINESWEEPER",
     label     = "Minesweeper",
     renderer  = "MS_Renderer",
     engine    = "MS_Engine",
     container = "_msContainer",
     category  = "DENKSPIELE",
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\Minesweeper\\assets\\logo\\logo_minesweeper",
+    logo      = LOGO,
     xp        = 10,
 })
-
-function R:UpdateTime(ms)
-    local L=ArcadiaNexus.GetLocaleTable("MINESWEEPER")
-    if self._timeFS then self._timeFS:SetText(L.hud_time..": "..ArcadiaNexus.Format.SecondsMMSS(ms/1000)) end
-end
-
-function R:ShowSlotMenu()
-    if ArcadiaNexus.MS_Engine.activeGame then ArcadiaNexus.MS_Engine:SaveAndPause() end
-    self.state="SLOT_MENU"
-    self._logoTex:Hide()
-    if self._hintFS then self._hintFS:Hide() end
-    self._slotMenu:Show()
-    self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("MINESWEEPER").btn_back)
-end
-
-function R:ShowResult(state,data)
-    local UI,L=ArcadiaNexus.UI,ArcadiaNexus.GetLocaleTable("MINESWEEPER")
-    local won=state.phase=="WON"
-    local lines={L.hud_time..": "..ArcadiaNexus.Format.Milliseconds(state.elapsedMs)}
-    if won and data and data.newMetricRecords and data.newMetricRecords.bestTimes then
-        lines[#lines+1]=L.result_time_record
-    end
-    UI.ShowArcadeResult(self._fieldFrame,{
-        title=won and L.result_win_title or L.result_loss_title,
-        subtitle=won and string.format(L.result_win_sub,state.revealCount) or
-            string.format(L.result_loss_sub,state.revealCount,state.size*state.size-state.mineCount),
-        gameId="MINESWEEPER",difficulty=state.difficulty,result=won and "WIN" or "LOSS",
-        score=state.score,xp=data and data.awardedXP or 0,gold=data and data.awardedGold or 0,
-        hideHighscore=true,lines=lines,L=L,
-        onRetry=function() R:ShowSlotMenu() end,
-        onExit=function() ArcadiaNexus.MS_Engine:SaveAndPause() end,
-    })
-end

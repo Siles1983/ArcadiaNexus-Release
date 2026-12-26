@@ -8,7 +8,7 @@ ArcadiaNexus.SI7_Logic = {}
 local L = ArcadiaNexus.SI7_Logic
 
 L.GAME_ID = "SI7"
-L.GAME_PROTO = 6
+L.GAME_PROTO = 7 -- 7: Wortsets bereinigt (M-12); ältere Clients sähen auf drei IDs andere Begriffe
 
 local ID_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 local ID_BASE = #ID_ALPHABET

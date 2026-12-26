@@ -4,13 +4,13 @@
     Kosmetische Währung (Äquivalent zu Kriegsmeutenerfolgspunkten).
     Wird vergeben, nicht ausgegeben — alle Gutschriften laufen hier durch.
     Emittiert GOLD_UPDATED nach jeder Änderung.
+    Buchungsliste: der Verlauf (Core/HistoryLog.lua hört GOLD_UPDATED). Das frühere eigene Protokoll
+    (tavernGold.log, 20 Einträge, nie angezeigt) ist entfallen (Roadmap 1.5, E-V2, Siles 2026-11-18).
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local TG = {}
 ArcadiaNexus.TavernGold = TG
-
--- Maximale Log-Einträge
-local MAX_LOG = 20
 
 -- ============================================================
 -- INIT
@@ -29,20 +29,9 @@ function TG:Add(amount, reason)
     db.balance  = (db.balance  or 0) + amount
     db.lifetime = (db.lifetime or 0) + amount
 
-    -- Log (FIFO, max 20)
-    table.insert(db.log, { amount=amount, reason=reason or "unknown", time=GetServerTime() })
-    while #db.log > MAX_LOG do table.remove(db.log, 1) end
-
+    -- Der Gold-Toast hört auf GOLD_UPDATED (UI/Core/GoldToast.lua, K-02). Während einer Buchung puffert
+    -- ResultTransaction das Ereignis; der Toast erscheint dann erst nach dem Commit.
     ArcadiaNexus.Engine:Emit("GOLD_UPDATED", { balance=db.balance, delta=amount, reason=reason })
-
-    -- Toast erst nach dem Commit. Während einer Buchung puffert GOLD_UPDATED ihn.
-    local TM = ArcadiaNexus.ToastManager
-    local preparing = ArcadiaNexus.LocalResults and ArcadiaNexus.LocalResults:IsPreparing()
-    local booking = ArcadiaNexus.GameResultProcessor and ArcadiaNexus.GameResultProcessor:IsBooking()
-    local isolating = ArcadiaNexus.AchievementManager and ArcadiaNexus.AchievementManager:IsIsolating()
-    if TM and TM.ShowGold and not preparing and not booking and not isolating then
-        pcall(function() TM:ShowGold(amount, reason) end)
-    end
 end
 
 function TG:GetBalance()

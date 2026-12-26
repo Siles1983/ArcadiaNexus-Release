@@ -1,7 +1,7 @@
 -- ============================================================
 --  AlchemistsSort – Colors.lua
 --  Farb-Definitionen: ID → { r, g, b }
---  Kein Atlas – reine SetVertexColor-Farben auf WHITE8X8-Layern.
+--  Reine SetVertexColor-Farben; die Muster der Tränke (Assets/als_pat_*) sind neutral grau.
 -- ============================================================
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -12,23 +12,14 @@ local C = ArcadiaNexus.ALS_Colors
 C.PALETTE = { "RED", "BLUE", "GREEN", "YELLOW", "PURPLE", "ORANGE", "CYAN", "PINK" }
 
 -- RGB-Tabellen
-C.RED    = { 0.90, 0.15, 0.15 }
-C.BLUE   = { 0.15, 0.40, 0.90 }
-C.GREEN  = { 0.15, 0.75, 0.25 }
-C.YELLOW = { 0.95, 0.85, 0.10 }
-C.PURPLE = { 0.65, 0.15, 0.85 }
-C.ORANGE = { 0.95, 0.50, 0.10 }
-C.CYAN   = { 0.10, 0.85, 0.90 }
-C.PINK   = { 0.95, 0.40, 0.70 }
-
--- Highlight-Farbe (ausgewählte Flasche, aufgehellte Version)
-C.SELECTED_ALPHA   = 0.85   -- Bottle-Overlay Alpha wenn ausgewählt
-C.NORMAL_ALPHA     = 0.55   -- Bottle-Overlay Alpha normal
-C.SOLVED_ALPHA     = 0.70   -- Bottle-Overlay Alpha wenn gelöst
-
--- Shade-Farbe für Tipp-Highlight
-C.HINT_COLOR = { 1.0, 1.0, 0.0 }  -- gelb
-C.HINT_ALPHA = 0.60
+C.RED    = { 0.851, 0.216, 0.169 }  -- D9372B
+C.BLUE   = { 0.184, 0.388, 0.788 }  -- 2F63C9
+C.GREEN  = { 0.247, 0.659, 0.227 }  -- 3FA83A
+C.YELLOW = { 0.941, 0.773, 0.192 }  -- F0C531
+C.PURPLE = { 0.557, 0.247, 0.769 }  -- 8E3FC4
+C.ORANGE = { 0.910, 0.510, 0.165 }  -- E8822A
+C.CYAN   = { 0.247, 0.761, 0.812 }  -- 3FC2CF
+C.PINK   = { 0.886, 0.439, 0.624 }  -- E2709F
 
 -- Shake-Farbe für ungültigen Zug
 C.SHAKE_COLOR = { 1.0, 0.2, 0.2 }  -- rot

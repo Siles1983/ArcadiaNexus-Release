@@ -167,6 +167,7 @@ function L:BuildStallEntry(state)
         dominantTrait = state.dominantTrait,
         xp            = state.xp,
         traitCounters = self:_DeepCopyCounters(state.traitCounters),
+        devTouched    = state.devTouched == true or nil,
         status        = "retired",
         retiredAt     = ts,
         retiredAtText = date and date("%d.%m.%Y", ts) or tostring(ts),
@@ -316,18 +317,14 @@ end
 function L:_Evolve(state, newStage)
     state.stage = newStage
     self:_RecalcPersonality(state)
-    if ArcadiaNexus.Engine and ArcadiaNexus.Engine.Emit then
-        ArcadiaNexus.Engine:Emit("ATG_EVOLVED", {
-            stage   = newStage,
-            petType = state.petType,
-            xp      = state.xp,
-        })
-    end
     return newStage
 end
 
+-- Dev-Stufensprung (Bedienung im Dev-Addon, PLAN_DEVMODE Schritt 7). Markiert das Tier dauerhaft: devTouched-Tiere
+-- zählen nicht für Erfolge und Statistik, ihr Ruhestand meldet kein Ergebnis (Buchungsschutz wie devPlaytest).
 function L:DevAdvanceStage(state)
     if not state then return nil end
+    state.devTouched = true
     if state.stage == "BABY" then
         state.xp = self.STAGE_XP.BABY
         return self:_Evolve(state, "YOUTH")
@@ -482,20 +479,5 @@ function L:GetCriticalMood(state, phase)
     if (n.hygiene or 100) < 20 then return "dirty" end
     if (n.happiness or 100) < 20 then return "angry" end
     if (n.energy or 100) < 20 then return "tired" end
-    return nil
-end
-
-function L:GetMoodEmote(state, phase, lastAction)
-    if lastAction == "pet" then return "hearts" end
-    if lastAction == "sleep" then return "sleep" end
-    if lastAction == "train" then return "hearts" end
-
-    if not state or not state.needs then return nil end
-    local n = state.needs
-    if phase == "SLEEPING" or (n.energy or 100) < 20 then return "sleep" end
-    if (n.health or 100) < 25 then return "sick" end
-    if (n.hunger or 100) < 30 then return "question" end
-    if (n.happiness or 100) < 20 then return "anger" end
-    if (n.happiness or 100) > 80 then return "hearts" end
     return nil
 end

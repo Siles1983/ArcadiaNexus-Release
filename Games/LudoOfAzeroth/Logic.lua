@@ -19,7 +19,6 @@ end
 local function MakePlayer(id, colorIdx, isAI)
     local board = GetBoard()
     local pieces = {}
-    local baseFields = board.BASE_FIELDS[colorIdx]
     for i = 1, 4 do
         pieces[i] = {
             relPos   = 0,
@@ -149,20 +148,6 @@ function L:SendToBase(player, piece)
     return false
 end
 
-function L:OccupantAtGrid(game, gridIdx, exceptPlayerID, exceptPieceIdx)
-    if not gridIdx then return nil, nil, nil end
-    for pID, player in pairs(game.players) do
-        for i, piece in ipairs(player.pieces) do
-            if not (pID == exceptPlayerID and i == exceptPieceIdx)
-                    and piece.relPos > 0 and piece.relPos <= 40
-                    and GetBoard():GetGridIndex(player.colorIdx,piece.relPos) == gridIdx then
-                return player, piece, i
-            end
-        end
-    end
-    return nil, nil, nil
-end
-
 function L:WouldCapture(game, player, pieceIdx, destRel)
     if destRel < 1 or destRel > 40 then return false end
     local board = GetBoard()
@@ -184,10 +169,6 @@ function L:HasEnemyAtGrid(game, gridIdx, movingPlayerID)
     return false
 end
 
-function L:IsAI(game, playerID)
-    return playerID ~= game.humanID
-end
-
 function L:RollDice(game)
     if game.phase ~= "roll" or game.rolled then return game.dice end
     local val = math.random(1, 6)
@@ -206,11 +187,6 @@ function L:RollDice(game)
         game.phase  = "move"
     end
     return val
-end
-
-function L:CanReroll(game)
-    return game.phase == "roll" and not game.rolled
-        and (game.rollAttempts or 0) < self:MaxRollAttempts(game)
 end
 
 function L:GetValidMoves(game)
@@ -417,12 +393,8 @@ function L:Deserialize(data)
     end
     if out.phase~="roll" and out.phase~="move" and out.phase~="ROLLING" and out.phase~="MOVE_RESOLVING" and out.phase~="TURN_PENDING" then return nil end
     if out.phase=="roll" and out.rolled or out.phase=="move" and (not out.rolled or out.dice==0) then return nil end
-    if not modern then
-        if out.phase~="roll" and out.phase~="move" or out.pending then return nil end
-        out.legacy=true
-        if out.phase=="move" then out.legacyChoice=#self:GetValidMoves(out)>0 end
-        return out
-    end
+    -- Altstände ohne aktuelles Format (1.2.x) sind nicht mehr ladbar (Altformate Stufe B).
+    if not modern then return nil end
     local pending=out.pending
     if pending then
         if type(pending)~="table" or type(pending.remaining)~="number" or pending.remaining~=pending.remaining

@@ -18,7 +18,7 @@ function AP_Game:Init(config)
     self.config     = config or {}
     self.logic      = ArcadiaNexus.AP_Logic
     self.difficulty = self.config.difficulty  or "easy"
-    self.theme      = self.config.theme       or "classes"
+    self.theme      = self.config.theme       or "karazhan"
     self.timerActive= self.config.timerActive or false
     self.board      = self.logic:NewGame({
         difficulty  = self.difficulty,

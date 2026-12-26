@@ -89,24 +89,6 @@ function B:GetGridIndex(playerID, relPos)
 end
 function B:GetBaseIdentity(color, index) return 200+color*10+index end
 
-function B:IsGameField(gridIdx)
-    for _, v in ipairs(self.MAIN_PATH) do
-        if v == gridIdx then return true end
-    end
-    for _, path in ipairs(self.HOME_PATH) do
-        for _, v in ipairs(path) do
-            if v == gridIdx then return true end
-        end
-    end
-    for _, base in ipairs(self.BASE_FIELDS) do
-        for _, v in ipairs(base) do
-            if v == gridIdx then return true end
-        end
-    end
-    if gridIdx == self.CENTER_FIELD then return true end
-    return false
-end
-
 B.PLAYER_COLORS = {
     [1] = { 0.2, 0.5, 1.0 },
     [2] = { 1.0, 0.2, 0.2 },

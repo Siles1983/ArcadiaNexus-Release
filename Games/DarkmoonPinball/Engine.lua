@@ -4,6 +4,7 @@
 --  Custom-WAVs: bumper, flipper, plunger_pull, targets, tilt.
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.DMP_Engine = {}
 local E = ArcadiaNexus.DMP_Engine
 
@@ -35,11 +36,11 @@ E._timerGuard = _timerGuard
 
 -- Custom-WAVs via PlaySoundFile; übrige Events bleiben SOUNDKIT-IDs.
 local SND_ROOT = "Interface\\AddOns\\ArcadiaNexus\\Games\\DarkmoonPinball\\assets\\sound\\"
-local FILE_BUMPER  = SND_ROOT .. "bumper.wav"
-local FILE_FLIPPER = SND_ROOT .. "flipper.wav"
-local FILE_PLUNGER = SND_ROOT .. "plunger_pull.wav"
-local FILE_TARGET  = SND_ROOT .. "targets.wav"
-local FILE_TILT    = SND_ROOT .. "tilt.wav"
+local FILE_BUMPER  = SND_ROOT .. "bumper.ogg"
+local FILE_FLIPPER = SND_ROOT .. "flipper.ogg"
+local FILE_PLUNGER = SND_ROOT .. "plunger_pull.ogg"
+local FILE_TARGET  = SND_ROOT .. "targets.ogg"
+local FILE_TILT    = SND_ROOT .. "tilt.ogg"
 
 local SND_DRAIN   = 847
 local SND_LAUNCH  = 8959
@@ -154,11 +155,29 @@ end
 function E:_CheckDev(gs)
     if gs and (self._devActionSink or not ArcadiaNexus.DMP_TableRegistry.IsPublished(gs.def)) then gs.devRun=true end
 end
+-- Im Tick nur die billige Prüfung je Frame; der rekursive Tischvergleich höchstens einmal pro Sekunde und nicht mehr,
+-- sobald der Lauf als Dev-Lauf gilt. Start, Speichern und Spielende prüfen weiter vollständig (PLAN_AUDIT_2026-11-22, G-41).
+local DEV_CHECK_EVERY = 1
+function E:_CheckDevTick(gs)
+    if not gs or gs.devRun then return end
+    if self._devActionSink then gs.devRun=true; return end
+    local now = GetTime and GetTime() or 0
+    if now < (self._nextDevCheck or 0) then return end
+    self._nextDevCheck = now + DEV_CHECK_EVERY
+    self:_CheckDev(gs)
+end
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, P2).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+
 function E:_Tick(dt)
     local gs=self.gameState
     if self.state~="PLAYING" or not gs then return end
+    if self:DialogOpen() then self:_Neutralize(); return end
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_Neutralize() end
-    self:_CheckDev(gs)
+    self:_CheckDevTick(gs)
     local actions=ArcadiaNexus.DMP_Logic:Tick(gs,dt)
     -- Fix/book terminal state before sounds, FX, editor callbacks or view updates.
     if gs.gameOver then self:_HandleGameOver() end
@@ -197,22 +216,11 @@ function E:HandleKey(msg,token)
     if self._held[token] then return end
     self._held[token]=command
     if self._blocked[token] then return end
-    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_Neutralize(); return end
+    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() or self:DialogOpen() then self:_Neutralize(); return end
     if msg=="EXIT" then self:StopGame(); return end
     if msg=="PAUSE" then self:_ApplyKey(msg); return end
     if self.state~="PLAYING" then self._blocked[token]=true; return end
     self:_ApplyKey(msg)
-end
-function E:HandlePadButton(btn,pressed)
-    local command=({PADLEFT="LEFT_DOWN",PADLSHOULDER="LEFT_DOWN",PADLTRIGGER="LEFT_DOWN",
-        PADRIGHT="RIGHT_DOWN",PADRSHOULDER="RIGHT_DOWN",PADRTRIGGER="RIGHT_DOWN",PAD1="LAUNCH",
-        PADUP="NUDGE_UP",PADDOWN="NUDGE_LEFT",PAD3="NUDGE_RIGHT",PADFORWARD="PAUSE",PAD4="PAUSE"})[btn]
-    if command then self:HandleKey(pressed and command or "RELEASE",btn) end
-end
-function E:HandlePadAxis(x)
-    local left,right=x<-.35,x>.35
-    if left then self:HandleKey("LEFT_DOWN","axisLeft") else self:HandleKey("RELEASE","axisLeft") end
-    if right then self:HandleKey("RIGHT_DOWN","axisRight") else self:HandleKey("RELEASE","axisRight") end
 end
 function E:_ApplyKey(msg)
     local gs = self.gameState
@@ -277,9 +285,6 @@ function E:_ApplyKey(msg)
         elseif E.state == "PAUSED" then
             self:Resume()
         end
-    elseif msg == "DEBUG" then
-        local S = ArcadiaNexus.DMP_Settings
-        if S and ArcadiaNexus.IsDevMode and ArcadiaNexus.IsDevMode() then S:Set("debugOverlay", not S:Get("debugOverlay")) end
     end
 end
 
@@ -355,13 +360,17 @@ function E:_HandleGameOver()
     -- Session bleibt bis SaveAndPause/StopGame, damit der Ergebnisdialog beim Verlassen schließt.
     local L,S=ArcadiaNexus.DMP_Logic,ArcadiaNexus.DMP_Settings
     if not gs.devRun then
-        S:DeleteSlot(self.activeSlot)
+        local slot=self.activeSlot
         local data={gameId=GAME_ID,difficulty=gs.tableId,ruleVersion=2,runId=gs.runId,score=gs.score,result="LOSS",stats={
             maxCombo=gs.maxCombo,bumperHits=gs.bumperHits,ballSaves=gs.saves,kickbacks=gs.kickbacks,tilts=gs.tilts,
             multiballs=gs.multiballs,jackpots=gs.jackpots,missionsDone=gs.missionsDone,
             distinctMissions=L:DistinctMissions(gs),extraBalls=gs.extraBalls,elapsed=math.floor(gs.elapsed+.5)}}
-        S:SavePending(data); ArcadiaNexus.Engine:Emit("GAME_RESULT",data)
-        if data.processed then S:ClearPending(gs.runId) end
+        -- Erst das Ergebnis sichern, dann den Spielstand löschen (Roadmap 1.25, Schritt 2).
+        local saved=S:SavePending(data)
+        if saved then S:DeleteSlot(slot) end
+        ArcadiaNexus.Engine:Emit("GAME_RESULT",data)
+        if data.processed then S:ClearPending(gs.runId); if not saved then S:DeleteSlot(slot) end
+        elseif not saved and GH_LogError then GH_LogError("DarkmoonPinball","Ergebnis nicht gesichert, Spielstand bleibt erhalten") end
         gs.resultData=data; gs.highScore=GetHighScore(gs.tableId)
     else gs.resultData={awardedXP=0,awardedGold=0,newHighscore=false} end
     if self.gameState~=gs then return end

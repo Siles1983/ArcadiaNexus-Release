@@ -21,7 +21,12 @@ local DB_KEY = "MOSAICOFAZEROTH"
 local P = ArcadiaNexus.Persistence
 
 local function GetDB()
-    return P:GetGameSettings(DB_KEY)
+    local db = P:GetGameSettings(DB_KEY)
+    -- Alte Bestwerte je Größe (3x3/6x6/8x8, andere Rätsel) zeigt nichts mehr; beim Lesen löschen
+    -- (PLAN_HISTORISCHE_HIGHSCORES). Zähler (stats.played/solved) bleiben.
+    local st = db.stats
+    if type(st) == "table" and (st.bestMoves ~= nil or st.bestTime ~= nil) then st.bestMoves, st.bestTime = nil, nil end
+    return db
 end
 
 local function EnsureStats()
@@ -30,16 +35,12 @@ local function EnsureStats()
         db.stats = {
             played  = { easy=0, medium=0, hard=0 },
             solved  = { easy=0, medium=0, hard=0 },
-            bestMoves = { easy=0, medium=0, hard=0 },
-            bestTime  = { easy=0, medium=0, hard=0 },
         }
     end
     -- Migrationsschutz: Fehlende Sub-Keys ergänzen
     local st = db.stats
     st.played    = st.played    or { easy=0, medium=0, hard=0 }
     st.solved    = st.solved    or { easy=0, medium=0, hard=0 }
-    st.bestMoves = st.bestMoves or { easy=0, medium=0, hard=0 }
-    st.bestTime  = st.bestTime  or { easy=0, medium=0, hard=0 }
     return st
 end
 
@@ -86,27 +87,6 @@ function S:IncrementSolved(diff)
     st.solved[diff] = (st.solved[diff] or 0) + 1
 end
 
-function S:GetSolvedCount(diff)
-    return EnsureStats().solved[diff] or 0
-end
-
-function S:GetTotalSolved()
-    local st = EnsureStats()
-    return (st.solved.easy or 0) + (st.solved.medium or 0) + (st.solved.hard or 0)
-end
-
-function S:SubmitBest(diff, moves, time)
-    local st = EnsureStats()
-    local curM = st.bestMoves[diff] or 0
-    local curT = st.bestTime[diff]  or 0
-    if curM == 0 or moves < curM then
-        st.bestMoves[diff] = moves
-    end
-    if curT == 0 or time < curT then
-        st.bestTime[diff] = time
-    end
-end
-
 -- Modern saves/results are separate from all original size-dependent counters.
 local function Modern()
     local db=GetDB()
@@ -122,14 +102,6 @@ function S:DeleteSlot(slot) local db=Modern(); db.slots[slot]=nil end
 function S:RecordStart(diff) local _,st=Modern(); st.played[diff]=(st.played[diff] or 0)+1 end
 function S:GetModernSolved(diff) local _,st=Modern(); return st.solved[diff] or 0 end
 function S:GetPuzzleBest(id) local _,st=Modern(); return st.puzzleBest[id] end
-function S:GetLegacyBests(diff)
-    local st=GetDB().stats
-    st=type(st)=="table" and st or {}
-    local moves=type(st.bestMoves)=="table" and st.bestMoves[diff] or 0
-    local seconds=type(st.bestTime)=="table" and st.bestTime[diff] or 0
-    return type(moves)=="number" and moves>=0 and moves or 0,
-        type(seconds)=="number" and seconds>=0 and seconds or 0,({easy=3,medium=6,hard=8})[diff]
-end
 function S:QueueResult(data) local db=Modern(); db.pendingResults=db.pendingResults or {}; db.pendingResults[data.runId]=ArcadiaNexus.SLP_Logic:Copy(data) end
 function S:GetPending(slot) local db=Modern(); for _,d in pairs(db.pendingResults or {}) do if type(d)=="table" and d.slot==slot then return d end end end
 local function Same(a,b)

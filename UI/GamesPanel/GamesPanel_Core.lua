@@ -18,8 +18,8 @@
         UI/GamesPanel/CategoryButton.lua      → ArcadiaNexus.UI.BuildGameButton
         UI/GamesPanel/EmptyState.lua          → ArcadiaNexus.UI.HandleFavEmptyHint
         UI/GamesPanel/FavoritesRebuilder.lua  → ArcadiaNexus.UI.RebuildFavButtons
-        UI/Core/TabsController.lua            → NexusTabs, NexusTabState
-        UI/Core/ContentPanel.lua              → CreateNexusScrollbar
+        UI/Core/TabsController.lua            → ArcadiaNexus.UI.Tabs, ArcadiaNexus.UI.TabState
+        UI/Core/ContentPanel.lua              → ArcadiaNexus.UI.CreateNexusScrollbar
 
     Exportiert:
         ArcadiaNexus.UI.SetGamesPanelFrameRefs
@@ -32,6 +32,7 @@
 ]]
 
 -- Frame-Referenzen (Dependency Injection aus ArcadiaNexus_UI.lua)
+local ArcadiaNexus = _G.ArcadiaNexus
 local F = {}
 function ArcadiaNexus.UI.SetGamesPanelFrameRefs(refs) F = refs end
 
@@ -59,10 +60,11 @@ local function RebuildFavButtons(sc,pfx,bk,cFn,cFn2,bl) return ArcadiaNexus.UI.R
 -- FILTER-HELPER (Sidebar-Suche → GameRegistry.ShouldShowGame)
 -- ============================================================
 
-local function ShouldShowGame(game)
+-- query: Text aus dem Suchfeld der Leiste; ohne Angabe gilt die Suche des Rasters (_filterState.query)
+local function ShouldShowGame(game, query)
     local GR = ArcadiaNexus.GameRegistry
     if GR and GR.ShouldShowGame then
-        return GR.ShouldShowGame(game, GR.FILTER_SIDEBAR)
+        return GR.ShouldShowGame(game, GR.FILTER_SIDEBAR, query)
     end
     return true
 end
@@ -78,7 +80,7 @@ ArcadiaNexus.UI.ShouldShowGame = ShouldShowGame
         scrollName       string   -- CreateFrame-Name für sf
         groupStatePrefix string   -- Präfix für categoryGroupState-Keys ("", "lb_", "ach_")
         includeGeneral   bool     -- true → GetCategoryGroups(true) (Achievements)
-        arrowKey         string   -- Schlüssel im grp-Table für Pfeil-Textur
+        arrowKey         string   -- Schlüssel im grp-Table für das Plus/Minus-Symbol
         hdrKey           string   -- Schlüssel im grp-Table für Header-Button
         grpFramePrefix   string   -- Präfix für Gruppen-Frame-Name ("NexusCatGrp_", ...)
         btnPrefix        string   -- Präfix für Spiel-Button-Name ("NexusCategoryBtn_", ...)
@@ -89,18 +91,40 @@ ArcadiaNexus.UI.ShouldShowGame = ShouldShowGame
         getActiveId      fn()     -- gibt aktive catID zurück
         setActiveId      fn(id)   -- setzt aktive catID
         activateCallback fn(id)   -- volles Activate (State + UI)
-        onEnterTooltipKey fn(id)  -- optional: Tooltip-Key-Funktion für OnEnter
         initialHide      bool     -- ob cp nach Aufbau versteckt wird (default true)
         afterBuild       fn(cp,sf,sc,groups,RelayoutAll)  -- optional: mode-spezifische Extras
         filterGame       fn(info) → bool  -- optional, zusätzlich zu Sichtbarkeit
         shouldShowGame   fn(game) → bool  -- optional, Relayout-Filter (sonst Sidebar-Suche)
         suffixForId      fn(id) → string  -- optional, Text rechts am Namen z. B. "(2)"
+        onEnterGame      fn(btn)                -- optional, Vorschau beim Überfahren eines Spielknopfs
+        onEnterGroup     fn(hdr, label, ids)    -- optional, Vorschau beim Überfahren eines Kategoriekopfs
+        onLeave          fn(frame)              -- Pflicht zu onEnterGame/onEnterGroup
+        viewToggle       bool     -- optional, Umschalter Liste/Raster neben der Suche (nur Spiele-Reiter,
+                                  -- PLAN_BIBLIOTHEK_UMSCHALTER Schritt 2); braucht withSearchBar
     }
 ]]
+local VIEW_TOGGLE_GAP = 4   -- Abstand Suchrahmen ↔ Umschalter
 local function BuildSidebarPanel(parent, cfg)
     local cp, sf, sc = BuildCategoryPanelFrame(parent, cfg.frameName, cfg.scrollName)
     local groups     = GetCategoryGroups(cfg.includeGeneral, cfg.filterGame)
     local favEmptyHintFrame = cfg.favEmptyHintFrame or (cfg.grpFramePrefix .. "FAV_EMPTY")
+
+    -- Vorschau nur, wenn die Seitenleiste sie anfordert (bisher nur der Erfolge-Reiter).
+    -- SetScript statt HookScript: Die benannten Frames werden beim Neuaufbau wiederverwendet.
+    local function WireGameTooltip(btn)
+        if not (cfg.onEnterGame and cfg.onLeave) then return end
+        btn:SetScript("OnEnter", cfg.onEnterGame)
+        btn:SetScript("OnLeave", cfg.onLeave)
+    end
+    local function WireGroupTooltip(hdr, grp)
+        if not (cfg.onEnterGroup and cfg.onLeave) then return end
+        hdr:SetScript("OnEnter", function(self)
+            local ids = {}
+            for _, gbtn in ipairs(grp[cfg.gameBtnsKey] or {}) do ids[#ids + 1] = gbtn.catID end
+            cfg.onEnterGroup(self, grp.label, ids)
+        end)
+        hdr:SetScript("OnLeave", cfg.onLeave)
+    end
 
     local function GetEmptyHintFrame()
         return _G[favEmptyHintFrame]
@@ -130,8 +154,20 @@ local function BuildSidebarPanel(parent, cfg)
         if CS then CS.SetGroupOpen(prefix .. id, val) end
     end
 
+    -- Kopf folgt dem Klappzustand (auch wenn das Raster ihn geändert hat) und zeigt die Zahl der sichtbaren Spiele
+    local function SetHeaderState(grp, open, count)
+        ArcadiaNexus.UI.SetPlusMinus(grp[cfg.arrowKey], open)
+        local lbl = grp[cfg.hdrKey]._lbl
+        if lbl then lbl:SetText(count > 0 and ("%s (%d)"):format(grp.label, count) or grp.label) end
+    end
+
     local function RelayoutAll()
         HideEmptyHintFrame()
+
+        -- Nur das eigene Suchfeld zählt: Ein Favoriten-Klick ordnet auch die versteckten Leisten neu, und die Suche im
+        -- Spiele-Reiter darf dort nichts ausblenden (Audit 1.3.0, N-083).
+        local searchBox = cp._sidebarSearchBox
+        local query = searchBox and (searchBox:GetText() or "") or nil
 
         local yOff = 0
         for _, grp in ipairs(groups) do
@@ -141,16 +177,15 @@ local function BuildSidebarPanel(parent, cfg)
                 if cfg.shouldShowGame then
                     return cfg.shouldShowGame({ id = gbtn.catID, label = gbtn._labelText })
                 end
-                return ShouldShowGame({ id = gbtn.catID, label = gbtn._labelText })
+                return ShouldShowGame({ id = gbtn.catID, label = gbtn._labelText }, query)
             end
 
-            local anyVisible = false
+            local visible = 0
             for _, gbtn in ipairs(grp[cfg.gameBtnsKey] or {}) do
-                if ButtonVisible(gbtn) then
-                    anyVisible = true
-                    break
-                end
+                if ButtonVisible(gbtn) then visible = visible + 1 end
             end
+            SetHeaderState(grp, open, visible)
+            local anyVisible = visible > 0
 
             -- Favoriten-Gruppe: immer zeigen (auch leer, wegen EmptyHint)
             if grp.isFavGrp then anyVisible = true end
@@ -200,22 +235,31 @@ local function BuildSidebarPanel(parent, cfg)
         ArcadiaNexus.UI[cfg.relayoutKey] = RelayoutAll
     end
     if cfg.withSearchBar then
-        ArcadiaNexus.UI.CreateSidebarSearchBox(cp, sf, function()
+        -- Umschalter Liste/Raster rechts neben der Suche, nur wo cfg.viewToggle es verlangt (Spiele-Reiter, E-UM4)
+        local UI = ArcadiaNexus.UI
+        local extra = 0
+        if cfg.viewToggle and UI.CreateLibraryViewToggle and UI.LibraryToggle then
+            extra = UI.LibraryToggle.WIDTH + VIEW_TOGGLE_GAP
+        end
+        UI.CreateSidebarSearchBox(cp, sf, function()
             if cp._relayout then cp._relayout() end
-        end)
+        end, extra)
+        if extra > 0 and not cp._viewToggle and cp._sidebarSearchBg then
+            local toggle = UI.CreateLibraryViewToggle(cp, "ArcadiaNexus_SidebarViewToggle")
+            toggle:SetPoint("LEFT", cp._sidebarSearchBg, "RIGHT", VIEW_TOGGLE_GAP, 0)
+            cp._viewToggle = toggle
+        end
     end
 
     -- Gruppen aufbauen
     for _, grp in ipairs(groups) do
         grp[cfg.gameBtnsKey] = {}
         local hdr = BuildGroupHeader(sc, grp, cfg.arrowKey, cfg.hdrKey, cfg.grpFramePrefix .. grp.id)
+        WireGroupTooltip(hdr, grp)
 
         hdr:SetScript("OnClick", function()
             SetGroupOpen(grp.id, not GetGroupOpen(grp.id))
             RelayoutAll()
-            for _, g in ipairs(groups) do
-                g[cfg.arrowKey]:SetRotation(GetGroupOpen(g.id) and math.pi or math.pi/2)
-            end
         end)
 
         -- Favoriten-Gruppe: eigener Präfix, sonst teilt sich der benannte
@@ -225,16 +269,6 @@ local function BuildSidebarPanel(parent, cfg)
         for _, game in ipairs(grp.games) do
             local btn = BuildGameButton(sc, game, btnPrefix)
             btn._labelText = game.label   -- für ShouldShowGame
-
-            if cfg.onEnterTooltipKey then
-                local ttKey = cfg.onEnterTooltipKey(game.id)
-                btn:SetScript("OnEnter", function(self)
-                    if NexusTooltip_Show then NexusTooltip_Show(self, nil, ttKey) end
-                end)
-                btn:SetScript("OnLeave", function(self)
-                    if NexusTooltip_Hide then NexusTooltip_Hide() end
-                end)
-            end
 
             local function Refresh()
                 local active = cfg.getActiveId() == btn.catID
@@ -249,15 +283,14 @@ local function BuildSidebarPanel(parent, cfg)
                 end
             end
             btn.Refresh = Refresh
-            btn:SetScript("OnClick", function(self) cfg.activateCallback(self.catID) end)
+            btn:SetScript("OnClick", function(self, button)
+                if button == "RightButton" then return end   -- öffnet nur das Kontextmenü (CategoryButton, N-019)
+                cfg.activateCallback(self.catID)
+            end)
+            WireGameTooltip(btn)
             table.insert(cfg.btnListRef, btn)
             table.insert(grp[cfg.gameBtnsKey], btn)
         end
-    end
-
-    -- Initiale Pfeilausrichtung
-    for _, grp in ipairs(groups) do
-        grp[cfg.arrowKey]:SetRotation(GetGroupOpen(grp.id) and math.pi or math.pi/2)
     end
 
     -- Mode-spezifische Extras (ScrollFrame-Geometrie) vor finalem Relayout
@@ -275,13 +308,21 @@ local function BuildSidebarPanel(parent, cfg)
         if not cp then return end
         local favGrp = groups[1]
         if not favGrp or not favGrp.isFavGrp then return end
-        for _, b in ipairs(favGrp[cfg.gameBtnsKey]) do b:Hide() end
+        -- Alte Favoriten-Buttons auch aus btnListRef nehmen; RebuildFavButtons hängt sie neu an. Vorher wuchs die
+        -- Liste mit jedem Favoriten-Klick, bis die Sidebar neu aufgebaut wurde (PLAN_AUDIT_2026-11-22, U-07).
+        local old = {}
+        for _, b in ipairs(favGrp[cfg.gameBtnsKey]) do b:Hide(); old[b] = true end
+        local list = cfg.btnListRef
+        for i = #list, 1, -1 do
+            if old[list[i]] then table.remove(list, i) end
+        end
         favGrp[cfg.gameBtnsKey] = {}
         RebuildFavButtons(
             sc, cfg.favBtnPrefix, favGrp[cfg.gameBtnsKey],
             function(id) return cfg.getActiveId() == id end,
             cfg.activateCallback, cfg.btnListRef, cfg.filterGame
         )
+        for _, b in ipairs(favGrp[cfg.gameBtnsKey]) do WireGameTooltip(b) end
         RelayoutAll()
         for _, b in ipairs(cfg.btnListRef) do b.Refresh() end
     end)
@@ -292,6 +333,22 @@ end
 
 -- Export des gemeinsamen Builders für alle Panel-Submodule
 ArcadiaNexus.UI.BuildSidebarPanel = BuildSidebarPanel
+
+--- Eintrag eines Spiels in seiner Leiste ins Bild scrollen (Sprung aus dem Kontextmenü). listKey: Feld der Frame-
+--- Referenzen, z. B. "settingsCatBtns". Eingeklappte Gruppen bleiben zu. Einen Frame später, weil die Leiste beim
+--- Reiterwechsel gerade erst sichtbar wird.
+function ArcadiaNexus.UI.RevealSidebarGame(listKey, gameId)
+    C_Timer.After(0, function()
+        local GF = ArcadiaNexus.UI.GamepadFocus
+        if not (GF and GF.ScrollIntoView) then return end
+        for _, btn in ipairs(F[listKey] or {}) do
+            if btn.catID == gameId and btn:IsVisible() then
+                GF.ScrollIntoView(btn)
+                return
+            end
+        end
+    end)
+end
 
 -- ============================================================
 -- EXPORT-PLATZHALTER (werden von den Panel-Submodulen gesetzt)
@@ -383,8 +440,8 @@ function ArcadiaNexus.UI.RebuildCategorySidebars()
         Frefs.matchSidebar = MB.BuildSidebar(parent)
     end
 
-    if NexusTabs and NexusTabs.RefreshPanelVisibility then
-        NexusTabs.RefreshPanelVisibility()
+    if ArcadiaNexus.UI.Tabs and ArcadiaNexus.UI.Tabs.RefreshPanelVisibility then
+        ArcadiaNexus.UI.Tabs.RefreshPanelVisibility()
     end
 end
 
@@ -392,7 +449,9 @@ function ArcadiaNexus.UI.OnHubRegistryChanged()
     if not ArcadiaNexus.UI._hubUiInitialized then return end
     C_Timer.After(0, function()
         if ArcadiaNexus.UI.RebuildCategorySidebars then
-            pcall(ArcadiaNexus.UI.RebuildCategorySidebars)
+            ArcadiaNexus.SafeCall("GamesPanel", ArcadiaNexus.UI.RebuildCategorySidebars)
         end
     end)
 end
+-- K-02: GameRegistry und CategoryRegistry melden Änderungen per Ereignis.
+if ArcadiaNexus.Engine and ArcadiaNexus.Engine.On then ArcadiaNexus.Engine:On("HUB_REGISTRY_CHANGED", function() ArcadiaNexus.UI.OnHubRegistryChanged() end) end

@@ -64,16 +64,7 @@ end
 local function EnsureSaves(db)
     if not db.saves then db.saves = {} end
     if not db.activeSlot then db.activeSlot = 1 end
-    if not db.saves[1] and db.savedLevel then
-        db.saves[1] = {
-            wave      = db.savedLevel,
-            score     = db.savedScore or 0,
-            lives     = db.savedLives or 3,
-            diff      = db.savedDiff or "easy",
-            timestamp = time(),
-        }
-        db.savedLevel, db.savedScore, db.savedLives, db.savedDiff = nil, nil, nil, nil
-    end
+    -- Altformat savedLevel/… entfernt: die neue DB enthält keine Spielstände aus 1.2.x (Altformate Stufe A).
     return db.saves
 end
 
@@ -122,10 +113,15 @@ end
 function S:ClearProgress(slot) self:DeleteSlot(slot) end
 
 -- Failed bookings are not playable saves; pinned by LocalResults.Prune.
+--- Offenes Ergebnis sichern. true nur, wenn es wirklich abgelegt ist; ein fremder Wert bleibt unangetastet.
 function S:SavePending(data)
     local db=GetDB()
-    db.pendingResults=db.pendingResults or {}
-    db.pendingResults[data.runId]=ArcadiaNexus.AD_Logic:Copy(data)
+    if db.pendingResults==nil then db.pendingResults={} end
+    if type(db.pendingResults)~="table" or type(data)~="table" or data.runId==nil then return false end
+    local ok,copy=pcall(function() return ArcadiaNexus.AD_Logic:Copy(data) end)
+    if not ok or type(copy)~="table" then return false end
+    db.pendingResults[data.runId]=copy
+    return true
 end
 function S:ClearPending(runId)
     local db=GetDB()

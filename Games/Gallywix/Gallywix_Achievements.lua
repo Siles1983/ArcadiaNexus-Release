@@ -1,5 +1,6 @@
 -- Regular completed solo and MATCH games. Facts persist through ScoreManager;
 -- conditions only read the shared store and also support retroactive checks.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local GAME_ID="GALLYWIX"
 local function entries(db)

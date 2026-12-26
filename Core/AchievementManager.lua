@@ -18,6 +18,11 @@
       AM:GetProgress()        → { [groupId] = { tier, current, target } }
       AM:IsUnlocked(achId)    → bool
       AM:GetStats()           → { total, unlocked, xpEarned }
+      Zählung für Übersichten (Stufen, Heldentaten nie im Gesamt):
+      AM:GetGameCounts(id)    → unlocked, total  (dieselben Gruppen wie die Seite `id`)
+      AM:GetCategoryCounts(k) → unlocked, total  (`group.category or group.gameId == k`)
+      AM:GetOverallCounts()   → unlocked, total
+      AM:GetFeatCount()       → erreichte Heldentaten-Stufen
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -30,7 +35,6 @@ local AM = ArcadiaNexus.AchievementManager
 
 function AM:Init()
     ArcadiaNexus.AchievementStore.Get()
-    AM:_MigrateLegacyLevel()
     AM:_MigrateRetired()
     ArcadiaNexus.Engine:On("STREAK_UPDATED", function()
         AM:_CheckById("GLOBAL_LOGIN_STREAK")
@@ -52,45 +56,38 @@ function AM:Init()
     AM:ResumePending()
 end
 
-local SNAP_KEYS = {
-    "leaderboard", "profile", "achievements", "challenges",
-    "streak", "tavernGold", "localResults", "gameSettings",
-}
-
-local function Clone(value)
-    if type(value) ~= "table" then return value end
-    local out = {}
-    for k, v in pairs(value) do out[k] = Clone(v) end
-    return out
-end
-
---- Bestehende Tabellen bleiben dieselben Objekte. Äußere Handler halten sie bereits.
-local function Restore(dst, src, skipKey)
-    if type(dst) ~= "table" or type(src) ~= "table" then return end
-    for k in pairs(dst) do
-        if k ~= skipKey and src[k] == nil then dst[k] = nil end
-    end
-    for k, v in pairs(src) do
-        if k ~= skipKey then
-            if type(v) == "table" and type(dst[k]) == "table" then Restore(dst[k], v)
-            else dst[k] = Clone(v) end
-        end
-    end
-end
+-- Alles, was eine gemeinsame Gruppe ändern kann: Fortschritt und Freischaltung, XP/Level, Gold. Bedingungen lesen nur;
+-- Verlauf und Anzeige hängen an Meldungen, die ResultTransaction bis nach dem Abschluss zurückhält (Audit 1.3.0, N-008).
+local SNAP_KEYS = { "achievements", "profile", "tavernGold" }
+-- Vorgemerkte Gruppen überleben das Zurückspielen eines Sicherungspunkts.
+local SNAP_SKIP = { achievements = "pendingGroups" }
 
 function AM:_IsShared(group)
     local gameId = group and group.gameId
     return gameId == "ALLGEMEIN" or gameId == "LEVEL_TITEL"
 end
 
-function AM:IsIsolating()
-    return (self._isolating or 0) > 0
-end
 
 function AM:_Find(groupId)
     for _, group in ipairs(ArcadiaNexus.AchievementData or {}) do
         if group.id == groupId then return group end
     end
+end
+
+--- Stufe nach id samt Gruppe und Index; nil, wenn unbekannt (z. B. Verlauf mit entferntem Spiel).
+function AM:FindTier(tierId)
+    if type(tierId) ~= "string" then return nil end
+    for _, group in ipairs(ArcadiaNexus.AchievementData or {}) do
+        for idx, tier in ipairs(group.tiers or {}) do
+            if tier.id == tierId then return tier, group, idx end
+        end
+    end
+    return nil
+end
+
+--- Gibt es diese Achievement-Gruppe (Import prüft Fortschritt nur für bekannte Gruppen)?
+function AM:HasGroup(groupId)
+    return self:_Find(groupId) ~= nil
 end
 
 function AM:_Pending()
@@ -104,120 +101,57 @@ function AM:_Remember(groupId)
 end
 
 function AM:_Forget(groupId)
-    local ach = ArcadiaNexusDB and ArcadiaNexusDB.achievements
-    if type(ach) == "table" and type(ach.pendingGroups) == "table" then
+    local ach = ArcadiaNexus.StageStore.PeekAchievements()
+    if ach and type(ach.pendingGroups) == "table" then
         ach.pendingGroups[groupId] = nil
     end
 end
 
-function AM:_EventMark()
-    local GRP = ArcadiaNexus.GameResultProcessor
-    local LR = ArcadiaNexus.LocalResults
-    return {
-        grp = GRP and GRP._events and #GRP._events or 0,
-        lr = LR and LR._events and #LR._events or 0,
-        own = self._events and #self._events or 0,
-    }
-end
-
-function AM:_TruncateEvents(mark)
-    local function cut(list, n)
-        if type(list) ~= "table" then return end
-        for i = #list, (n or 0) + 1, -1 do list[i] = nil end
-    end
-    local GRP = ArcadiaNexus.GameResultProcessor
-    local LR = ArcadiaNexus.LocalResults
-    if GRP then cut(GRP._events, mark and mark.grp) end
-    if LR then cut(LR._events, mark and mark.lr) end
-    cut(self._events, mark and mark.own)
+--- Alle Stufen erreicht? Liest nur; ohne gültigen Fortschritt false (dann läuft die normale Prüfung).
+function AM:_IsFinished(group)
+    local ach = ArcadiaNexus.StageStore.PeekAchievements()
+    local prog = ach and type(ach.progress) == "table" and ach.progress[group.id]
+    return type(prog) == "table" and type(prog.tier) == "number" and prog.tier >= #(group.tiers or {})
 end
 
 function AM:_Snapshot()
-    local db = _G.ArcadiaNexusDB or {}
-    local snap = { events = self:_EventMark() }
-    for i = 1, #SNAP_KEYS do
-        snap[SNAP_KEYS[i]] = Clone(db[SNAP_KEYS[i]])
-    end
-    return snap
+    return {
+        events = ArcadiaNexus.ResultTransaction:Mark(),
+        data = ArcadiaNexus.StageStore.Snapshot(SNAP_KEYS),
+    }
 end
 
 function AM:_Restore(snap)
-    local db = _G.ArcadiaNexusDB
-    if type(db) ~= "table" or type(snap) ~= "table" then return end
-    for i = 1, #SNAP_KEYS do
-        local key = SNAP_KEYS[i]
-        local saved = snap[key]
-        local live = db[key]
-        local skip = key == "achievements" and "pendingGroups" or nil
-        if type(live) == "table" and type(saved) == "table" then
-            Restore(live, saved, skip)
-        elseif type(live) == "table" and saved == nil then
-            for field in pairs(live) do
-                if field ~= skip then live[field] = nil end
-            end
-        elseif saved ~= nil then
-            db[key] = Clone(saved)
-        end
-    end
-    self:_TruncateEvents(snap.events)
-end
-
---- Meldungen während des Nachholens. Buchungen puffern bereits selbst.
-function AM:BufferEvent(event, ...)
-    if not self:IsIsolating() then return false end
-    local args = { n = select("#", ...), ... }
-    if event == "ACHIEVEMENT_XP" then
-        local reward = args[1]
-        local XPM = ArcadiaNexus.XPManager
-        if reward and reward.amount and reward.amount > 0 and XPM and XPM.AddXP then
-            XPM:AddXP(reward.amount)
-        end
-        return true
-    end
-    if event == "ARCADE_LEVEL_UP" then self:_CheckLevelGroups()
-    elseif event == "CHALLENGE_COMPLETE" then
-        self:_CheckById("GLOBAL_DAILY_STREAK")
-        self:_CheckById("GLOBAL_WEEKLY_STREAK")
-    elseif event == "STREAK_UPDATED" then self:_CheckById("GLOBAL_LOGIN_STREAK") end
-    self._events = self._events or {}
-    self._events[#self._events + 1] = { event = event, args = args }
-    return true
-end
-
-function AM:_Publish()
-    local events = self._events or {}
-    self._events = {}
-    local bus = ArcadiaNexus.EventBus
-    for i = 1, #events do
-        local item = events[i]
-        if bus and bus.Emit then
-            pcall(bus.Emit, bus, item.event, unpack(item.args, 1, item.args.n))
-        end
-        if item.event == "GOLD_UPDATED" then
-            local gold = item.args[1]
-            local TM = ArcadiaNexus.ToastManager
-            if gold and TM and TM.ShowGold then
-                pcall(TM.ShowGold, TM, gold.delta, gold.reason)
-            end
-        end
-    end
+    if type(snap) ~= "table" then return end
+    ArcadiaNexus.StageStore.Restore(snap.data, SNAP_KEYS, SNAP_SKIP)
+    ArcadiaNexus.ResultTransaction:Truncate(snap.events)
 end
 
 --- Gemeinsame Gruppe: Bedingung, Fortschritt, Stufen, XP, Gold und Meldungen
 --- gelten zusammen. Ein Fehler stellt denselben Tabellenstand wieder her.
+--- Meldungen puffert Core/ResultTransaction.lua; innerhalb einer laufenden Buchung
+--- gibt erst deren Abschluss sie heraus.
 function AM:_RunIsolated(group, data)
+    if self:_IsFinished(group) then
+        self:_Forget(group.id)
+        return true
+    end
+    local RT = ArcadiaNexus.ResultTransaction
     local snap = self:_Snapshot()
+    local tx = RT:Begin()
     self._isolating = (self._isolating or 0) + 1
     local ok, err = pcall(function() AM:_CheckGroup(group, data) end)
     self._isolating = self._isolating - 1
     if not ok then
+        RT:Close(tx, false) -- verwirft die Meldungen dieser Gruppe
         self:_Restore(snap)
         self:_Remember(group.id)
         GH_LogError("AchievementManager", tostring(group.id) .. ": " .. tostring(err))
         return false
     end
+    local events = RT:Close(tx, true)
     self:_Forget(group.id)
-    if not self:IsIsolating() then self:_Publish() end
+    RT:Publish(events)
     return true
 end
 
@@ -230,8 +164,8 @@ end
 --- Gemerkte gemeinsame Gruppen nach einem Neustart. Die Kennung bleibt,
 --- bis Freischaltung und Belohnungen gemeinsam durchgelaufen sind.
 function AM:ResumePending()
-    local ach = ArcadiaNexusDB and ArcadiaNexusDB.achievements
-    if type(ach) ~= "table" or type(ach.pendingGroups) ~= "table" then return end
+    local ach = ArcadiaNexus.StageStore.PeekAchievements()
+    if not ach or type(ach.pendingGroups) ~= "table" then return end
     local ids = {}
     for id in pairs(ach.pendingGroups) do ids[#ids + 1] = id end
     table.sort(ids)
@@ -241,29 +175,6 @@ function AM:ResumePending()
             self:_RunIsolated(group, {})
         end
     end
-end
-
-function AM:_MigrateLegacyLevel()
-    local unlocked = ArcadiaNexus.AchievementStore.GetUnlocked()
-    local progress = ArcadiaNexus.AchievementStore.GetProgress()
-    local old = {
-        { id = "GLOBAL_LEVEL_BRONZE", level = 5 },
-        { id = "GLOBAL_LEVEL_SILBER", level = 15 },
-        { id = "GLOBAL_LEVEL_GOLD", level = 30 },
-    }
-    for _, entry in ipairs(old) do
-        local timestamp = unlocked[entry.id]
-        if timestamp then
-            local groupId = "GLOBAL_LEVEL_" .. entry.level
-            local tierId = groupId .. "_GOLD"
-            if not unlocked[tierId] then unlocked[tierId] = timestamp end
-            local groupProgress = ArcadiaNexus.AchievementStore.EnsureGroup(groupId)
-            groupProgress.tier = 1
-            groupProgress.current = math.max(groupProgress.current or 0, entry.level)
-            unlocked[entry.id] = nil
-        end
-    end
-    progress.GLOBAL_LEVEL = nil
 end
 
 function AM:_CheckById(groupId)
@@ -289,38 +200,19 @@ function AM:HandleGameResult(data)
     AM:_Check(data)
 end
 
--- Wave/score continuation is progress for these two groups, not another win
--- for global counters or unrelated game conditions.
-function AM:HandleAlienDefenseProgress(data)
-    for _,group in ipairs(ArcadiaNexus.AchievementData or {}) do
-        if group.id=="AD_KILLS" or group.id=="AD_WAVES" then AM:_RunGroup(group,data) end
+--- Zwischenstand eines Fortschrittsspiels (STATS): nur die Gruppen dieses Spiels mit onProgress = true.
+--- Kein Sieg, keine spielübergreifenden Zähler.
+function AM:HandleProgress(data)
+    if type(data) ~= "table" or not data.gameId then return end
+    for _, group in ipairs(ArcadiaNexus.AchievementData or {}) do
+        if group.onProgress == true and group.gameId == data.gameId then AM:_RunGroup(group, data) end
     end
 end
 
--- Orbit stage progress may unlock game achievements, never global game counters.
-function AM:HandleOrbitProgress(data)
-    for _,group in ipairs(ArcadiaNexus.AchievementData or {}) do
-        if group.gameId=="ARGUSORBDEFENSE" and group.id~="AOD_FIRST" then AM:_RunGroup(group,data) end
-    end
-end
-
-function AM:HandleGoblinBlastProgress(data)
-    for _,group in ipairs(ArcadiaNexus.AchievementData or {}) do
-        if group.gameId=="GOBLINBLAST" then AM:_RunGroup(group,data) end
-    end
-end
-
-function AM:HandleBlockBreakerProgress(data)
-    for _,group in ipairs(ArcadiaNexus.AchievementData or {}) do
-        if group.id=="BB_LEVEL" or group.id=="BB_COMBO" then AM:_RunGroup(group,data) end
-    end
-end
-
--- A survived fake is achievement progress, not a completed game or reward run.
-function AM:HandleReactionFakeout()
-    for _,group in ipairs(ArcadiaNexus.AchievementData or {}) do
-        if group.id=="RS_FAKEOUT" then AM:_RunGroup(group,{gameId="REACTIONSTRIKE",fakeoutEvent=true}); return end
-    end
+--- Eine einzelne Gruppe mit einem Spielereignis prüfen (z. B. ein überstandener Fehlalarm).
+function AM:Trigger(groupId, data)
+    local group = self:_Find(groupId)
+    if group then AM:_RunGroup(group, data or {}) end
 end
 
 -- ============================================================
@@ -336,28 +228,16 @@ function AM:_CheckRetroactive(groups)
     local allData = SM:GetAllGames()
     if not allData then return end
 
-    local totalWins   = 0
-    local totalGames  = 0
-    local totalLosses = 0
-
-    for gameId, diffTable in pairs(allData) do
-        for _, entry in pairs(diffTable) do
-            totalWins   = totalWins   + (entry.wins   or 0)
-            totalLosses = totalLosses + (entry.losses or 0)
-            totalGames  = totalGames  + (entry.wins   or 0)
-                                      + (entry.losses or 0)
-                                      + (entry.draws  or 0)
-        end
-    end
+    local totals = SM:GetOverallTotals(allData)
 
     local XPM = ArcadiaNexus.XPManager
     local profile = XPM and XPM:GetProfile()
 
     local retroData = {
         _retroactive = true,
-        totalWins    = totalWins,
-        totalGames   = totalGames,
-        totalLosses  = totalLosses,
+        totalWins    = totals.wins,
+        totalGames   = totals.games,
+        totalLosses  = totals.losses,
         level        = profile and profile.level or 0,
         allGames     = allData,
     }
@@ -397,18 +277,15 @@ function AM:_CheckGroup(group, data)
     local nextTierIdx = prog.tier + 1
     if nextTierIdx > #tiers then return end  -- Alle Tiers bereits erreicht
 
-    -- Aktuellen Wert via condition ermitteln (pcall-geschützt)
+    -- Aktuellen Wert via condition ermitteln. Innerhalb einer Buchung (auch einer isolierten Gruppe beim Nachholen)
+    -- muss ein Fehler den Sicherungspunkt erreichen; außerhalb wird er gemeldet und die Gruppe übergangen.
     local ok, value = pcall(group.condition, data, ArcadiaNexus.AchievementStore.ConditionDB())
     if not ok then
-        local LR = ArcadiaNexus.LocalResults
-        local booked = ArcadiaNexus.GameResultProcessor
-        -- Außerhalb einer Isolierung bleibt der Fehler geschluckt. Innerhalb muss er
-        -- den Sicherungspunkt erreichen, auch beim Nachholen ohne laufende Buchung.
-        if AM:IsIsolating() or (LR and LR:IsPreparing()) or (booked and booked:IsBooking()) then
-            error(value)
-        end
+        if ArcadiaNexus.ResultTransaction:IsOpen() then error(value) end
+        ArcadiaNexus.ReportError("Achievement " .. tostring(groupId), value)
+        return
     end
-    if not ok or type(value) ~= "number" then return end
+    if type(value) ~= "number" then return end
 
     -- Fortschritt aktualisieren (nur wenn value > current, für kumulative)
     if value > prog.current then
@@ -449,11 +326,12 @@ function AM:_Unlock(tier, group, tierIdx)
     if TG and TG.GoldFromXP and tier.xp then
         local goldReward = TG:GoldFromXP(tier.xp)
         if goldReward > 0 then
-            local LR = ArcadiaNexus.LocalResults
-            local booked = ArcadiaNexus.GameResultProcessor
-            if AM:IsIsolating() or (LR and LR:IsPreparing()) or (booked and booked:IsBooking()) then
+            if ArcadiaNexus.ResultTransaction:IsOpen() then
                 TG:Add(goldReward, "achievement")
-            else pcall(function() TG:Add(goldReward, "achievement") end) end
+            else
+                local ok, err = pcall(function() TG:Add(goldReward, "achievement") end)
+                if not ok then ArcadiaNexus.ReportError("AchievementManager Gold", err) end
+            end
         end
     end
 
@@ -516,6 +394,61 @@ function AM:GetStats()
         feats     = feats,
         allUnlocked = unlockedCnt+feats,
     }
+end
+
+-- ============================================================
+-- Zählung für Übersichten (Zusammenfassung, Vorschau der Seitenleiste)
+-- Gezählt werden Stufen. Heldentaten (retired) zählen nie zum Gesamt.
+-- ============================================================
+
+local function CountTiers(unlocked, accept)
+    local done, total = 0, 0
+    for _, group in ipairs(ArcadiaNexus.AchievementData or {}) do
+        if not group.retired and accept(group) then
+            for _, tier in ipairs(group.tiers or {}) do
+                total = total + 1
+                if unlocked[tier.id] then done = done + 1 end
+            end
+        end
+    end
+    return done, total
+end
+
+--- Zählt die Gruppen, die die Erfolgsseite `id` zeigt (Zuordnung wie `GetDisplayGroups`).
+--- Für "HELDENTATEN" sind beide Werte die Zahl der erreichten Heldentaten-Stufen.
+function AM:GetGameCounts(id)
+    local unlocked = self:GetUnlocked()
+    local done, total = 0, 0
+    for _, group in ipairs(self:GetDisplayGroups(id)) do
+        for _, tier in ipairs(group.tiers or {}) do
+            total = total + 1
+            if unlocked[tier.id] then done = done + 1 end
+        end
+    end
+    return done, total
+end
+
+function AM:GetCategoryCounts(categoryKey)
+    if not categoryKey then return 0, 0 end
+    return CountTiers(self:GetUnlocked(), function(group)
+        return (group.category or group.gameId) == categoryKey
+    end)
+end
+
+function AM:GetOverallCounts()
+    return CountTiers(self:GetUnlocked(), function() return true end)
+end
+
+function AM:GetFeatCount()
+    local unlocked, feats = self:GetUnlocked(), 0
+    for _, group in ipairs(ArcadiaNexus.AchievementData or {}) do
+        if group.retired then
+            for _, tier in ipairs(group.tiers or {}) do
+                if unlocked[tier.id] then feats = feats + 1 end
+            end
+        end
+    end
+    return feats
 end
 
 -- Idempotent classification migration; IDs/timestamps and earned rewards stay put.

@@ -5,10 +5,11 @@
                         Event-Frames (SafeMode/Tick), Public API, Minimap-Button
 
     Abhängigkeiten (müssen vor diesem Modul geladen sein):
-        UI/TabsController.lua   (NexusTabs, NexusTabState, BuildBottomTabs)
+        UI/TabsController.lua   (ArcadiaNexus.UI.Tabs, ArcadiaNexus.UI.TabState, ArcadiaNexus.UI.Tabs.BuildBottomTabs)
         UI/GamesPanel/            (modulares Sidebar-Panel, GamesPanel_*.lua)
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local Layout = ArcadiaNexus.Layout
 
 -- Über typische Addon-UI (MEDIUM/HIGH), unter Nexus-eigenen Dialogen (200+)
@@ -20,7 +21,7 @@ local MAIN_FRAME_LEVEL  = 100
 local function F() return ArcadiaNexus.UI.GetF() end
 
 local function BuildMainFrame()
-    local f = CreateFrame("Frame", "NexusMainFrame", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "ArcadiaNexus_MainFrame", UIParent, "BackdropTemplate")
     f:SetSize(Layout.frame.width, Layout.frame.height)
     -- Durchgehender äußerer Holzrahmen wie beim nativen AchievementFrame.
     -- Die separaten WoodBorder-Corner weiter unten bilden dessen Zierecken.
@@ -135,7 +136,7 @@ local function BuildMainFrame()
     MakeCorner("BOTTOMRIGHT", -4,   3,  1, 0, 1, 0)
 
     -- Close-Button
-    local cb = CreateFrame("Button", "NexusCloseBtn", f, "UIPanelCloseButton")
+    local cb = CreateFrame("Button", "ArcadiaNexus_CloseBtn", f, "UIPanelCloseButton")
     cb:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
     local function RequestHide()
         local Nav = ArcadiaNexus.UI and ArcadiaNexus.UI.Navigation
@@ -144,16 +145,18 @@ local function BuildMainFrame()
     end
     cb:SetScript("OnClick", RequestHide)
 
-    -- Escape
-    f:SetPropagateKeyboardInput(true)
+    -- Escape. Im Kampf lässt sich die Weitergabe nicht sperren: ESC schließt den Hub (mit Rückfrage) und öffnet
+    -- zusätzlich das WoW-Spielmenü. UISpecialFrames wäre kein Ersatz, es versteckt den Hub an der Rückfrage vorbei
+    -- (PLAN_AUDIT_2026-11-22, U-12; docs/Hub/Tastatur_im_Kampf.md).
+    ArcadiaNexus.UI.SetKeyPropagation(f, true)
     f:SetScript("OnKeyDown", function(self, key)
         if key == "ESCAPE" then
-            self:SetPropagateKeyboardInput(false)
+            ArcadiaNexus.UI.SetKeyPropagation(self, false)
             local Nav = ArcadiaNexus.UI and ArcadiaNexus.UI.Navigation
             if Nav and Nav.Cancel and Nav.Cancel() then return end
             RequestHide()
         else
-            self:SetPropagateKeyboardInput(true)
+            ArcadiaNexus.UI.SetKeyPropagation(self, true)
         end
     end)
 
@@ -162,14 +165,13 @@ local function BuildMainFrame()
         local GS = ArcadiaNexus.GameSession
         if GS and GS.ReleaseResumeFailure then GS:ReleaseResumeFailure() end
         self:Raise()
-        local Bridge = ArcadiaNexus.ConsolePortBridge
-        if Bridge and Bridge.OnHubShown then
-            pcall(Bridge.OnHubShown, Bridge, self)
-        end
         C_Timer.After(0, function()
             if self:IsShown() and ArcadiaNexus.GuideTour then
                 ArcadiaNexus.GuideTour:StartIfNeeded()
             end
+            -- PLAN_SPIELEBIBLIOTHEK Schritt 3 (E-SB6): nach der Tour; läuft sie, kommt das Fenster beim nächsten Öffnen.
+            local WN = ArcadiaNexus.UI.WhatsNew
+            if self:IsShown() and WN then WN.OnHubShown() end
         end)
     end)
 
@@ -178,7 +180,9 @@ local function BuildMainFrame()
         local Nav = ArcadiaNexus.UI and ArcadiaNexus.UI.Navigation
         if Nav and Nav.Abandon then Nav.Abandon() end
         if ArcadiaNexus.GuideTour then ArcadiaNexus.GuideTour:OnHubHidden() end
-        NexusTabs.LeaveActiveGame()
+        -- PLAN_SPIELEBIBLIOTHEK Schritt 3: „Was gibt's Neues?“ ausdrücklich schließen (Kind bleibt sonst IsShown()).
+        if ArcadiaNexus.UI.WhatsNew then ArcadiaNexus.UI.WhatsNew.OnHubHidden() end
+        ArcadiaNexus.UI.Tabs.LeaveActiveGame()
     end)
 
     f:Hide()
@@ -219,14 +223,8 @@ SlashCmdList["NEXUS"] = function(msg)
     elseif oldSlash then oldSlash(msg) end
 end
 
-
-
-local evFrame = CreateFrame("Frame", "NexusUIEvFrame")
-evFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
-evFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
-
 local tickAcc = 0
-local tickF = CreateFrame("Frame", "NexusUITickFrame")
+local tickF = CreateFrame("Frame", "ArcadiaNexus_UITickFrame")
 tickF:SetScript("OnUpdate", function(_,e)
     if not F().main or not F().main:IsShown() then return end
     tickAcc = tickAcc + e
@@ -251,12 +249,12 @@ local function Init()
     ArcadiaNexus.UI.BuildLeaderboardCategoryPanel(main)
     ArcadiaNexus.UI.BuildAchievementCategoryPanel(main)
     ArcadiaNexus.UI.BuildContentPanel(main)
-    NexusTabs.SetFrameRefs(F())
+    ArcadiaNexus.UI.Tabs.SetFrameRefs(F())
     ArcadiaNexus.TabRegistry.InvokeOnBuild(main, F())
-    BuildBottomTabs(main)
+    ArcadiaNexus.UI.Tabs.BuildBottomTabs(main)
 
-    NexusTabs.RefreshPanelVisibility()
-    NexusTabs.RefreshTabButtons()
+    ArcadiaNexus.UI.Tabs.RefreshPanelVisibility()
+    ArcadiaNexus.UI.Tabs.RefreshTabButtons()
     ArcadiaNexus.UI.UpdateBadge()
 
     -- Ab hier ist der Core-Hub vollständig aufgebaut. Spiel-Renderer sind
@@ -264,14 +262,14 @@ local function Init()
     ArcadiaNexus.UI._hubUiInitialized = true
 
     -- Event-Listener fuer Streak/Gold im Header
-    ArcadiaNexus.Engine:On("STREAK_UPDATED", function() pcall(ArcadiaNexus.UI.UpdateBadge) end)
-    ArcadiaNexus.Engine:On("GOLD_UPDATED",   function() pcall(ArcadiaNexus.UI.UpdateBadge) end)
+    ArcadiaNexus.Engine:On("STREAK_UPDATED", function() ArcadiaNexus.SafeCall("MainFrame", ArcadiaNexus.UI.UpdateBadge) end)
+    ArcadiaNexus.Engine:On("GOLD_UPDATED",   function() ArcadiaNexus.SafeCall("MainFrame", ArcadiaNexus.UI.UpdateBadge) end)
 
     ArcadiaNexus.UI.CreateMinimapButton()
 
     -- GOTD-Badge aufbauen (braucht DB)
-    pcall(ArcadiaNexus.UI.BuildGotdBadge)
-    pcall(ArcadiaNexus.UI.UpdateBadge)
+    ArcadiaNexus.SafeCall("MainFrame", ArcadiaNexus.UI.BuildGotdBadge)
+    ArcadiaNexus.SafeCall("MainFrame", ArcadiaNexus.UI.UpdateBadge)
 
     -- Optionale Spielmodule bewusst zuletzt starten. Ihre Fehlergrenze liegt
     -- in GameRegistry.InitRenderer; der Core-Hub ist zu diesem Zeitpunkt fertig.
@@ -279,19 +277,18 @@ local function Init()
     if GR then
         local summary = GR.InitRenderers()
         GR.SetupInitialContainers()
+        -- Fokusmodus hängt sich an die fertigen Spielfenster (Roadmap 1.5, Schritt 2).
+        if ArcadiaNexus.UI.FocusMode then ArcadiaNexus.SafeCall("MainFrame", ArcadiaNexus.UI.FocusMode.Init, ArcadiaNexus.UI.FocusMode, main) end
+        -- Gamepad (Roadmap 1.5, Schritt 6) hört auf den Fokusmodus, welches Spielfenster sichtbar ist.
+        if ArcadiaNexus.UI.GamepadInput then ArcadiaNexus.SafeCall("MainFrame", ArcadiaNexus.UI.GamepadInput.Init, ArcadiaNexus.UI.GamepadInput) end
         if summary.failed > 0 then
             GH_LogWarn("MainFrame", tostring(summary.failed)
                 .. " Spiel-Renderer konnten nicht initialisiert werden; der Hub bleibt verfügbar.")
         end
     end
-
-    local Bridge = ArcadiaNexus.ConsolePortBridge
-    if Bridge and Bridge.Sync then
-        pcall(Bridge.Sync, Bridge)
-    end
 end
 
-local initF = CreateFrame("Frame", "NexusUIInitFrame")
+local initF = CreateFrame("Frame", "ArcadiaNexus_UIInitFrame")
 initF:RegisterEvent("PLAYER_ENTERING_WORLD")
 initF:SetScript("OnEvent", function(self, e)
     if e == "PLAYER_ENTERING_WORLD" then
@@ -303,7 +300,7 @@ end)
 -- ============================================================
 -- UI SCALING
 -- ============================================================
--- Skaliert NexusMainFrame. Toast + GOTD sind auf UIParent verankert
+-- Skaliert ArcadiaNexus_MainFrame. Toast + GOTD sind auf UIParent verankert
 -- und skalieren nicht mit → nach Scale-Wechsel Anker neu setzen.
 local function ApplyScale(scale)
     scale = scale or 1.0
@@ -320,15 +317,10 @@ local function ApplyScale(scale)
 
     -- Toast-Anker neu positionieren (UIParent-verankert, skaliert nicht mit)
     local TM = ArcadiaNexus.ToastManager
-    if TM and TM.UpdateAnchor then pcall(function() TM:UpdateAnchor() end) end
+    if TM and TM.UpdateAnchor then ArcadiaNexus.SafeCall("MainFrame", function() TM:UpdateAnchor() end) end
 
     -- GOTD-Badge neu positionieren
-    local db    = CS and CS.GetAnchor("gotdAnchor")
-    local badge = _G["NexusGotdBadge"]
-    if badge and db then
-        badge:ClearAllPoints()
-        badge:SetPoint("TOP", UIParent, "TOP", db.x or 0, db.y or -57)
-    end
+    ArcadiaNexus.UI.PlaceGotdBadge()
 
     GH_LogInfo("MainFrame", "UI Scale gesetzt: " .. tostring(scale))
 end
@@ -337,26 +329,21 @@ ArcadiaNexus.UI.ApplyScale = ApplyScale
 -- ============================================================
 -- PUBLIC API
 -- ============================================================
-_G.NexusTabs     = NexusTabs
-_G.NexusTabState = NexusTabState
-_G.NexusTheme    = NexusTheme
-
-_G.Nexus_UI = {
+-- ArcadiaNexus.UI.Tabs / .TabState legt UI/Core/TabsController.lua an (bis 1.2.7 Globals NexusTabs/NexusTabState, U-11).
+ArcadiaNexus.UI.Shell = {
     Toggle       = Toggle,
-    SetTab       = NexusTabs.SetActive,
-    GetTab       = NexusTabs.GetActive,
-    IsTabActive  = NexusTabs.IsActive,
-    OnTabChanged = NexusTabs.OnTabChanged,
+    SetTab       = ArcadiaNexus.UI.Tabs.SetActive,
+    GetTab       = ArcadiaNexus.UI.Tabs.GetActive,
+    IsTabActive  = ArcadiaNexus.UI.Tabs.IsActive,
+    OnTabChanged = ArcadiaNexus.UI.Tabs.OnTabChanged,
 }
-_G.ArcadiaNexusUI = {
+ArcadiaNexus.UI.Hub = {
     GetMainFrame         = function() return F().main end,
     GetGamesPanel        = function() return F().games end,
     GetSettingsPanel     = function() return F().settings end,
     GetScoreboardPanel   = function() return F().scoreboard end,
-    GetActiveSettingsCat = function() return NexusTabState.activeSettingsCategory end,
+    GetActiveSettingsCat = function() return ArcadiaNexus.UI.TabState.activeSettingsCategory end,
     GetContentLabelFS    = function() return F().contentLabelFS end,
 }
-
-print(ArcadiaNexus.ActiveLocale == "deDE" and "[Nexus UI] MainFrame geladen" or "[Nexus UI] MainFrame loaded")
 
 -- MinimapButton → UI/MinimapButton.lua (ArcadiaNexus.UI.CreateMinimapButton)

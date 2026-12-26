@@ -11,12 +11,17 @@
 -- ============================================================
 -- DEUTSCH (deDE)
 -- ============================================================
+local ArcadiaNexus = _G.ArcadiaNexus
 local function RegisterLocale(locale,strings)
     for _,diff in ipairs({"easy","normal","hard"}) do
         for size=3,5 do for win=3,size do
             strings["solo_"..diff.."_"..size.."_"..win]=strings["diff_"..diff].." · "..size.."×"..size.." / "..win
         end end
     end
+    -- Brettname ohne Schwierigkeit für die Bestenlisten-Gruppen (PLAN_BESTENLISTE_REITER)
+    for size=3,5 do for win=3,size do
+        strings["lb_board_"..size.."_"..win]=size.."×"..size.." / "..win
+    end end
     ArcadiaNexus.RegisterLocale("TICTACTOE",locale,strings)
 end
 
@@ -28,57 +33,14 @@ RegisterLocale("deDE", {
     box_guide       = "Anleitung",
 
     -- Settings-Panel: Symbole
-    sym_auto        = "Automatisch erkennen (Fraktion)",
+    sym_auto        = "Stein nach meiner Fraktion",
     sym_set_label   = "Symbol-Set:",
-    sym_standard    = "Standard (X und O)",
-    sym_faction     = "Fraktions-Wappen",
-    sym_player_label= "Mein Symbol:",
-    sym_alliance    = "Allianz-Wappen",
-    sym_horde       = "Horde-Wappen",
+    sym_standard    = "Klingen & Schilde",
+    sym_faction     = "Allianz & Horde",
+    sym_player_label= "Mein Stein:",
+    sym_alliance    = "Löwe (Allianz)",
+    sym_horde       = "Ork (Horde)",
     sym_hint        = "|cff888888Symbole gelten nur für dich.|r",
-
-    -- Settings-Panel: Hintergrund
-    bg_type_label   = "Hintergrund-Typ:",
-    bg_neutral      = "Neutral (Standard)",
-    bg_faction      = "Fraktion",
-    bg_class        = "Klasse",
-    bg_race         = "Rasse",
-    bg_auto         = "Automatisch erkennen",
-    bg_faction_label= "Fraktion:",
-    bg_class_label  = "Klasse:",
-    bg_race_label   = "Rasse:",
-
-    -- Klassen
-    class_warrior   = "Krieger",
-    class_paladin   = "Paladin",
-    class_hunter    = "Jäger",
-    class_rogue     = "Schurke",
-    class_priest    = "Priester",
-    class_shaman    = "Schamane",
-    class_mage      = "Magier",
-    class_warlock   = "Hexenmeister",
-    class_monk      = "Mönch",
-    class_druid     = "Druide",
-    class_dh        = "Dämonenjäger",
-    class_dk        = "Todesritter",
-    class_evoker    = "Rufer",
-
-    -- Völker
-    race_human      = "Mensch",
-    race_dwarf      = "Zwerg",
-    race_nightelf   = "Nachtelf",
-    race_gnome      = "Gnom",
-    race_draenei    = "Draenei",
-    race_worgen     = "Worgen",
-    race_pandaren_a = "Pandaren (A)",
-    race_orc        = "Ork",
-    race_undead     = "Untoter",
-    race_tauren     = "Tauren",
-    race_troll      = "Troll",
-    race_bloodelf   = "Blutelf",
-    race_goblin     = "Goblin",
-    race_pandaren_h = "Pandaren (H)",
-    race_dracthyr   = "Dracthyr",
 
     -- Settings-Panel: Sounds
     sound_enabled   = "Sounds aktiviert",
@@ -88,14 +50,11 @@ RegisterLocale("deDE", {
     sound_place     = "Zug",
     sound_hint      = "|cff888888Sounds werden nur abgespielt wenn dein Spiel-Sound aktiv ist.|r",
 
-    -- Reset-Button
-    btn_reset       = "Reset",
-
     -- Anleitung
     guide_1 = "Setze abwechselnd ein Symbol. Wer eine Reihe voll hat, gewinnt.",
     guide_2 = "Reihen zählen waagerecht, senkrecht und diagonal.",
     guide_3 = "Spielfeldgröße und Gewinn-Länge wählst du im Spiel.",
-    guide_4 = "Standard-Symbole sind X und O. Optional Fraktions-Wappen.",
+    guide_4 = "Gespielt wird mit Klingen und Schilden oder mit den Steinen von Allianz und Horde (Einstellungen).",
     guide_5 = "Die KI setzt nach dir, außer du wählst KI zuerst. Unentschieden, wenn das Feld voll ist.",
     guide_6 = "Gegen andere Spieler: Mehrspieler-Tab, zwei Sitze, klassisches 3x3.",
     guide_7 = "2 Siege gewinnen die Serie. Remis zählen nicht als Sieg und können mehr als drei Bretter erfordern. Regeln bleiben für die Serie fest; Beenden verwirft den offenen Serienfortschritt, fertige Bretter bleiben gewertet. Keine Saves.",
@@ -105,19 +64,17 @@ RegisterLocale("deDE", {
     btn_new_game    = "Neues Spiel",
     btn_new_game_ov = "Nochmal",
     btn_exit        = "Beenden",
-    hint_start      = "|cffaaaaaa Wähle Größe, Gewinnlänge, Starter und Schwierigkeit.|r",
     start_you       = "Du zuerst",
     start_ai        = "KI zuerst",
     start_random    = "Zufall",
     win_3           = "3 in Folge",
     win_4           = "4 in Folge",
     win_5           = "5 in Folge",
-    hud_series          = "Serie %d : %d",
     hud_series_detail   = "%d:%d · Remis %d · Ziel 2",
+    hud_draws           = "Remis %d",
     confirm_exit        = "Serie beenden?",
     confirm_exit_body   = "Offenes Brett und Serienfortschritt werden verworfen. Bereits entschiedene Bretter bleiben gewertet; die Siegesserie endet.",
     btn_cancel          = "Abbrechen",
-    btn_new_series      = "Neue Serie",
     btn_retry           = "Erneut verbuchen",
     result_pending      = "Ergebnis noch nicht verbucht",
     result_series_win   = "Serie gewonnen!",
@@ -176,57 +133,14 @@ RegisterLocale("enUS", {
     box_guide       = "Guide",
 
     -- Settings-Panel: Symbole
-    sym_auto        = "Auto-detect (Faction)",
+    sym_auto        = "Pick stone by my faction",
     sym_set_label   = "Symbol set:",
-    sym_standard    = "Standard (X and O)",
-    sym_faction     = "Faction crests",
-    sym_player_label= "My symbol:",
-    sym_alliance    = "Alliance crest",
-    sym_horde       = "Horde crest",
+    sym_standard    = "Blades & Shields",
+    sym_faction     = "Alliance & Horde",
+    sym_player_label= "My stone:",
+    sym_alliance    = "Lion (Alliance)",
+    sym_horde       = "Orc (Horde)",
     sym_hint        = "|cff888888Symbols only apply to you.|r",
-
-    -- Settings-Panel: Hintergrund
-    bg_type_label   = "Background type:",
-    bg_neutral      = "Neutral (default)",
-    bg_faction      = "Faction",
-    bg_class        = "Class",
-    bg_race         = "Race",
-    bg_auto         = "Auto-detect",
-    bg_faction_label= "Faction:",
-    bg_class_label  = "Class:",
-    bg_race_label   = "Race:",
-
-    -- Classes
-    class_warrior   = "Warrior",
-    class_paladin   = "Paladin",
-    class_hunter    = "Hunter",
-    class_rogue     = "Rogue",
-    class_priest    = "Priest",
-    class_shaman    = "Shaman",
-    class_mage      = "Mage",
-    class_warlock   = "Warlock",
-    class_monk      = "Monk",
-    class_druid     = "Druid",
-    class_dh        = "Demon Hunter",
-    class_dk        = "Death Knight",
-    class_evoker    = "Evoker",
-
-    -- Races
-    race_human      = "Human",
-    race_dwarf      = "Dwarf",
-    race_nightelf   = "Night Elf",
-    race_gnome      = "Gnome",
-    race_draenei    = "Draenei",
-    race_worgen     = "Worgen",
-    race_pandaren_a = "Pandaren (A)",
-    race_orc        = "Orc",
-    race_undead     = "Undead",
-    race_tauren     = "Tauren",
-    race_troll      = "Troll",
-    race_bloodelf   = "Blood Elf",
-    race_goblin     = "Goblin",
-    race_pandaren_h = "Pandaren (H)",
-    race_dracthyr   = "Dracthyr",
 
     -- Settings-Panel: Sounds
     sound_enabled   = "Sounds enabled",
@@ -236,14 +150,11 @@ RegisterLocale("enUS", {
     sound_place     = "Move",
     sound_hint      = "|cff888888Sounds only play if your in-game sound is active.|r",
 
-    -- Reset-Button
-    btn_reset       = "Reset",
-
     -- Guide
     guide_1 = "Take turns placing a symbol. Complete a line to win.",
     guide_2 = "Lines count horizontally, vertically, and diagonally.",
     guide_3 = "Board size and win length are chosen in the game.",
-    guide_4 = "Default symbols are X and O. Faction crests are optional.",
+    guide_4 = "You play with blades and shields or with the Alliance and Horde stones (settings).",
     guide_5 = "The AI moves after you, unless you let it start. A full board without a line is a draw.",
     guide_6 = "Against other players: Multiplayer tab, two seats, classic 3x3.",
     guide_7 = "2 wins win the series. Draws award no win and can require more than three boards. Rules stay fixed throughout the series; leaving discards open series progress, while completed boards remain recorded. No saves.",
@@ -253,19 +164,17 @@ RegisterLocale("enUS", {
     btn_new_game    = "New Game",
     btn_new_game_ov = "Play Again",
     btn_exit        = "Exit",
-    hint_start      = "|cffaaaaaa Choose size, win length, starter, and difficulty.|r",
     start_you       = "You first",
     start_ai        = "AI first",
     start_random    = "Random",
     win_3           = "3 in a row",
     win_4           = "4 in a row",
     win_5           = "5 in a row",
-    hud_series          = "Series %d : %d",
     hud_series_detail   = "%d:%d · Draws %d · Goal 2",
+    hud_draws           = "Draws %d",
     confirm_exit        = "End series?",
     confirm_exit_body   = "The open board and series progress will be discarded. Completed boards remain recorded; the winning streak ends.",
     btn_cancel          = "Cancel",
-    btn_new_series      = "New series",
     btn_retry           = "Retry recording",
     result_pending      = "Result not recorded yet",
     result_series_win   = "You won the series!",

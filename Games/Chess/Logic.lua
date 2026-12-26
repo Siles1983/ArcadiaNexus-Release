@@ -3,11 +3,11 @@
     Games/Chess/Logic.lua
     Version: 1.0.0
 
-    6×6 Mini-Schach (Silbermann-Aufstellung):
-      Reihe 1 (Horde, Schwarz):  T  S  D  K  S  T
-      Reihe 2 (Horde, Schwarz):  B  B  B  B  B  B
-      Reihe 5 (Allianz, Weiß):   B  B  B  B  B  B
-      Reihe 6 (Allianz, Weiß):   T  S  D  K  S  T
+    6×6-Schach (Silbermann-Aufstellung):
+      Reihe 1 (dunkel, Schwarz): T  S  D  K  S  T
+      Reihe 2 (dunkel, Schwarz): B  B  B  B  B  B
+      Reihe 5 (hell, Weiß):      B  B  B  B  B  B
+      Reihe 6 (hell, Weiß):      T  S  D  K  S  T
 
     Figuren-Codes:
       PAWN   = Bauer
@@ -17,15 +17,15 @@
       KING   = König
 
     Farben:
-      "white" = Allianz (menschlicher Spieler, zieht von unten)
-      "black" = Horde (KI, zieht von oben)
+      "white" = helles Heer (menschlicher Spieler, zieht von unten)
+      "black" = dunkles Heer (KI, zieht von oben)
 
     board[r][c]:
       nil   = leeres Feld
       { type, color }
 
     Koordinaten:
-      r=1 oben (Horde), r=6 unten (Allianz)
+      r=1 oben (dunkles Heer), r=6 unten (helles Heer)
       c=1 links,        c=6 rechts
 
     Öffentliche API:
@@ -36,6 +36,8 @@
       Logic:IsInCheck(board, color)             → bool
       Logic:IsCheckmate(board, color)           → bool
       Logic:IsStalemate(board, color)           → bool
+      Logic:IsDeadMaterial(board)               → bool
+      Logic:ExtendTrail(trail, before, after, move) → newTrail, "repetition" | "fifty" | nil
       Logic:GetPieceAt(board, r, c)             → piece or nil
       Logic:CopyBoard(board)                    → newBoard
       Logic:GetPieceValue(type)                 → number (für KI)
@@ -78,14 +80,14 @@ function Logic:NewBoard()
         end
     end
 
-    -- Horde (schwarz) – oben
+    -- dunkles Heer (schwarz) – oben
     local backRank = { "ROOK", "KNIGHT", "QUEEN", "KING", "KNIGHT", "ROOK" }
     for c = 1, 6 do
         board[1][c] = { type = backRank[c], color = "black" }
         board[2][c] = { type = "PAWN",      color = "black" }
     end
 
-    -- Allianz (weiß) – unten
+    -- helles Heer (weiß) – unten
     for c = 1, 6 do
         board[5][c] = { type = "PAWN",      color = "white" }
         board[6][c] = { type = backRank[c], color = "white" }
@@ -312,6 +314,63 @@ function Logic:IsStalemate(board, color)
     return #self:GetAllLegalMoves(board, color) == 0
 end
 
+--- Totes Material: nur noch die Könige, höchstens dazu ein einzelner Springer. Matt ist dann ausgeschlossen (Audit 1.3.0, N-016).
+function Logic:IsDeadMaterial(board)
+    local knights = 0
+    for r = 1, 6 do
+        for c = 1, 6 do
+            local p = board[r][c]
+            if p and p.type == "KNIGHT" then
+                knights = knights + 1
+            elseif p and p.type ~= "KING" then
+                return false
+            end
+        end
+    end
+    return knights <= 1
+end
+
+-- ============================================================
+-- Remis durch Wiederholung und durch 50 Züge ohne Fortschritt (Audit 1.3.0, N-016)
+-- Die Spur ist die Liste aller Stellungen (Brett und Seite am Zug) seit dem letzten Schlagen oder Bauernzug,
+-- die aktuelle zuletzt. Ihre Länge minus 1 zählt die Halbzüge.
+-- ============================================================
+local REPEAT_LIMIT, QUIET_LIMIT = 3, 100
+
+function Logic.PositionKey(board, turn)
+    return Logic.PackBoard(board) .. (turn == "white" and "w" or "b")
+end
+
+--- Prüft eine gespeicherte Spur. Fehlt sie oder passt sie nicht zum Brett, beginnt die Zählung neu.
+function Logic.ValidTrail(trail, board, turn)
+    local key = Logic.PositionKey(board, turn)
+    if type(trail) ~= "table" or #trail < 1 or #trail > QUIET_LIMIT or trail[#trail] ~= key then return { key } end
+    local out = {}
+    for i = 1, #trail do
+        local entry = trail[i]
+        if type(entry) ~= "string" or #entry ~= 37 or entry:find("[^%.PRNQKprnqkwb]") then return { key } end
+        out[i] = entry
+    end
+    return out
+end
+
+--- Führt die Spur um einen Zug weiter. before/after: Brett vor und nach dem Zug.
+function Logic:ExtendTrail(trail, before, after, move)
+    local piece = before[move.fromR][move.fromC]
+    local turn = piece.color
+    local key = self.PositionKey(after, turn == "white" and "black" or "white")
+    if piece.type == "PAWN" or before[move.toR][move.toC] then return { key } end
+    trail = self.ValidTrail(trail, before, turn)
+    trail[#trail + 1] = key
+    local seen = 0
+    for _, old in ipairs(trail) do
+        if old == key then seen = seen + 1 end
+    end
+    if seen >= REPEAT_LIMIT then return trail, "repetition" end
+    if #trail > QUIET_LIMIT then return trail, "fifty" end
+    return trail
+end
+
 -- ============================================================
 -- Figurenwert
 -- ============================================================
@@ -499,7 +558,11 @@ function Logic.ApplyMatch(pub, intent, seat)
     end
     if not move then return false end
     local captured = board[toR][toC]
+    local before = board
     board = Logic:ApplyMove(board, move)
+    -- Die Spur führt nur der Host, sie wird nicht übertragen.
+    local drawn
+    pub.trail, drawn = Logic:ExtendTrail(pub.trail, before, board, move)
     pub.b = Logic.PackBoard(board)
     pub.lm = string.format("%d%d%d%d", fromR, fromC, toR, toC)
     pub.mc = (tonumber(pub.mc) or 0) + 1
@@ -517,11 +580,17 @@ function Logic.ApplyMatch(pub, intent, seat)
         pub.o = 1
         pub.w = seat
         pub.winner = seat
-    elseif Logic:IsStalemate(board, opp) then
+    elseif Logic:IsDeadMaterial(board) or Logic:IsStalemate(board, opp) then
         pub.over = true
         pub.o = 1
         pub.w = 0
         pub.winner = 0
+    elseif drawn then
+        pub.over = true
+        pub.o = 1
+        pub.w = 0
+        pub.winner = 0
+        pub.dr = drawn
     else
         pub.t = (seat == 1) and 2 or 1
         pub.turn = pub.t
@@ -544,6 +613,7 @@ function Logic.PackPublic(pub)
         mc = pub.mc or 0,
         cw = pub.cw or "",
         cb = pub.cb or "",
+        dr = pub.dr, -- nur bei Remis durch Wiederholung oder 50 Züge; ein Mitspieler mit 1.2.4 liest es nicht
     }
 end
 
@@ -566,6 +636,7 @@ function Logic.UnpackPublic(pub, f)
     if f.mc ~= nil then pub.mc = tonumber(f.mc) or pub.mc end
     if f.cw ~= nil then pub.cw = f.cw end
     if f.cb ~= nil then pub.cb = f.cb end
+    pub.dr = (f.dr == "repetition" or f.dr == "fifty") and f.dr or nil
 end
 
 function Logic.PackStart(pub)
@@ -601,9 +672,11 @@ function Logic.BoardStateFromPublic(pub, localSeat)
     local result, localResult, phase
     if over then
         if winner == 0 then
-            result = "stalemate"
+            -- Totes Material und Patt folgen aus dem Brett: So bleibt das Protokoll wie in 1.2.4. Nur Wiederholung und
+            -- 50 Züge nennt der Host, sie sind dem Brett nicht anzusehen.
+            result = pub.dr or (Logic:IsDeadMaterial(board) and "material" or "stalemate")
             localResult = "DRAW"
-            phase = "STALEMATE"
+            phase = string.upper(result)
         else
             result = (winner == 1) and "white_wins" or "black_wins"
             localResult = (winner == localSeat) and "WIN" or "LOSS"

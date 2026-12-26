@@ -9,7 +9,7 @@
     Siehe docs/Hub/GameSettings_Blueprint.md
 ]]
 
-ArcadiaNexus = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.GameSettings = ArcadiaNexus.GameSettings or {}
 
 local GS = ArcadiaNexus.GameSettings
@@ -197,8 +197,9 @@ function GS.L(locale, key, fallback)
     return s
 end
 
+-- Bewusst überall „Reset“ (auch deDE, wie btn_reset der Spiele seit 1.2.4); der Text steht im UI-Schlüssel.
 function GS.ResetLabel(_locale)
-    return "Reset"
+    return ArcadiaNexus.LocaleText and ArcadiaNexus.LocaleText("UI", "gamesettings_reset") or "Reset"
 end
 
 -- ============================================================
@@ -383,17 +384,9 @@ function GS.BuildSoundSection(content, settings, locale, soundCfg)
         local v = self:GetChecked()
         if soundCfg.masterInverted then v=not v end
         settings:Set(masterKey, v)
-        if not v and not soundCfg.preserveChecked then
-            for _, cb in ipairs(subCBs) do
-                local item = cb._item
-                if not (item and item.independent) then
-                    cb:SetChecked(false)
-                end
-            end
-        end
-        if v and soundCfg.preserveChecked then
-            for _,cb in ipairs(subCBs) do cb:SetChecked(ItemChecked(cb._item)) end
-        end
+        -- Die Haken zeigen immer die gespeicherten Werte (N-082): Meist bleiben sie stehen und werden nur ausgegraut;
+        -- 2048 und Azeroth Conquest schalten Einzelklänge mit aus, dort verschwinden sie.
+        for _, cb in ipairs(subCBs) do cb:SetChecked(ItemChecked(cb._item)) end
         RefreshSubs(v)
     end)
 
@@ -476,6 +469,9 @@ function GS.BuildThemeSection(content, width, settings, themeCfg)
     end
 
     local y = 0
+    -- Zweiter Rückgabewert von themeCfg.build (z. B. GS.BuildCardBackPreview): nach einer Auswahl
+    -- im Dropdown aufrufen, sonst bleibt die Markierung der Vorschau auf dem alten Wert (Altfehler 1.2.4).
+    local buildRefresh
 
     if themeCfg.dropdown then
         local dd = themeCfg.dropdown
@@ -484,6 +480,7 @@ function GS.BuildThemeSection(content, width, settings, themeCfg)
         local onChange = function(selectedKey)
             settings:Set(key, selectedKey)
             if dd.onChange then dd.onChange(selectedKey) end
+            if buildRefresh then buildRefresh() end
         end
         local ddFrame = UI.CreateSimpleDropdown(
             content, 0, y, width - UI.PAD * 2 - 24,
@@ -499,7 +496,8 @@ function GS.BuildThemeSection(content, width, settings, themeCfg)
     end
 
     if themeCfg.build then
-        local extra = themeCfg.build(content, width, settings, y, false)
+        local extra, refreshFn = themeCfg.build(content, width, settings, y, false)
+        if type(refreshFn) == "function" then buildRefresh = refreshFn end
         if type(extra) == "number" then
             y = y + extra
         end
@@ -543,7 +541,7 @@ function GS.BuildCardBackPreview(content, yOff, measureOnly, cfg)
 
     local previewLbl = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     previewLbl:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(yOff + 4))
-    previewLbl:SetText(cfg.label or "Kartenrückseiten:")
+    previewLbl:SetText(cfg.label or (ArcadiaNexus.LocaleText and ArcadiaNexus.LocaleText("UI", "gamesettings_card_backs")) or "")
     previewLbl:SetTextColor(0.75, 0.70, 0.55)
 
     local function Refresh()
@@ -807,6 +805,40 @@ function GS.LinesFromKeys(locale, keys)
 end
 
 -- Kurz-Helper: eine Guide-Sektion aus Keys
+--- Höhe einer Anleitung im Settings-Panel vorab messen (PLAN_ARCHITEKTUR_PAKET9 Schritt 5, U-10).
+--- Ersetzt sechs gleiche lokale Kopien und drei Abwandlungen. Die Mess-Schrift wird je Panel wiederverwendet.
+--- @param sections table  { { title?, lines = { "Text" | { text = "…" }, … } }, … }; der Titel der ersten Sektion zählt nicht
+--- @param opts table|nil  start (48), lineGap (2), minLine (14), titleGap (8)
+--- @return number|nil  Höhe oder nil ohne Messmöglichkeit
+function GS.MeasureGuide(parent, sections, opts)
+    if not parent or not parent.CreateFontString or not UI then return nil end
+    opts = opts or {}
+    local measure = parent._gsGuideMeasure
+    if not measure then
+        measure = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        if not measure or not measure.SetWidth then return nil end
+        parent._gsGuideMeasure = measure
+    end
+    measure:SetWidth(GS.GetTotalWidth(parent) - UI.PAD * 2)
+    measure:SetWordWrap(true)
+    local minLine, lineGap, titleGap = opts.minLine or 14, opts.lineGap or 2, opts.titleGap or 8
+    local height = opts.start or 48
+    for si, section in ipairs(sections or {}) do
+        if si > 1 and section.title and section.title ~= "" then
+            measure:SetText(section.title)
+            height = height + math.max(minLine, measure:GetStringHeight() or 14) + titleGap
+        end
+        for _, line in ipairs(section.lines or {}) do
+            if line ~= nil and line ~= "" then
+                measure:SetText(type(line) == "table" and (line.text or "") or line)
+                height = height + math.max(minLine, measure:GetStringHeight() or 14) + lineGap
+            end
+        end
+    end
+    measure:Hide()
+    return height
+end
+
 function GS.GuideSection(title, locale, keys, lineSpacing)
     return {
         title = title,
@@ -1035,10 +1067,15 @@ function ArcadiaNexus.SettingsPanel.RegisterBuilder(id, buildFn)
     ArcadiaNexus.SettingsPanel._builders[id] = buildFn
 end
 
+--- true, wenn das Spiel eine Einstellungsseite hat.
+function ArcadiaNexus.SettingsPanel.HasBuilder(id)
+    return ArcadiaNexus.SettingsPanel._builders[id] ~= nil
+end
+
 function ArcadiaNexus.SettingsPanel.OnCategoryChange(categoryID)
-    local settingsFrame = _G.ArcadiaNexusUI
-        and _G.ArcadiaNexusUI.GetSettingsPanel
-        and _G.ArcadiaNexusUI.GetSettingsPanel()
+    local settingsFrame = ArcadiaNexus.UI.Hub
+        and ArcadiaNexus.UI.Hub.GetSettingsPanel
+        and ArcadiaNexus.UI.Hub.GetSettingsPanel()
     if not settingsFrame then return end
 
     local GR = ArcadiaNexus.GameRegistry
@@ -1071,10 +1108,10 @@ function ArcadiaNexus.SettingsPanel.OnCategoryChange(categoryID)
             panel:SetWidth(frameW - SETTINGS_SCROLL_GUTTER)
 
             scroll:SetScrollChild(panel)
-            if CreateNexusScrollbar then
-                CreateNexusScrollbar(scroll, settingsFrame)
+            if ArcadiaNexus.UI.CreateNexusScrollbar then
+                ArcadiaNexus.UI.CreateNexusScrollbar(scroll, settingsFrame)
             end
-            -- Sofort verstecken: CreateNexusScrollbar zeigt den Balken sonst
+            -- Sofort verstecken: ArcadiaNexus.UI.CreateNexusScrollbar zeigt den Balken sonst
             -- schon während des Builds (Aufblitzen bei kurzen Panels).
             SetSettingsScrollbarShown(scroll, false)
 

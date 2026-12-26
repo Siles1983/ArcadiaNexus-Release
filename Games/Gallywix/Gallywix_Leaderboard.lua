@@ -1,3 +1,4 @@
+local ArcadiaNexus = _G.ArcadiaNexus
 local LR = ArcadiaNexus.LeaderboardRegistry
 if not LR or not LR.SECTION then return end
 -- Completed solo games only; forced debug landings are unranked.
@@ -11,7 +12,5 @@ ArcadiaNexus.RegisterLeaderboard({
         {id="match_2p_ai_gallywix",labelKey="lb_match_2p_ai_gallywix"},
         {id="match_3p",labelKey="lb_match_3p"},
         {id="match_3p_gallywix",labelKey="lb_match_3p_gallywix"},
-        {id="match",labelKey="lb_match"},
-        {id="match_gallywix",labelKey="lb_match_gallywix"},
     }, sections = { LR.SECTION.TopScores(3), LR.SECTION.StatsWLD() },
 })

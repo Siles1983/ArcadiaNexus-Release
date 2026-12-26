@@ -1,4 +1,5 @@
 -- The decision API accepts public observations only, never a fleet board.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 A.AC_AI = {}
 local AI = A.AC_AI

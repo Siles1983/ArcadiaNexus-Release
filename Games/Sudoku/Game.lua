@@ -1,4 +1,5 @@
 -- Durable Sudoku session. Rules and validation live in SDK_Logic.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local G={}; G.__index=G; A.SDK_Game=G
 local function copy(v)

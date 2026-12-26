@@ -17,6 +17,7 @@
 --    7. Gewinn-/Verlust-Bedingung prüfen
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.AD_Logic = {}
 local Logic = ArcadiaNexus.AD_Logic
 
@@ -102,7 +103,7 @@ Logic.DIFFICULTY_DEFS = {
 }
 
 -- ── NewState ──────────────────────────────────────────────────
-function Logic:NewState(diff, savedProgress)
+function Logic:NewState(diff)
     diff = self.DIFFICULTY_DEFS[diff] and diff or "easy"
     local def = self.DIFFICULTY_DEFS[diff] or self.DIFFICULTY_DEFS.easy
     local s = {
@@ -166,12 +167,6 @@ function Logic:NewState(diff, savedProgress)
         invaded          = false,
         waveWon          = false,
     }
-
-    if savedProgress then
-        s.wave  = savedProgress.wave  or 1
-        s.score = savedProgress.score or 0
-        s.lives = savedProgress.lives or def.lives
-    end
 
     -- Speed-Faktor für aktuelle Welle übernehmen
     self:_ApplyWaveAccel(s)

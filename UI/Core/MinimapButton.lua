@@ -9,6 +9,7 @@
 ]]
 
 -- F-Accessor (identisch zu MainFrame.lua)
+local ArcadiaNexus = _G.ArcadiaNexus
 local function F() return ArcadiaNexus.UI.GetF() end
 
 -- ============================================================
@@ -53,7 +54,7 @@ local function CreateMinimapButton()
         if mouseButton == "RightButton" then
             -- Hub öffnen + Settings-Tab aktivieren
             if F().main then F().main:Show() end
-            NexusTabs.SetActive("SETTINGS")
+            ArcadiaNexus.UI.Tabs.SetActive("SETTINGS")
         else
             if F().main and F().main:IsShown() then
                 local Nav = ArcadiaNexus.UI and ArcadiaNexus.UI.Navigation

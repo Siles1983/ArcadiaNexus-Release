@@ -29,14 +29,14 @@ E._wasThrusting      = false
 E._hunterWasThrusting = {}
 E._engineSoundOn     = false
 
--- ── Sound-Pfade (Custom WAV) ───────────────────────────────────
+-- ── Sound-Pfade (eigene OGG) ───────────────────────────────────
 local SND_PATH      = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArgusOrbitDefense\\Assets\\sounds\\"
-local SND_SHOOT     = SND_PATH .. "shoot_01.wav"
-local SND_DESTROY   = SND_PATH .. "player_destroy.wav"
-local SND_PU_BOMB   = SND_PATH .. "powerup_bomb.wav"
-local SND_PU_LIFE   = SND_PATH .. "powerup_life.wav"
-local SND_PU_SHIELD = SND_PATH .. "powerup_shield.wav"
-local SND_ENGINE    = SND_PATH .. "engine.wav"
+local SND_SHOOT     = SND_PATH .. "shoot_01.ogg"
+local SND_DESTROY   = SND_PATH .. "player_destroy.ogg"
+local SND_PU_BOMB   = SND_PATH .. "powerup_bomb.ogg"
+local SND_PU_LIFE   = SND_PATH .. "powerup_life.ogg"
+local SND_PU_SHIELD = SND_PATH .. "powerup_shield.ogg"
+local SND_ENGINE    = SND_PATH .. "engine.ogg"
 
 -- WoW-Fallback-IDs für Win/Lose/WaveClear (keine Custom-Assets)
 local SND_WAVECLEAR = 11685  -- UI_ACHIEVEMENT_TOAST_GLOW
@@ -63,10 +63,22 @@ function E:_Book(result)
         stats={meteorsKilled=gs.meteorsKilled,huntersKilled=gs.huntersKilled,
             clearedWave=gs.clearedWave,clearedLevel=gs.clearedLevel,stagesCleared=gs.stagesCleared,
             hardLevelsCleared=gs.hardLevelsCleared,bombLevelsCleared=gs.bombLevelsCleared}}
-    S:SavePending(data)
+    -- Spielende: Spielstand erst löschen, wenn das Ergebnis gesichert oder gebucht ist (Roadmap 1.25, Schritt 2).
+    local slot=self.activeSlot
+    local saved=S:SavePending(data)
+    if data.closed and saved then S:ClearProgress(slot) end
     ArcadiaNexus.Engine:Emit("GAME_RESULT",data)
-    if data.processed then S:ClearPending(gs.runId) end
+    if data.processed then S:ClearPending(gs.runId); if data.closed and not saved then S:ClearProgress(slot) end
+    elseif data.closed and not saved and GH_LogError then GH_LogError("ArgusOrbitDefense","Ergebnis nicht gesichert, Spielstand bleibt erhalten") end
     if self.gameState==gs then self.resultData=data end
+end
+local STATS_BOOK_EVERY = 3 -- Sekunden zwischen zwei Zwischenbuchungen (E-AU5)
+
+--- Haben sich die gebuchten Zähler seit dem letzten Beleg geändert (oder gibt es noch keinen)?
+function E:_StatsChanged(gs)
+    local old=ArcadiaNexus.LocalResults:GetReceipt(gs.runId)
+    local st=old and old.personalStats
+    return not old or gs.meteorsKilled~=(st and st.meteorsKilled) or gs.huntersKilled~=(st and st.huntersKilled)
 end
 function E:RetryPending()
     local S=ArcadiaNexus.AOD_Settings
@@ -89,6 +101,12 @@ function E:_StopLoop()
     _gameLoop:Stop()
 end
 
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, P2).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+
 -- ── Tick ──────────────────────────────────────────────────────
 function E:_Tick(dt)
     local Logic    = ArcadiaNexus.AOD_Logic
@@ -96,6 +114,11 @@ function E:_Tick(dt)
     local gs       = self.gameState
     if self.state~="PLAYING" or not Logic or not Renderer or not gs then return end
 
+    if self:DialogOpen() then
+        self:_NeutralizeInput()
+        if E._engineSoundOn then _soundGuard:Cancel(); E._engineSoundOn = false end
+        return
+    end
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput() end
     local actions = Logic:Tick(gs, dt)
     local sid=self._sessionId
@@ -104,12 +127,16 @@ function E:_Tick(dt)
     -- Freeze before callbacks and synchronous progression events.
     if gs.gameOver or gs.win then self.state="GAMEOVER"; self:_StopLoop(); self:_NeutralizeInput()
     elseif stageClear and gs.gameMode=="levels" then self.state="WAVE_CLEAR"; self:_StopLoop(); self:_NeutralizeInput() end
-    local old=ArcadiaNexus.LocalResults:GetReceipt(gs.runId)
-    if gs.gameOver or gs.win or stageClear or not old
-        or gs.meteorsKilled~=(old.personalStats and old.personalStats.meteorsKilled)
-        or gs.huntersKilled~=(old.personalStats and old.personalStats.huntersKilled) then
-        if gs.gameOver or gs.win then ArcadiaNexus.AOD_Settings:ClearProgress(self.activeSlot) end
+    -- Endergebnis und Stufenwechsel sofort; Zwischenstände (STATS) höchstens alle 3 s, auch nach einer Ablehnung.
+    -- Vorher buchte jeder Abschuss eine ganze Transaktion, bei Ablehnung in jedem Frame (PLAN_AUDIT_2026-11-22, G-14, E-AU5).
+    if gs.gameOver or gs.win or stageClear then
         self:_Book(gs.win and "WIN" or gs.gameOver and "LOSS" or "STATS")
+    elseif self:_StatsChanged(gs) then
+        local now = GetTime and GetTime() or 0
+        if now >= (self._nextStatsBook or 0) then
+            self._nextStatsBook = now + STATS_BOOK_EVERY
+            self:_Book("STATS")
+        end
     end
     if self.gameState~=gs or self._sessionId~=sid then return end
 
@@ -358,6 +385,11 @@ function E:SaveAndPause()
     end
     local gs       = self.gameState
     local Settings = ArcadiaNexus.AOD_Settings
+    -- Gedrosselte Zwischenstände vor dem Speichern nachbuchen, damit nach Pause/Schließen nichts liegen bleibt (G-14).
+    if gs and (self.state=="PLAYING" or self.state=="PAUSED") and self:_StatsChanged(gs) then
+        self._nextStatsBook = nil
+        self:_Book("STATS")
+    end
     if gs and Settings and (self.state=="PLAYING" or self.state=="PAUSED" or self.state=="WAVE_CLEAR") then
         Settings:SaveProgress(gs,self.activeSlot,self.state)
     end
@@ -448,26 +480,7 @@ end
 
 function E:_NeutralizeInput()
     self:_ClearKeys()
-    self._padBlocked=self._padBlocked or {}
-    for key,down in pairs(self._padHeld or {}) do if down then self._padBlocked[key]=true end end
-    if math.abs(self._padX or 0)>0.35 or math.abs(self._padY or 0)>0.35 then self._padAxisBlocked=true end
     local R=ArcadiaNexus.AOD_Renderer
     if R and R.NeutralizeInput then R:NeutralizeInput() end
 end
 
-function E:HandlePadButton(button,pressed)
-    self._padHeld,self._padBlocked=self._padHeld or {},self._padBlocked or {}
-    self._padHeld[button]=pressed or nil
-    if not pressed then self._padBlocked[button]=nil end
-    if self._padBlocked[button] then return end
-    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput(); return end
-    local action=({PADLEFT="ROTATE_LEFT",PADRIGHT="ROTATE_RIGHT",PADUP="THRUST",PADLSHOULDER="THRUST",PAD1="FIRE",PADFORWARD="PAUSE",PAD4="PAUSE"})[button]
-    if action then self:HandleKey(action,pressed) end
-end
-function E:HandlePadAxis(x,y,deadzone)
-    local dz=deadzone or 0.35; self._padX,self._padY=x,y
-    if math.abs(x)<=dz and math.abs(y)<=dz then self._padAxisBlocked=nil end
-    if self._padAxisBlocked or self.state~="PLAYING" then return end
-    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput(); return end
-    self:HandleKey("ROTATE_LEFT",x < -dz); self:HandleKey("ROTATE_RIGHT",x > dz); self:HandleKey("THRUST",y > dz)
-end

@@ -27,7 +27,8 @@ local _timerGuard = ArcadiaNexus.TimerGuard.New()
 E._timerGuard = _timerGuard
 
 local THINK = { easy = 0.28, normal = 0.45, hard = 0.65 }
-local RESULT_DELAY = 0.45
+-- Zeit für Gewinnreihe und Lichtstreif, bevor der Dialog kommt. Gebucht wird vorher, sofort beim letzten Zug.
+local RESULT_DELAY = { WIN = 1.2, LOSS = 1.2, DRAW = 0.6 }
 local SCORE = { easy = 100, normal = 150, hard = 200 }
 
 local function Logic()
@@ -236,7 +237,7 @@ function E:StartGame(config)
         " starter=" .. tostring(instance.currentPlayer) ..
         " diff=" .. tostring(config.aiDifficulty or "normal"))
 
-    ArcadiaNexus.Engine:Emit("GAME_STARTED", instance:GetBoardState())
+    ArcadiaNexus.Engine:Emit("TTT_GAME_STARTED", instance:GetBoardState())
     if instance.currentPlayer == 2 then
         self:_KickHotseatAI()
     end
@@ -268,9 +269,9 @@ function E:GetBoardState()
 end
 
 function E:_PublishHotseat(board)
-    ArcadiaNexus.Engine:Emit("BOARD_UPDATED", board)
+    ArcadiaNexus.Engine:Emit("TTT_BOARD_UPDATED", board)
     if board.winningLine then
-        ArcadiaNexus.Engine:Emit("WIN_LINE", board.winningLine)
+        ArcadiaNexus.Engine:Emit("TTT_WIN_LINE", board.winningLine)
     end
 end
 
@@ -296,10 +297,10 @@ function E:RetryResult()
     self.state="RESULT"; self._busy=false
     local board=game:GetBoardState()
     local sid = E._sessionId
-    _timerGuard:After(RESULT_DELAY, function()
+    _timerGuard:After(RESULT_DELAY[board.result] or RESULT_DELAY.DRAW, function()
         if not ArcadiaNexus.GameSession:IsSession(E, sid) then return end
         if self.state ~= "RESULT" or self.activeGame~=game then return end
-        ArcadiaNexus.Engine:Emit("GAME_OVER", board.result)
+        ArcadiaNexus.Engine:Emit("TTT_GAME_OVER", board.result)
     end)
     return true
 end
@@ -451,7 +452,7 @@ function E:StopGame()
     self.state = "IDLE"
     self.mode = "hotseat"
     GH_LogDebug("TTT_Engine", "Spiel gestoppt.")
-    ArcadiaNexus.Engine:Emit("GAME_STOPPED")
+    ArcadiaNexus.Engine:Emit("TTT_GAME_STOPPED")
     Notify()
 end
 

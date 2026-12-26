@@ -6,6 +6,17 @@
     Generischer Score-View-Renderer für das Leaderboard.
     Layout und Metriken kommen aus LeaderboardRegistry (RegisterLeaderboard).
     Wird aufgerufen via ArcadiaNexus.LB.ShowGame(gameId)
+
+    Gliederung nach Modus (PLAN_BESTENLISTE_REITER): globale Kästen oben, dann je Modus ein aufklappbarer Kopf
+    mit seinen Kästen (LR.GetVariantBlocks). Ein Spiel mit nur einem Modus zeigt die Kästen ohne Kopf.
+    Klappzustand nur im Speicher: LB.IsExpanded / LB.SetExpanded / LB.ExpandAll; optionale Gruppen
+    (RegisterLeaderboard{ groups }) über LB.IsGroupExpanded / LB.SetGroupExpanded.
+
+    Aussehen wie das Statistikfenster der WoW-Erfolge (Siles, 2026-12-17): rote Balken (Gruppe, Modus, Kasten ohne
+    Modus-Kopf) und abwechselnd getönte Zeilen aus UI-Achievement-Stat-Buttons auf dem Pergament des Fensters.
+    TexCoords, Höhen und Wertfarbe stammen aus Blizzards AchievementStatTemplate. Alle Werte haben dieselbe Farbe.
+    Nur die Top 3 sind Gold/Silber/Bronze; `valueColor` aus den Schemas wird hier darum nicht ausgewertet.
+    Das Spiel-Logo liegt als blasses Wasserzeichen fest auf dem Pergament, hinter Balken und Zeilen.
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -27,22 +38,30 @@ end
 -- Layout Konstanten
 -- ============================================================
 
-local TITLE_OFFSET = 28
-local ROW_HEIGHT   = 22
-local DIFF_HEIGHT  = 20
-local SEP_HEIGHT   = 8
-local BOX_BOT_PAD  = 10
-local VALUE_COLUMN_OFFSET = 86
-local VALUE_COLUMN_WIDTH  = 72
--- Anzeigegröße des Bestenlisten-Hintergrundlogos in Pixel.
--- Quell-TGA bleibt 512×512; hier nur die Darstellung skalieren.
-local BG_LOGO_SIZE = 356
+local ROW_HEIGHT     = 24
+local SUBTITLE_HEIGHT = 22
+local HEADER_HEIGHT  = 24
+local HEADER_GAP     = 2
+local BLOCK_GAP      = 4   -- unter den Zeilen eines offenen Modus bzw. am Ende einer offenen Gruppe
+local MEMBER_INDENT  = 20  -- Texteinzug eines Modus in einer Gruppe; die Balken selbst laufen über die volle Breite
+local ROW_INDENT     = 10
+local TOOLBAR_HEIGHT = 22
+local PAD            = 8
+
+local TEX_STATS    = "Interface\\AchievementFrame\\UI-Achievement-Stat-Buttons"
+local EMPTY_VALUE  = "--"
+-- Wasserzeichen: Anzeigegröße (Quelle 512×512) und Deckkraft. Höher = kräftiger, aber Zeilen schlechter lesbar.
+local LOGO_SIZE  = 400
+local LOGO_ALPHA = 0.5
 
 local RANK_COLORS = {
     [1] = { 1.00, 0.82, 0.00 },
-    [2] = { 0.75, 0.75, 0.75 },
-    [3] = { 0.80, 0.50, 0.20 },
+    [2] = { 0.90, 0.90, 0.92 },
+    [3] = { 0.95, 0.65, 0.38 },
 }
+local VALUE_COLOR = { 1.00, 0.97, 0.60 }
+local TITLE_COLOR = { 1.00, 0.82, 0.00 }
+local EMPTY_COLOR = { 0.66, 0.58, 0.44 }
 
 -- ============================================================
 -- Score-View Renderer
@@ -55,12 +74,17 @@ local _panel         = nil
 local _scroll        = nil
 local _scrollChild   = nil
 local _sectionBoxPool = nil
-local _bgLogo        = nil
+local _headerPool    = nil
+local _logo          = nil
+local _shownGame     = nil
+-- Klappzustand je Spiel, nur im Speicher bis /reload (E-BR3; leaderboardUIState ist bewusst entfernt).
+-- [gameId] = { touched = bool, open = { [variantId] = true } }. Solange `touched` fehlt, gilt der Standard (E-BR2).
+local _state         = {}
 
 local function GetPanel()
     if _panel then return _panel end
-    _panel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetScoreboardPanel and
-             _G.ArcadiaNexusUI.GetScoreboardPanel()
+    _panel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetScoreboardPanel and
+             ArcadiaNexus.UI.Hub.GetScoreboardPanel()
     return _panel
 end
 
@@ -70,153 +94,90 @@ local function EnsureScrollFrame()
     local panel = GetPanel()
     if not panel then return nil end
 
-    local sf = CreateFrame("ScrollFrame", "NexusLBScoreScroll", panel)
+    local sf = CreateFrame("ScrollFrame", "ArcadiaNexus_LBScoreScroll", panel)
     sf:SetPoint("TOPLEFT", panel, "TOPLEFT", 6, -6)
     sf:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -26, 6)
     _scroll = sf
 
-    if CreateNexusScrollbar then
-        CreateNexusScrollbar(sf, panel)
+    if ArcadiaNexus.UI.CreateNexusScrollbar then
+        ArcadiaNexus.UI.CreateNexusScrollbar(sf, panel)
     end
 
-    local sc = CreateFrame("Frame", "NexusLBScoreScrollChild", sf)
+    local sc = CreateFrame("Frame", "ArcadiaNexus_LBScoreScrollChild", sf)
     sc:SetWidth(sf:GetWidth() or 600)
     sc:SetHeight(1)
     sf:SetScrollChild(sc)
     _scrollChild = sc
 
-    -- Clip-Frame = sichtbarer Canvas. Das Logo bleibt als Wasserzeichen
-    -- mittig stehen, während die Scroll-Child-Inhalte darüber hinwegrollen.
-    local clip = CreateFrame("Frame", nil, sf)
-    clip:SetAllPoints(sf)
-    clip:EnableMouse(false)
-    if clip.SetMouseClickEnabled then clip:SetMouseClickEnabled(false) end
-    if clip.SetClipsChildren then clip:SetClipsChildren(true) end
-    local sfLevel = (sf.GetFrameLevel and sf:GetFrameLevel()) or 1
-    clip:SetFrameLevel(sfLevel + 1)
-    if sc.SetFrameLevel then sc:SetFrameLevel(sfLevel + 2) end
-
-    local holder = CreateFrame("Frame", nil, clip)
-    holder:SetSize(BG_LOGO_SIZE, BG_LOGO_SIZE)
-    holder:EnableMouse(false)
-    if holder.SetMouseClickEnabled then holder:SetMouseClickEnabled(false) end
-    holder:SetFrameLevel(sfLevel + 1)
-    local tex = holder:CreateTexture(nil, "BACKGROUND")
-    tex:SetAllPoints(holder)
-    tex:Hide()
-    holder.tex = tex
-    function holder:SetLogo(assetPath)
-        if self._path == assetPath and tex:IsShown() then return end
-        self._path = assetPath
-        if not assetPath or assetPath == "" then
-            tex:Hide()
-            return
-        end
-        if tex.SetTexCoord then tex:SetTexCoord(0, 1, 0, 1) end
-        tex:SetTexture(assetPath)
-        tex:Show()
-        self:Show()
-    end
-    _bgLogo = holder
-
-    local function CenterLogo()
-        if not _bgLogo then return end
-        _bgLogo:SetSize(BG_LOGO_SIZE, BG_LOGO_SIZE)
-        _bgLogo:ClearAllPoints()
-        _bgLogo:SetPoint("CENTER", clip, "CENTER")
-    end
-    holder.Center = CenterLogo
     sf:SetScript("OnSizeChanged", function(self, w)
         if _scrollChild then
             _scrollChild:SetWidth(math.max((w or self:GetWidth() or 0) - 2, 10))
         end
-        CenterLogo()
     end)
-    CenterLogo()
+
+    -- Pergament über die ganze Inhaltsfläche, auch über den Streifen oberhalb des Panels. Die Textur gehört dem
+    -- Panel und verschwindet darum mit dem Reiter.
+    ArcadiaNexus.UI.CreateHubBackground(panel, panel:GetParent())
+
+    _logo = panel:CreateTexture(nil, "BACKGROUND", nil, -7)
+    _logo:SetSize(LOGO_SIZE, LOGO_SIZE)
+    _logo:SetPoint("CENTER", sf, "CENTER", 0, 0)
+    _logo:SetAlpha(LOGO_ALPHA)
+    _logo:Hide()
     return sc
 end
 
 local function ApplyGameLogo(gameId)
-    if not _bgLogo or not _bgLogo.SetLogo then return end
     local GR = ArcadiaNexus.GameRegistry
     local path = GR and GR.GetLogo and GR.GetLogo(gameId)
-    _bgLogo:SetLogo(path)
-    if _bgLogo.Center then _bgLogo:Center() end
+    if path and path ~= "" then
+        _logo:SetTexture(path)
+        _logo:Show()
+    else
+        _logo:Hide()
+    end
+end
+
+local function SetColor(region, c)
+    region:SetTextColor(c[1], c[2], c[3])
 end
 
 local function ResetBoxRegions(box)
-    local function hideList(list)
-        for i = 1, #(list or {}) do
-            local r = list[i]
-            if r then
-                r:Hide()
-                r:ClearAllPoints()
-                if r.SetText then r:SetText("") end
-                if r.SetTextColor then r:SetTextColor(1, 1, 1) end
-                if r.SetJustifyH then r:SetJustifyH("LEFT") end
-                if r.GetStringWidth and r.SetWidth then
-                    r:SetWidth(0)
-                end
-                if r.SetVertexColor then r:SetVertexColor(1, 1, 1, 1) end
-            end
-        end
+    for _, row in ipairs(box._rows) do
+        row.bg:Hide()
+        row.label:Hide()
+        row.value:Hide()
+        row.label:SetText("")
+        row.value:SetText("")
     end
-    hideList(box._normalLabels)
-    hideList(box._valueLabels)
-    hideList(box._difficultyLabels)
-    hideList(box._separators)
-    if box._title then
-        box._title:Hide()
-        box._title:SetText("")
-        box._title:ClearAllPoints()
-        box._title:SetTextColor(1, 1, 1)
-        box._title:SetJustifyH("LEFT")
-        box._title:SetWidth(0)
+    box._usedRows = 0
+    box._title:Hide()
+    box._title:SetText("")
+    box._title:ClearAllPoints()
+    for _, part in ipairs(box._bar) do part:Hide() end
+end
+
+--- Nächste Zeile des Kastens (Hintergrund, Name links, Wert rechts); Zeilen werden wiederverwendet.
+local function AcquireRow(box)
+    box._usedRows = box._usedRows + 1
+    local row = box._rows[box._usedRows]
+    if not row then
+        row = {
+            bg    = box:CreateTexture(nil, "BACKGROUND"),
+            label = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight"),
+            value = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight"),
+        }
+        row.bg:SetTexture(TEX_STATS)
+        row.bg:SetHeight(ROW_HEIGHT)
+        row.label:SetJustifyH("LEFT")
+        row.value:SetJustifyH("RIGHT")
+        row.value:SetPoint("RIGHT", row.bg, "RIGHT", -ROW_INDENT, 0)
+        box._rows[box._usedRows] = row
     end
-    box._usedNormal = 0
-    box._usedValue  = 0
-    box._usedDiff   = 0
-    box._usedSep    = 0
-end
-
-local function AcquireFromCache(box, listKey, usedKey, createFn)
-    local used = (box[usedKey] or 0) + 1
-    box[usedKey] = used
-    local list = box[listKey]
-    local region = list[used]
-    if not region then
-        region = createFn(box)
-        list[used] = region
-    end
-    region:Show()
-    return region
-end
-
-local function AcquireNormalLabel(box)
-    return AcquireFromCache(box, "_normalLabels", "_usedNormal", function(b)
-        return b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    end)
-end
-
-local function AcquireValueLabel(box)
-    return AcquireFromCache(box, "_valueLabels", "_usedValue", function(b)
-        return b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    end)
-end
-
-local function AcquireDifficultyLabel(box)
-    return AcquireFromCache(box, "_difficultyLabels", "_usedDiff", function(b)
-        return b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    end)
-end
-
-local function AcquireSeparator(box)
-    return AcquireFromCache(box, "_separators", "_usedSep", function(b)
-        local sep = b:CreateTexture(nil, "ARTWORK")
-        sep:SetTexture("Interface\\Buttons\\WHITE8X8")
-        sep:SetHeight(1)
-        return sep
-    end)
+    row.bg:Show()
+    row.label:Show()
+    row.value:Show()
+    return row
 end
 
 local function CreateSectionBoxPool()
@@ -225,22 +186,11 @@ local function CreateSectionBoxPool()
         name = "Leaderboard.SectionBoxes",
         create = function(poolParent)
             poolParentRef = poolParent
-            local box = CreateFrame("Frame", nil, poolParent, "BackdropTemplate")
-            box:SetBackdrop({
-                bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
-                edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-                tile = true, tileEdge = true, tileSize = 16, edgeSize = 16,
-                insets = { left = 4, right = 4, top = 4, bottom = 4 },
-            })
-            box._title            = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            box._normalLabels     = {}
-            box._valueLabels      = {}
-            box._difficultyLabels = {}
-            box._separators       = {}
-            box._usedNormal = 0
-            box._usedValue  = 0
-            box._usedDiff   = 0
-            box._usedSep    = 0
+            local box = CreateFrame("Frame", nil, poolParent)
+            box._bar      = ArcadiaNexus.UI.CreateRedBar(box)
+            box._title    = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            box._rows     = {}
+            box._usedRows = 0
             return box
         end,
         onRelease = function(box)
@@ -258,39 +208,29 @@ end
 
 local function ClearView()
     if _sectionBoxPool then _sectionBoxPool:ReleaseAll() end
+    if _headerPool then _headerPool:ReleaseAll() end
+    if LB._toggleAllBtn then LB._toggleAllBtn:Hide(); LB._toggleAllBtn._gameId = nil end
+    -- Reset-Knopf gehört zum gerade gezeigten Spiel; ShowGame blendet ihn bei Bedarf neu ein. Ohne das blieb er
+    -- bei einem Spiel ohne Schema sichtbar und hätte das vorher gezeigte Spiel zurückgesetzt (PLAN_AUDIT_2026-11-22, U-06).
+    if LB._resetBtn then LB._resetBtn:Hide(); LB._resetBtn._gameId = nil end
     if _scrollChild then
         _scrollChild:SetHeight(1)
         if _scroll then _scroll:SetVerticalScroll(0) end
     end
 end
 
-local function MakeBox(parent, yOffset, boxHeight)
+local function MakeBox(parent, yOffset)
     EnsureSectionBoxPool()
     local box = _sectionBoxPool:Acquire({})
     box:SetParent(parent)
     box:ClearAllPoints()
-    box:SetPoint("TOPLEFT",  parent, "TOPLEFT",  8,  -yOffset)
-    box:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -8, -yOffset)
-    box:SetHeight(boxHeight)
+    box:SetPoint("TOPLEFT",  parent, "TOPLEFT",  PAD,  -yOffset)
+    box:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -PAD, -yOffset)
     local parentLevel = (parent.GetFrameLevel and parent:GetFrameLevel()) or 1
     box:SetFrameLevel(parentLevel + 3)
-    box:SetBackdropColor(0.05, 0.04, 0.03, 0.80)
-    box:SetBackdropBorderColor(0.55, 0.45, 0.20, 0.80)
     ResetBoxRegions(box)
     box:Show()
     return box
-end
-
-local function AddSeparator(box, y)
-    local sep = AcquireSeparator(box)
-    sep:ClearAllPoints()
-    sep:SetTexture("Interface\\Buttons\\WHITE8X8")
-    sep:SetHeight(1)
-    sep:SetPoint("TOPLEFT",  box, "TOPLEFT",  14, y - 2)
-    sep:SetPoint("TOPRIGHT", box, "TOPRIGHT", -14, y - 2)
-    sep:SetVertexColor(0.50, 0.45, 0.30, 0.4)
-    sep:Show()
-    return y - SEP_HEIGHT
 end
 
 local function GetScoreEntry(SM, gameId, diffId)
@@ -305,155 +245,48 @@ local function GetScoreEntry(SM, gameId, diffId)
     return SM:GetScores(gameId, diff)
 end
 
-local function SectionDiffs(section, diffs)
-    if section and section.scope == "global" then
-        return { { id = "_global", labelKey = nil } }
-    end
-    return section and section.difficulties or diffs
-end
+-- ── Zeilen ──────────────────────────────────────────────────
+-- `view` = { box, y, stripe, indent }: Zeichenstand eines Kastens. `stripe` zählt die Zeilen für die Tönung.
 
-local function SectionDiffCount(section, diffs)
-    if section and section.scope == "global" then return 1 end
-    return #SectionDiffs(section,diffs)
-end
-
--- ── Sektion: Top Scores ─────────────────────────────────────
-
-local function CalcTopScoresHeight(section, diffCount)
-    local count = section.count or 3
-    local height = TITLE_OFFSET + (diffCount * count * ROW_HEIGHT)
-    if diffCount > 1 then
-        height = height + (diffCount * DIFF_HEIGHT) + ((diffCount - 1) * SEP_HEIGHT)
-    end
-    return height + BOX_BOT_PAD
-end
-
-local function RenderTopScores(box, section, gameId, diffs, SM)
-    local count = section.count or 3
-    local multi = #diffs > 1
-    local cy = -TITLE_OFFSET
-
-    for i, diff in ipairs(diffs) do
-        local entry = GetScoreEntry(SM, gameId, diff.id)
-        local hs = entry[section.field or "highscores"] or {}
-
-        if multi then
-            local dlbl = AcquireDifficultyLabel(box)
-            dlbl:ClearAllPoints()
-            dlbl:SetPoint("TOPLEFT", box, "TOPLEFT", 14, cy)
-            dlbl:SetText(L(diff.labelKey, gameId))
-            dlbl:SetTextColor(0.90, 0.75, 0.30)
-            cy = cy - DIFF_HEIGHT
-        end
-
-        for rank = 1, count do
-            local lbl = AcquireNormalLabel(box)
-            lbl:ClearAllPoints()
-            lbl:SetPoint("TOPLEFT", box, "TOPLEFT", 18, cy)
-            lbl:SetText(string.format("#%d", rank))
-            lbl:SetTextColor(0.70, 0.65, 0.50)
-
-            local val = AcquireValueLabel(box)
-            val:ClearAllPoints()
-            val:SetPoint("TOPRIGHT", box, "TOPRIGHT", -14, cy)
-            val:SetWidth(0)
-            val:SetJustifyH("RIGHT")
-            if hs[rank] then
-                local value=section.resultField and hs[rank].value or hs[rank]
-                val:SetText(LR.FormatValue(value, { format = section.format or "score" }))
-                local c = RANK_COLORS[rank]
-                val:SetTextColor(c[1], c[2], c[3])
-            else
-                val:SetText("–")
-                val:SetTextColor(0.45, 0.43, 0.36)
-            end
-            cy = cy - ROW_HEIGHT
-        end
-
-        if multi and i < #diffs then
-            cy = AddSeparator(box, cy)
-        end
-    end
-end
-
--- ── Sektion: Statistik-Zeilen ───────────────────────────────
-
-local function CalcStatsHeight(section, diffCount)
-    local rows = section.rows or {}
-    local multi = diffCount > 1
-    local height = TITLE_OFFSET
-
-    if multi then
-        for i = 1, diffCount do
-            height = height + DIFF_HEIGHT + (#rows * ROW_HEIGHT)
-            if i < diffCount then height = height + SEP_HEIGHT end
-        end
+local function AddRow(view, labelText, valueText, color)
+    local row = AcquireRow(view.box)
+    row.bg:ClearAllPoints()
+    row.bg:SetPoint("TOPLEFT",  view.box, "TOPLEFT",  0, -view.y)
+    row.bg:SetPoint("TOPRIGHT", view.box, "TOPRIGHT", 0, -view.y)
+    view.stripe = view.stripe + 1
+    if view.stripe % 2 == 1 then
+        row.bg:SetTexCoord(0, 1, 0.1875, 0.3671875)
+        row.bg:SetBlendMode("BLEND")
+        row.bg:SetAlpha(1)
     else
-        height = height + (#rows * ROW_HEIGHT)
+        row.bg:SetTexCoord(0, 1, 0.375, 0.5390625)
+        row.bg:SetBlendMode("ADD")
+        row.bg:SetAlpha(0.5)
     end
-
-    return height + BOX_BOT_PAD
+    row.label:ClearAllPoints()
+    row.label:SetPoint("LEFT", row.bg, "LEFT", ROW_INDENT + view.indent, 0)
+    row.label:SetText(labelText)
+    row.value:SetText(valueText or EMPTY_VALUE)
+    SetColor(row.value, color or VALUE_COLOR)
+    view.y = view.y + ROW_HEIGHT
 end
 
-local function RenderStatRow(box, row, entry, y, indent)
-    if row.hideIfEmpty and not LR.HasAnyData(entry, row) then
-        return y
+local function RenderTopScores(view, section, entry)
+    local hs = entry[section.field or "highscores"] or {}
+    for rank = 1, section.count or 3 do
+        local text
+        if hs[rank] then
+            local value = section.resultField and hs[rank].value or hs[rank]
+            text = LR.FormatValue(value, { format = section.format or "score" })
+        end
+        AddRow(view, string.format("#%d", rank), text, text and RANK_COLORS[rank])
     end
-
-    local value = LR.ResolveRowValue(entry, row)
-    local text = LR.FormatValue(value, row)
-
-    local lbl = AcquireNormalLabel(box)
-    lbl:ClearAllPoints()
-    lbl:SetPoint("TOPLEFT", box, "TOPLEFT", indent, y)
-    lbl:SetText(L(row.labelKey or row.id or "", box._gameId))
-    lbl:SetTextColor(0.70, 0.65, 0.50)
-
-    local val = AcquireValueLabel(box)
-    val:ClearAllPoints()
-    val:SetPoint("TOPLEFT", box, "TOPRIGHT", -VALUE_COLUMN_OFFSET, y)
-    val:SetWidth(VALUE_COLUMN_WIDTH)
-    val:SetJustifyH("RIGHT")
-
-    if text then
-        val:SetText(text)
-        local c = LR.GetValueColor(row.valueColor or "default")
-        val:SetTextColor(c[1], c[2], c[3])
-    else
-        val:SetText("–")
-        val:SetTextColor(0.45, 0.43, 0.36)
-    end
-
-    return y - ROW_HEIGHT
 end
 
-local function RenderStats(box, section, gameId, diffs, SM)
-    local rows = section.rows or {}
-    local multi = #diffs > 1
-    local sy = -TITLE_OFFSET
-
-    for i, diff in ipairs(diffs) do
-        local entry = GetScoreEntry(SM, gameId, diff.id)
-
-        if multi then
-            local dlbl = AcquireDifficultyLabel(box)
-            dlbl:ClearAllPoints()
-            dlbl:SetPoint("TOPLEFT", box, "TOPLEFT", 14, sy)
-            dlbl:SetText(L(diff.labelKey, gameId))
-            dlbl:SetTextColor(0.90, 0.75, 0.30)
-            sy = sy - DIFF_HEIGHT
-
-            for _, row in ipairs(rows) do
-                sy = RenderStatRow(box, row, entry, sy, 18)
-            end
-
-            if i < #diffs then
-                sy = AddSeparator(box, sy)
-            end
-        else
-            for _, row in ipairs(rows) do
-                sy = RenderStatRow(box, row, entry, sy, 14)
-            end
+local function RenderStats(view, section, entry, gameId)
+    for _, row in ipairs(section.rows or {}) do
+        if not row.hideIfEmpty or LR.HasAnyData(entry, row) then
+            AddRow(view, L(row.labelKey or row.id or "", gameId), LR.FormatValue(LR.ResolveRowValue(entry, row), row))
         end
     end
 end
@@ -476,8 +309,299 @@ local function UpdateScrollbar(contentHeight)
 end
 
 -- ============================================================
+-- Zurücksetzen der Bestenliste eines Spiels (persistentes Skelett, ein Button)
+-- ============================================================
+
+function LB._EnsureResetButton(parent)
+    if LB._resetBtn then return LB._resetBtn end
+    local UI = ArcadiaNexus.UI
+    if not (UI and UI.CreateButton) then return nil end
+    local btn = UI.CreateButton(parent, L("lb_reset_btn"), 200, 24)
+    btn:SetScript("OnEnter", function(self)
+        UI.ShowFrameTooltip(self, L("lb_reset_btn"), L("lb_reset_btn_tt"))
+    end)
+    btn:SetScript("OnLeave", function() UI.HideFrameTooltip() end)
+    btn:SetScript("OnClick", function(self)
+        local gameId = self._gameId
+        local panel = GetPanel()
+        if not gameId or not panel then return end
+        local GR = ArcadiaNexus.GameRegistry
+        local name = GR and GR.GetLabel and GR.GetLabel(gameId) or gameId
+        UI.ShowChoicePopup({
+            parent = panel,
+            title  = L("lb_reset_title"),
+            body   = string.format(L("lb_reset_body"), tostring(name)),
+            buttons = {
+                { label = L("btn_confirm"), onClick = function()
+                    UI.HideChoicePopup(panel)
+                    if ArcadiaNexus.StatsStore.ResetGameLeaderboard(gameId) then LB.ShowGame(gameId) end
+                end },
+                { label = L("btn_cancel"), onClick = function() UI.HideChoicePopup(panel) end },
+            },
+        })
+    end)
+    btn:Hide()
+    LB._resetBtn = btn
+    return btn
+end
+
+-- ============================================================
 -- ShowGame — Haupt-Renderer
 -- ============================================================
+
+-- ============================================================
+-- Modus-Abschnitte (PLAN_BESTENLISTE_REITER, E-BR1…E-BR6)
+-- ============================================================
+
+local function IsMeaningful(v)
+    return v ~= nil and v ~= 0 and v ~= false and v ~= ""
+end
+
+local function SectionHasData(SM, gameId, section, diffId)
+    local entry = GetScoreEntry(SM, gameId, diffId)
+    if section.type == "top_scores" then
+        return #(entry[section.field or "highscores"] or {}) > 0
+    end
+    for _, row in ipairs(section.rows or {}) do
+        if IsMeaningful(LR.ResolveRowValue(entry, row)) then return true end
+    end
+    return false
+end
+
+local function BlockHasData(SM, gameId, block)
+    for _, section in ipairs(block.sections) do
+        if SectionHasData(SM, gameId, section, block.id) then return true end
+    end
+    return false
+end
+
+--- #1 der ersten Top-Liste des Modus als Text, sonst nil (E-BR6).
+local function BlockSummary(SM, gameId, block)
+    for _, section in ipairs(block.sections) do
+        if section.type == "top_scores" then
+            local hs = GetScoreEntry(SM, gameId, block.id)[section.field or "highscores"] or {}
+            if not hs[1] then return nil end
+            local value = section.resultField and hs[1].value or hs[1]
+            return "#1  " .. tostring(LR.FormatValue(value, { format = section.format or "score" }))
+        end
+    end
+    return nil
+end
+
+local function GetState(gameId)
+    local st = _state[gameId]
+    if not st then
+        st = { open = {}, groups = {} }
+        _state[gameId] = st
+    end
+    return st
+end
+
+--- Standard (E-BR2): solange der Spieler nichts geklappt hat, ist der erste Modus mit Daten offen (samt Gruppe).
+local function ApplyDefaultState(SM, gameId, blocks)
+    local st = GetState(gameId)
+    if st.touched then return end
+    st.open, st.groups = {}, {}
+    for _, block in ipairs(blocks) do
+        if BlockHasData(SM, gameId, block) then
+            st.open[block.id] = true
+            if block.group then st.groups[block.group] = true end
+            return
+        end
+    end
+end
+
+local function Rerender(gameId)
+    if _shownGame ~= gameId then return end
+    local offset = _scroll and _scroll.GetVerticalScroll and _scroll:GetVerticalScroll()
+    LB.ShowGame(gameId)
+    if type(offset) == "number" and _scroll and _scrollChild then
+        local maxOffset = math.max((_scrollChild:GetHeight() or 0) - (_scroll:GetHeight() or 0), 0)
+        _scroll:SetVerticalScroll(math.min(offset, maxOffset))
+    end
+end
+
+function LB.IsExpanded(gameId, variantId)
+    local st = _state[gameId]
+    return st and st.open[variantId] == true or false
+end
+
+function LB.SetExpanded(gameId, variantId, expanded)
+    if not gameId or not variantId then return end
+    local st = GetState(gameId)
+    st.touched = true
+    st.open[variantId] = expanded and true or nil
+    Rerender(gameId)
+end
+
+function LB.IsGroupExpanded(gameId, groupId)
+    local st = _state[gameId]
+    return st and st.groups[groupId] == true or false
+end
+
+function LB.SetGroupExpanded(gameId, groupId, expanded)
+    if not gameId or not groupId then return end
+    local st = GetState(gameId)
+    st.touched = true
+    st.groups[groupId] = expanded and true or nil
+    Rerender(gameId)
+end
+
+function LB.ExpandAll(gameId, expanded)
+    if not gameId then return end
+    local st = GetState(gameId)
+    st.touched = true
+    st.open, st.groups = {}, {}
+    if expanded then
+        for _, block in ipairs(LR.GetVariantBlocks(gameId).blocks) do
+            st.open[block.id] = true
+            if block.group then st.groups[block.group] = true end
+        end
+    end
+    Rerender(gameId)
+end
+
+local function CreateHeaderPool()
+    local poolParentRef = nil
+    return ArcadiaNexus.UI.FramePool.New({
+        name = "Leaderboard.VariantHeaders",
+        create = function(poolParent)
+            poolParentRef = poolParent
+            local h = CreateFrame("Button", nil, poolParent)
+            h._bar = ArcadiaNexus.UI.CreateRedBar(h)
+            h._icon = h:CreateTexture(nil, "ARTWORK")
+            h._icon:SetSize(14, 14)
+            h._label = h:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            h._value = h:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            h._value:SetPoint("RIGHT", h, "RIGHT", -ROW_INDENT, 0)
+            h._value:SetJustifyH("RIGHT")
+            ArcadiaNexus.UI.CreateGoldHover(h, 3, 4, 3, 2)
+            h:SetScript("OnClick", function(self)
+                if not self._gameId then return end
+                if self._groupId then
+                    LB.SetGroupExpanded(self._gameId, self._groupId, not LB.IsGroupExpanded(self._gameId, self._groupId))
+                elseif self._variantId then
+                    LB.SetExpanded(self._gameId, self._variantId, not LB.IsExpanded(self._gameId, self._variantId))
+                end
+            end)
+            h:SetScript("OnEnter", function(self)
+                local UI = ArcadiaNexus.UI
+                if UI.ShowFrameTooltip then UI.ShowFrameTooltip(self, self._label:GetText(), L("lb_toggle_tt")) end
+            end)
+            h:SetScript("OnLeave", function()
+                local UI = ArcadiaNexus.UI
+                if UI.HideFrameTooltip then UI.HideFrameTooltip() end
+            end)
+            return h
+        end,
+        onRelease = function(h)
+            h:Hide()
+            h:ClearAllPoints()
+            h._gameId, h._variantId, h._groupId = nil, nil, nil
+            if poolParentRef then h:SetParent(poolParentRef) end
+        end,
+    })
+end
+
+--- Kopf für einen Modus (`item` = Block) oder eine Gruppe (`item.isGroup`). Erste Ebene: Name groß in der Mitte wie
+--- in WoW. Modus in einer Gruppe (`isMember`): schwächerer Balken, Name links eingerückt.
+local function MakeHeader(parent, yOffset, isMember, gameId, item, labelKey, expanded, hasData, summary)
+    if not _headerPool then _headerPool = CreateHeaderPool() end
+    local h = _headerPool:Acquire({})
+    h:SetParent(parent)
+    h:ClearAllPoints()
+    h:SetPoint("TOPLEFT",  parent, "TOPLEFT",  PAD,  -yOffset)
+    h:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -PAD, -yOffset)
+    h:SetHeight(HEADER_HEIGHT)
+    local parentLevel = (parent.GetFrameLevel and parent:GetFrameLevel()) or 1
+    h:SetFrameLevel(parentLevel + 3)
+    h._gameId = gameId
+    if item.isGroup then
+        h._groupId, h._variantId = item.id, nil
+    else
+        h._groupId, h._variantId = nil, item.id
+    end
+    for _, part in ipairs(h._bar) do part:SetAlpha(isMember and 0.6 or 1) end
+    h._icon:ClearAllPoints()
+    h._icon:SetPoint("LEFT", h, "LEFT", ROW_INDENT + (isMember and MEMBER_INDENT or 0), -1)
+    ArcadiaNexus.UI.SetPlusMinus(h._icon, expanded)
+    h._label:ClearAllPoints()
+    if isMember then
+        h._label:SetFontObject("GameFontNormal")
+        h._label:SetPoint("LEFT", h._icon, "RIGHT", 6, 0)
+    else
+        h._label:SetFontObject("GameFontNormalLarge")
+        h._label:SetPoint("CENTER", h, "CENTER", 0, -1)
+    end
+    h._label:SetText(L(labelKey, gameId))
+    SetColor(h._label, hasData and TITLE_COLOR or EMPTY_COLOR)
+    h._value:SetText(summary or (hasData and "" or EMPTY_VALUE))
+    SetColor(h._value, summary and RANK_COLORS[1] or EMPTY_COLOR)
+    h:Show()
+    return h
+end
+
+function LB._EnsureToggleAllButton(parent)
+    if LB._toggleAllBtn then return LB._toggleAllBtn end
+    local UI = ArcadiaNexus.UI
+    if not (UI and UI.CreateButton) then return nil end
+    local btn = UI.CreateButton(parent, L("lb_expand_all"), 160, TOOLBAR_HEIGHT)
+    btn:SetScript("OnClick", function(self)
+        if self._gameId then LB.ExpandAll(self._gameId, not self._allOpen) end
+    end)
+    btn:Hide()
+    LB._toggleAllBtn = btn
+    return btn
+end
+
+--- Braucht eine Sektion unter einem Modus-Kopf einen eigenen Titel? Top-Listen immer. Statistik nicht, wenn sie allein
+--- unter dem Kopf steht oder ihre einzige Zeile genauso heißt („Gespielt“ / „Gespielt“).
+local function NeedsTitle(section, sections, gameId)
+    if section.type ~= "stats" then return true end
+    if #sections == 1 then return false end
+    local rows = section.rows or {}
+    return not (#rows == 1 and L(rows[1].labelKey or rows[1].id or "", gameId) == L(section.titleKey or "lb_played", gameId))
+end
+
+--- Die Sektionen einer Variante ab `yOff` zeichnen; gibt das neue yOff zurück.
+--- `underHeader`: Die Zeilen gehören zum Modus-Kopf direkt darüber. Sonst bekommt jede Sektion einen eigenen Balken.
+local function RenderSections(sc, gameId, sections, diffId, SM, yOff, underHeader, indent)
+    local entry = GetScoreEntry(SM, gameId, diffId)
+    local stripe = 0
+    for _, section in ipairs(sections) do
+        if not (section.hideIfEmpty and #(entry[section.field or "highscores"] or {}) == 0) then
+            local box = MakeBox(sc, yOff)
+            local view = { box = box, y = 0, stripe = stripe, indent = indent }
+            local title = box._title
+            if not underHeader then
+                for _, part in ipairs(box._bar) do part:Show() end
+                title:SetFontObject("GameFontNormalLarge")
+                title:SetPoint("CENTER", box, "TOP", 0, -HEADER_HEIGHT / 2 - 1)
+                view.y = HEADER_HEIGHT
+            elseif NeedsTitle(section, sections, gameId) then
+                title:SetFontObject("GameFontNormal")
+                title:SetPoint("LEFT", box, "TOPLEFT", ROW_INDENT + indent, -SUBTITLE_HEIGHT / 2)
+                view.y = SUBTITLE_HEIGHT
+            end
+            if view.y > 0 then
+                title:SetText(L(section.titleKey or "lb_played", gameId))
+                SetColor(title, TITLE_COLOR)
+                title:Show()
+                view.stripe = 0
+            end
+
+            if section.type == "top_scores" then
+                RenderTopScores(view, section, entry)
+            elseif section.type == "stats" then
+                RenderStats(view, section, entry, gameId)
+            end
+            box:SetHeight(math.max(view.y, 1))
+            stripe = view.stripe
+            yOff = yOff + view.y + (underHeader and 0 or BLOCK_GAP)
+        end
+    end
+    return yOff
+end
 
 function LB.ShowGame(gameId)
     local sc = EnsureScrollFrame()
@@ -485,73 +609,110 @@ function LB.ShowGame(gameId)
 
     ClearView()
     ApplyGameLogo(gameId)
+    _shownGame = gameId
 
     local SM = ArcadiaNexus.ScoreManager
     if not SM then return end
 
     local schema = LR and LR.GetSchema(gameId)
     if not schema or not schema.sections or #schema.sections == 0 then
-        local hint = MakeBox(sc, 8, 60)
+        local hint = MakeBox(sc, PAD)
+        hint:SetHeight(60)
         local lbl = hint._title
-        lbl:ClearAllPoints()
-        lbl:SetPoint("CENTER")
+        lbl:SetFontObject("GameFontNormal")
+        lbl:SetPoint("CENTER", hint, "CENTER", 0, 0)
         lbl:SetText(L("lb_no_data"))
-        lbl:SetTextColor(0.55, 0.50, 0.40)
+        SetColor(lbl, TITLE_COLOR)
         lbl:Show()
         sc:SetHeight(76)
         UpdateScrollbar(76)
         return
     end
 
-    local diffs = schema.difficulties
-    local PAD   = 8
     local yOff  = PAD
+    local vb    = LR.GetVariantBlocks(gameId)
 
-    for _, section in ipairs(schema.sections) do
-        local secDiffs = SectionDiffs(section, diffs)
-        local diffCount = SectionDiffCount(section, diffs)
-        local boxHeight
-        if section.type == "top_scores" then
-            boxHeight = CalcTopScoresHeight(section, diffCount)
-        elseif section.type == "stats" then
-            boxHeight = CalcStatsHeight(section, diffCount)
-        else
-            boxHeight = 0
+    -- Sektionen ohne Modus (scope = "global") stehen immer offen oben.
+    if #vb.globals > 0 then
+        yOff = RenderSections(sc, gameId, vb.globals, "_global", SM, yOff, false, 0)
+    end
+
+    if #vb.blocks == 1 then
+        -- Ein Modus (E-BR4): kein Aufklappen, jede Sektion mit eigenem Balken.
+        yOff = RenderSections(sc, gameId, vb.blocks[1].sections, vb.blocks[1].id, SM, yOff, false, 0) + PAD - BLOCK_GAP
+    elseif #vb.blocks > 1 then
+        ApplyDefaultState(SM, gameId, vb.blocks)
+        local allOpen = true
+        for _, block in ipairs(vb.blocks) do
+            if not LB.IsExpanded(gameId, block.id) then allOpen = false end
+            if block.group and not LB.IsGroupExpanded(gameId, block.group) then allOpen = false end
         end
 
-        if section.hideIfEmpty then
-            local hasData = false
-            for _, diff in ipairs(secDiffs) do
-                local entry = GetScoreEntry(SM, gameId, diff.id)
-                if #(entry[section.field or "highscores"] or {}) > 0 then hasData = true end
+        local toggleBtn = LB._EnsureToggleAllButton(sc)
+        if toggleBtn then
+            toggleBtn._gameId, toggleBtn._allOpen = gameId, allOpen
+            toggleBtn:SetLabel(L(allOpen and "lb_collapse_all" or "lb_expand_all"))
+            toggleBtn:ClearAllPoints()
+            toggleBtn:SetPoint("TOPRIGHT", sc, "TOPRIGHT", -PAD, -yOff)
+            toggleBtn:Show()
+            yOff = yOff + TOOLBAR_HEIGHT + PAD
+        end
+
+        -- Ein Modus: Kopf + bei offenem Zustand direkt darunter seine Zeilen.
+        local function RenderBlock(block, isMember, labelKey)
+            local expanded = LB.IsExpanded(gameId, block.id)
+            local hasData = BlockHasData(SM, gameId, block)
+            MakeHeader(sc, yOff, isMember, gameId, block, labelKey, expanded, hasData, BlockSummary(SM, gameId, block))
+            yOff = yOff + HEADER_HEIGHT
+            if expanded then
+                yOff = RenderSections(sc, gameId, block.sections, block.id, SM, yOff, true, isMember and MEMBER_INDENT or 0)
+                yOff = yOff + BLOCK_GAP
+            else
+                yOff = yOff + HEADER_GAP
             end
-            if not hasData then boxHeight = 0 end
         end
-        if boxHeight > 0 then
-            local box = MakeBox(sc, yOff, boxHeight)
-            box._gameId = gameId
 
-            local title = box._title
-            title:ClearAllPoints()
-            title:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -8)
-            title:SetText(L(section.titleKey or "lb_played", gameId))
-            title:SetTextColor(1.00, 0.82, 0.00)
-            title:Show()
-
-            if section.type == "top_scores" then
-                RenderTopScores(box, section, gameId, secDiffs, SM)
-            elseif section.type == "stats" then
-                RenderStats(box, section, gameId, secDiffs, SM)
+        for _, item in ipairs(vb.items) do
+            if item.isGroup then
+                local expanded = LB.IsGroupExpanded(gameId, item.id)
+                local hasData = false
+                for _, block in ipairs(item.blocks) do
+                    if BlockHasData(SM, gameId, block) then hasData = true; break end
+                end
+                MakeHeader(sc, yOff, false, gameId, item, item.labelKey, expanded, hasData, nil)
+                yOff = yOff + HEADER_HEIGHT + HEADER_GAP
+                if expanded then
+                    for _, block in ipairs(item.blocks) do
+                        RenderBlock(block, true, block.memberLabelKey or block.labelKey)
+                    end
+                    yOff = yOff + BLOCK_GAP
+                end
+            else
+                RenderBlock(item, false, item.labelKey)
             end
-
-            yOff = yOff + boxHeight + PAD
         end
+        yOff = yOff + PAD - HEADER_GAP
+    end
+
+    -- Bestenliste dieses Spiels zurücksetzen (Roadmap 1.5, Abschnitt 8): nur mit Einträgen, nicht im laufenden Spiel.
+    local resetBtn = LB._EnsureResetButton(sc)
+    local SS = ArcadiaNexus.StatsStore
+    if resetBtn and SS and SS.HasGameLeaderboard and SS.HasGameLeaderboard(gameId) then
+        resetBtn._gameId = gameId
+        resetBtn:ClearAllPoints()
+        resetBtn:SetPoint("TOPRIGHT", sc, "TOPRIGHT", -PAD, -yOff)
+        local LCm = ArcadiaNexus.Lifecycle
+        local running = LCm and LCm.GetActiveGame and LCm:GetActiveGame() == gameId
+        if running then resetBtn:Disable() else resetBtn:Enable() end
+        resetBtn:Show()
+        yOff = yOff + 24 + PAD
+    elseif resetBtn then
+        resetBtn:Hide()
     end
 
     local contentH = math.max(yOff, 1)
     sc:SetHeight(contentH)
     UpdateScrollbar(contentH)
-    if _bgLogo and _bgLogo.Center then _bgLogo:Center() end
 end
 
 -- ============================================================
@@ -559,17 +720,17 @@ end
 -- ============================================================
 
 local function RegisterLBTabListener()
-    if not _G.NexusTabs or not _G.NexusTabs.OnTabChanged then return end
-    NexusTabs.OnTabChanged(function(newTab)
+    if not ArcadiaNexus.UI.Tabs or not ArcadiaNexus.UI.Tabs.OnTabChanged then return end
+    ArcadiaNexus.UI.Tabs.OnTabChanged(function(newTab)
         if newTab ~= "SCOREBOARD" then return end
-        local gameId = NexusTabState and NexusTabState.activeScoreGame
+        local gameId = ArcadiaNexus.UI.GetActiveScoreGame and ArcadiaNexus.UI.GetActiveScoreGame()
         if gameId then
             LB.ShowGame(gameId)
         end
     end)
 end
 
-if _G.NexusTabs and _G.NexusTabs.OnTabChanged then
+if ArcadiaNexus.UI.Tabs and ArcadiaNexus.UI.Tabs.OnTabChanged then
     RegisterLBTabListener()
 else
     local _lbInitF = CreateFrame("Frame")

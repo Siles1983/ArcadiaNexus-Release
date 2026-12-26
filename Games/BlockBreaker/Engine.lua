@@ -1,14 +1,15 @@
 -- BlockBreaker: session-owned run, full world saves and separate transitions.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 A.BB_Engine={state="IDLE",gameState=nil,_sessionId=nil,_generation=0}
 local E=A.BB_Engine
 local GAME_ID="BLOCKBREAKER"
 local loop=A.GameLoop.Create("ArcadiaNexus_BB_LoopFrame")
 local SND_PATH      = "Interface\\AddOns\\ArcadiaNexus\\Games\\BlockBreaker\\assets\\sounds\\"
-local SND_BLOCK_HIT = SND_PATH .. "block_hit.wav"
-local SND_PADDLE    = SND_PATH .. "paddle_side_hit.wav"
-local SND_POWERUP   = SND_PATH .. "power_up.wav"
-local SND_WALL_HIT  = SND_PATH .. "wall_hit.wav"
+local SND_BLOCK_HIT = SND_PATH .. "block_hit.ogg"
+local SND_PADDLE    = SND_PATH .. "paddle_side_hit.ogg"
+local SND_POWERUP   = SND_PATH .. "power_up.ogg"
+local SND_WALL_HIT  = SND_PATH .. "wall_hit.ogg"
 
 -- SOUNDKIT-IDs für Sounds ohne eigene Datei
 local SND_LIFELOST = 847   -- INTERFACE_SOUND_LOST_TARGET_UNIT
@@ -38,23 +39,34 @@ function E:_StartLoop()
     loop:Start(function(dt) E:_Tick(dt) end,{stateCheck=function() return E.state=="PLAYING" or E.state=="RESPAWNING" or E.state=="LEVEL_CLEAR" end})
 end
 function E:_StopLoop() loop:Stop() end
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, P2).
+function E:DialogOpen()
+    local UI = A.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+
 function E:_NeutralizeInput()
     A.BB_Logic:Neutralize(self.gameState)
     self._blocked=self._blocked or {}
     for key,down in pairs(self._held or {}) do if down then self._blocked[key]=true end end
-    if math.abs(self._padX or 0)>0.35 then self._axisBlocked=true end
 end
 function E:_Book(gs)
     if gs.devPlaytest or self._booking then return end
-    local result=gs.runResult or (gs.runClosed and not gs.legacyCompleted and "LOSS") or "STATS"
-    local data={gameId=GAME_ID,difficulty=gs.difficulty,ruleVersion=2,layoutVersion=2,runId=gs.runId,
-        score=gs.score,result=result,closed=gs.runClosed==true,legacyCompleted=gs.legacyCompleted==true,
+    local result=gs.runResult or (gs.runClosed and "LOSS") or "STATS"
+    local data={gameId=GAME_ID,difficulty=gs.difficulty,ruleVersion=A.BB_Logic.SAVE_VERSION,layoutVersion=A.BB_Logic.SAVE_VERSION,runId=gs.runId,
+        score=gs.score,result=result,closed=gs.runClosed==true,
         stats={levelReached=gs.level,maxCombo=gs.maxCombo,clearedLevel=gs.clearedLevel,
             stagesCleared=gs.stagesCleared,regularCleared=gs.regularCleared},levelPerformance=gs.levelPerformance}
     local S=A.BB_Settings
-    S:SavePending(data); self._booking=true
+    -- Spielende: Spielstand erst löschen, wenn das Ergebnis gesichert oder gebucht ist (Roadmap 1.25, Schritt 2).
+    local terminal=(gs.runClosed or gs.phase=="GAMEOVER") and not gs.practice
+    local slot=self.activeSlot
+    local saved=S:SavePending(data)
+    if terminal and saved then S:ClearProgress(slot) end
+    self._booking=true
     A.Engine:Emit("GAME_RESULT",data); self._booking=nil
-    if data.processed then S:ClearPending(gs.runId) end
+    if data.processed then S:ClearPending(gs.runId); if terminal and not saved then S:ClearProgress(slot) end
+    elseif terminal and not saved and GH_LogError then GH_LogError("BlockBreaker","Ergebnis nicht gesichert, Spielstand bleibt erhalten") end
     gs.resultData=data
 end
 function E:RetryPending()
@@ -67,9 +79,9 @@ end
 function E:_Save()
     local gs=self.gameState
     if not gs or gs.devPlaytest or gs.practice then return end
-    local S=A.BB_Settings
-    if gs.runClosed or gs.phase=="GAMEOVER" then S:ClearProgress(self.activeSlot)
-    else S:SaveProgress(gs,self.activeSlot,self.state) end
+    -- Spielende: das Löschen übernimmt _Book, sobald das Ergebnis gesichert ist.
+    if gs.runClosed or gs.phase=="GAMEOVER" then return end
+    A.BB_Settings:SaveProgress(gs,self.activeSlot,self.state)
 end
 local function ReceiptAllows(gs)
     local receipt=gs.runId and A.LocalResults:GetReceipt(gs.runId)
@@ -84,13 +96,11 @@ function E:OpenRunMap(slot)
     slot=tonumber(slot)
     if not slot or slot%1~=0 or slot<1 or slot>S.MAX_SLOTS then return false end
     local raw=S:LoadSlot(slot)
-    local overview=L:RunOverview(raw,S:Get("difficulty"))
+    local overview=L:RunOverview(raw)
     if not overview then return false end
-    if raw.version then
-        local gs=L:Restore(raw)
-        if not A.LocalResults:GetSerial(GAME_ID,gs.runId) or not ReceiptAllows(gs)
-            or L:_EffectiveSpeed(gs)>=math.huge then return false end
-    end
+    local runState=L:Restore(raw)
+    if not A.LocalResults:GetSerial(GAME_ID,runState.runId) or not ReceiptAllows(runState)
+        or L:_EffectiveSpeed(runState)>=math.huge then return false end
     self._runMap=overview; self._mapSource=raw; self._mapSlot=slot
     self.state="MAP"; Call("ShowRunMap",overview); return true
 end
@@ -197,18 +207,13 @@ function E:StartGame(config,resumeSaved)
     local diff=save and (save.difficulty or save.diff) or config.difficulty or S:Get("difficulty")
     if not L.DIFFICULTY_DEFS[diff] then return false end
     local gs
-    if save and save.version then
+    if save then
+        -- Altstände ohne version (1.2.x) werden nicht mehr fortgesetzt (Altformate Stufe B).
+        if not save.version then return false end
         gs=L:Restore(save)
         if not gs or not A.LocalResults:GetSerial(GAME_ID,gs.runId) then return false end
     else
-        if save then
-            local function integer(n) return type(n)=="number" and n>=0 and n<math.huge and n%1==0 end
-            if not integer(save.level) or save.level<1 or not integer(save.score or 0)
-                or not integer(save.lives) or save.lives<1 or save.lives>5
-                or save.completed~=nil and type(save.completed)~="boolean" then return false end
-            save.level=save.level+(save.completed and 1 or 0)
-        end
-        gs=L:NewState(diff,save); L:ParseLevel(gs,gs.level); L:ResetBall(gs)
+        gs=L:NewState(diff); L:ParseLevel(gs,gs.level); L:ResetBall(gs)
     end
     if L:_EffectiveSpeed(gs)>=math.huge then return false end
     self:RetryPending()
@@ -221,7 +226,7 @@ function E:StartGame(config,resumeSaved)
     self.activeSlot=slot; S:SetActiveSlot(slot)
     gs.runId=gs.runId or A.LocalResults:NewRun(GAME_ID)
     gs.highScore=A.ScoreManager:GetBestScore(GAME_ID,diff)
-    self.gameState=gs; self.state=save and save.version==2 and save.engineState or gs.phase
+    self.gameState=gs; self.state=save and save.engineState or gs.phase
     local gen=self._generation
     self:_Save(); Call("OnGameStarted",gs)
     if self.gameState~=gs or self._generation~=gen then return true end
@@ -255,8 +260,7 @@ function E:_BeginLevelClear()
         A.BB_Settings:NoteLevelTime(self.activeSlot,gs.level,gs.levelPerformance.elapsedMs)
     end
     if gs.practice then return end
-    if gs.regularCleared==100 then gs.runResult="WIN"
-    elseif gs.legacyContinuation and gs.level==100 then gs.legacyCompleted=true end
+    if gs.regularCleared==100 then gs.runResult="WIN" end
     self:_Save(); self:_Book(gs)
 end
 function E:_HandleLevelWin()
@@ -303,6 +307,7 @@ end
 function E:_Tick(dt)
     local gs=self.gameState
     if not gs or self.state=="PAUSED" or self.state=="IDLE" or self.state=="GAMEOVER" then return end
+    if self:DialogOpen() then self:_NeutralizeInput(); return end
     local gen=self._generation
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput() end
     if self.state~="PLAYING" then
@@ -330,12 +335,18 @@ function E:_Tick(dt)
     for _,act in ipairs(actions) do
         if act.type=="bounce_wall" then PlayBBFile(S,"soundOnBounce",SND_PADDLE); Call("OnWallHit",act.side,gs)
         elseif act.type=="bounce_paddle" then PlayBBFile(S,"soundOnBounce",SND_PADDLE); Call("OnPaddleHit",gs)
-        elseif act.type=="break_block" then PlayBBFile(S,"soundOnBreak",SND_BLOCK_HIT); Call("OnBlockBroken",act.row,act.col,act.blockType,gs,act.points)
+        elseif act.type=="break_block" then
+            if act.wave==0 then PlayBBFile(S,"soundOnBreak",SND_BLOCK_HIT) end   -- eine Sprengung klingt einmal, nicht je Block
+            Call("OnBlockBroken",act,gs)
+        elseif act.type=="blast" then if act.wave==0 then PlayBBFile(S,"soundOnBreak",SND_WALL_HIT) end; Call("OnBlast",act,gs)
+        elseif act.type=="gate_open" then PlayBBFile(S,"soundOnBreak",SND_POWERUP); Call("OnGateOpen",gs)
         elseif act.type=="damage_block" then PlayBBFile(S,"soundOnBreak",SND_WALL_HIT); Call("OnBlockDamaged",act.row,act.col,act.newTyp,gs)
         elseif act.type=="powerup_drop" then Call("OnPowerUpDropped",act.puType,act.x,act.y,gs)
         elseif act.type=="powerup_collect" then PlayBBFile(S,"soundOnPowerUp",SND_POWERUP); Call("OnPowerUpCollected",act.puType,gs)
         elseif act.type=="powerup_expired" then Call("OnPowerUpExpired",act.puType,gs)
-        elseif act.type=="life_lost" then PlayBBSound(S,"soundOnLifeLost",SND_LIFELOST); if S:Get("screenFlash") then Call("FlashScreen",1,0.1,0.1) end end
+        elseif act.type=="life_lost" then PlayBBSound(S,"soundOnLifeLost",SND_LIFELOST); if S:Get("screenFlash") then Call("FlashScreen",1,0.1,0.1) end; Call("OnLifeLost",gs)
+        -- Letzter Ball verloren: Level neu mit 1 Ball. Sofort sichern, dann Feld neu aufbauen.
+        elseif act.type=="level_restart" then self:_Save(); Call("OnLevelAdvanced",gs) end
         if self.gameState~=gs or self._generation~=gen then return end
     end
     Call("UpdatePhysics",gs,dt)
@@ -350,11 +361,8 @@ function E:HandleKey(key)
     if key=="LEFT_UP" or key=="RIGHT_UP" then
         if gs then gs[key=="LEFT_UP" and "keyLeft" or "keyRight"]=false end; return
     end
-    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput(); return end
-    if key=="DEBUG" then
-        if not (A.IsDevMode and A.IsDevMode()) then return end
-        local S=A.BB_Settings; S:Set("debugOverlay",not S:Get("debugOverlay")); Call("RefreshDevOverlay"); return
-    elseif key=="PAUSE" then if self.state=="PAUSED" then self:Resume() else self:Pause() end; return
+    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() or self:DialogOpen() then self:_NeutralizeInput(); return end
+    if key=="PAUSE" then if self.state=="PAUSED" then self:Resume() else self:Pause() end; return
     elseif key=="EXIT" then self:StopGame(); return end
     if self.state~="PLAYING" or not gs then return end
     if key=="LEFT_DOWN" then gs.keyLeft=true
@@ -365,7 +373,7 @@ function E:HandleKeyDown(key)
     self._held,self._blocked=self._held or {},self._blocked or {}
     if self._held[key] then return end
     self._held[key]=true; if self._blocked[key] then return end
-    local command=({A="LEFT_DOWN",LEFT="LEFT_DOWN",D="RIGHT_DOWN",RIGHT="RIGHT_DOWN",P="PAUSE",ESCAPE="EXIT",F8="DEBUG"})[key]
+    local command=({A="LEFT_DOWN",LEFT="LEFT_DOWN",D="RIGHT_DOWN",RIGHT="RIGHT_DOWN",P="PAUSE",ESCAPE="EXIT"})[key]
     if key=="SPACE" then command=self.state=="PLAYING" and self.gameState and self.gameState.ballDocked and "LAUNCH" or "PAUSE" end
     if command then self:HandleKey(command) end
 end
@@ -373,39 +381,21 @@ function E:HandleKeyUp(key)
     self._held,self._blocked=self._held or {},self._blocked or {}; self._held[key]=nil; self._blocked[key]=nil
     if key=="A" or key=="LEFT" then self:HandleKey("LEFT_UP") elseif key=="D" or key=="RIGHT" then self:HandleKey("RIGHT_UP") end
 end
-function E:HandlePadButton(btn,pressed)
-    local key=({PADLEFT="LEFT",PADRIGHT="RIGHT",PAD1="SPACE",PAD4="P",PADFORWARD="P"})[btn]
-    if not key then return end
-    key="PAD:"..key
-    if not pressed then self:HandleKeyUp(key); if btn=="PADLEFT" then self:HandleKey("LEFT_UP") elseif btn=="PADRIGHT" then self:HandleKey("RIGHT_UP") end; return end
-    self._held,self._blocked=self._held or {},self._blocked or {}
-    if self._held[key] then return end
-    self._held[key]=true; if self._blocked[key] then return end
-    if btn=="PADLEFT" then self:HandleKey("LEFT_DOWN") elseif btn=="PADRIGHT" then self:HandleKey("RIGHT_DOWN")
-    elseif btn=="PAD1" then self:HandleKey("LAUNCH") else self:HandleKey("PAUSE") end
-end
-function E:HandlePadAxis(x,dz)
-    dz=dz or 0.35; self._padX=x
-    if math.abs(x)<=dz then self._axisBlocked=nil end
-    if self._axisBlocked then return end
-    for key,down in pairs({LEFT=x < -dz,RIGHT=x > dz}) do
-        local token="AXIS:"..key; self._held=self._held or {}; self._blocked=self._blocked or {}
-        if not down then self._held[token]=nil; self._blocked[token]=nil; self:HandleKey(key.."_UP")
-        elseif not self._held[token] then self._held[token]=true; if not self._blocked[token] then self:HandleKey(key.."_DOWN") end end
-    end
-end
 function E:_MarkDevPlaytest()
     local gs=self.gameState
     if not gs or gs.devPlaytest then return end
     self:_Save(); gs.devPlaytest=true
 end
-function E:DevGoToLevel(level)
+-- Einstiegspunkte für die Dev-Leiste im Dev-Addon (PLAN_DEVMODE Schritt 7): Schranke IsDevMode und Schutz
+-- devPlaytest bleiben hier im Spiel, damit nach einem Dev-Eingriff nichts gebucht wird.
+-- def: Entwurf aus /angbbedit { level, name_de, name_en, rows } statt des Kampagnenlevels.
+function E:DevGoToLevel(level,def)
     if not (A.IsDevMode and A.IsDevMode()) then return false end
     level=tonumber(level)
     if not level or level%1~=0 or level<1 or level>100 or not A.BB_Levels[level] then return false end
     local old=self.gameState; local diff=old and old.difficulty or A.BB_Settings:Get("difficulty")
     self:SaveAndPause()
-    local gs=A.BB_Logic:NewState(diff); gs.level=level; gs.devPlaytest=true; gs.highScore=0
+    local gs=A.BB_Logic:NewState(diff); gs.level=level; gs.levelDef=def; gs.devPlaytest=true; gs.highScore=0
     A.BB_Logic:ParseLevel(gs,level); A.BB_Logic:ResetBall(gs)
     local sid=A.Lifecycle:ClaimRestart(GAME_ID,self._sessionId)
     if not sid then return false end

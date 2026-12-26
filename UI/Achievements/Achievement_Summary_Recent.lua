@@ -266,8 +266,7 @@ local function ConfigureRecentRow(row, entry, parent, yOff, rowW)
     row._label:SetText(entry.groupTitle)
 
     if entry.timestamp and entry.timestamp > 0 then
-        local d = date("*t", entry.timestamp)
-        row._dateLbl:SetText(string.format("%02d.%02d.%02d", d.day, d.month, d.year % 100))
+        row._dateLbl:SetText(ArcadiaNexus.Format.Date(entry.timestamp))
         row._dateLbl:Show()
     else
         row._dateLbl:Hide()

@@ -4,6 +4,7 @@
 --  catID: "BLACKJACK"
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RegisterLocale("BLACKJACK", "deDE", {
     action_phase = "Während Austeilen oder Dealerzug sind Aktionen gesperrt.",
     action_insurance_closed = "Versicherung nur bei offenem Angebot gegen Dealer-Ass.",
@@ -20,8 +21,6 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "deDE", {
     below_minimum = "Unter Mindesteinsatz 25",
     lb_table = "Vier-Deck-Tisch",
     lb_rounds = "Abgeschlossene Runden",
-    lb_legacy_sessions = "Frühere Sitzungen",
-    lb_legacy_capital = "Früheres Kapital",
     state_dealing = "Karten werden ausgeteilt...",
     state_round_result = "Rundenergebnis",
     state_result_pending = "Ergebnisbuchung ausstehend",
@@ -30,7 +29,7 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "deDE", {
     slot_invalid = "Ungültiger Spielstand",
     guide_10 = "Dealer hält auf Soft 17 und prüft Blackjack vor Spieleraktionen (bei Ass nach Versicherung).",
     guide_11 = "Geteilte Asse: je nur eine Karte. Split-21 ist kein natürlicher Blackjack; kein erneutes Teilen.",
-    guide_12 = "Start öffnet drei Slots, jeder mit eigenem Kapital. Neue Partie: 100 Chips. Beenden speichert.",
+    guide_12 = "Ein Spielstand hält Kapital und Partie. Neue Partie: 100 Chips. Beenden speichert.",
     guide_13 = "Neue Runde bleibt am selben Tisch. Netto aus allen Händen + Versicherung: Gewinn/Verlust/Unentschieden.",
     action_unavailable = "Während Austeilen, Dealerzug oder Versicherung gesperrt; sonst aktive Hand, Kartenanzahl und Kapital prüfen.",
     tip_hit = "Weitere Karte zur aktiven Hand ziehen.",
@@ -38,34 +37,26 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "deDE", {
     tip_double = "Mit zwei Karten Einsatz dieser Hand verdoppeln, genau eine Karte ziehen.",
     tip_split = "Gleiche Ränge einmal teilen; zusätzlicher Einsatz für zweite Hand.",
     tip_insurance = "Halber Haupteinsatz als Nebenwette auf Dealer-Blackjack.",
-    game_title          = "Blackjack",
 
     -- HUD / Labels
     lbl_capital         = "Kapital",
     lbl_bet             = "Einsatz",
-    lbl_ai_opponents    = "Mitspieler",
-    lbl_dealer          = "Dealer",
     lbl_player          = "Spieler",
     lbl_theme           = "Karten-Theme",
     lbl_card_backs      = "Kartenrückseiten:",
     lbl_gold            = "Chips",
-    lbl_hidden          = "??",
 
     -- Buttons
     btn_hit             = "Karte",
     btn_stand           = "Halten",
-    btn_double          = "x2",
+    btn_double          = "Verdoppeln",
     btn_split           = "Teilen",
-    btn_insurance       = "Vers.",
+    btn_insurance       = "Versicherung",
+    btn_insure          = "Versichern (%s)",
     btn_new_round       = "Neue Runde",
     btn_exit            = "Beenden",
     btn_start           = "Spiel starten",
     btn_deal            = "Karten geben",
-
-    -- Schwierigkeiten
-    diff_easy           = "Einfach",
-    diff_normal         = "Normal",
-    diff_hard           = "Schwer",
 
     -- Mitspieler Dropdown
     ai_0                = "0 Mitspieler",
@@ -73,9 +64,9 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "deDE", {
     ai_2                = "2 Mitspieler",
 
     -- Zustände
-    state_idle          = "Tischpartie wählen",
     state_betting       = "Einsatz setzen",
     state_playing       = "Dein Zug",
+    state_insurance     = "Versicherung?",
     state_dealer_turn   = "Dealer zieht...",
     state_gameover      = "Bankrott!",
 
@@ -85,7 +76,6 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "deDE", {
     result_lose         = "Verloren!",
     result_bust         = "Überkauft!",
     result_push         = "Unentschieden",
-    result_insurance    = "Versicherung greift!",
 
     -- Themes
     theme_neutral       = "Classic",
@@ -116,9 +106,6 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "deDE", {
     guide_7             = "Versicherung: bei Dealer-Ass, halber Haupteinsatz, zahlt bei Dealer-Blackjack 2:1 separat.",
     guide_8             = "Natürlicher Blackjack: ursprüngliche Zweikartenhand mit Ass + 10-Wert, zahlt 3:2.",
     guide_9             = "Mindesteinsatz 25 Chips. Unter 25 endet die Tischpartie; kein automatisches Auffüllen.",
-
-    -- Reset
-    btn_reset           = "Reset",
 })
 
 ArcadiaNexus.RegisterLocale("BLACKJACK", "enUS", {
@@ -137,8 +124,6 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "enUS", {
     below_minimum = "Below minimum bet 25",
     lb_table = "Four-deck table",
     lb_rounds = "Completed rounds",
-    lb_legacy_sessions = "Earlier sessions",
-    lb_legacy_capital = "Earlier capital",
     state_dealing = "Dealing cards...",
     state_round_result = "Round result",
     state_result_pending = "Result booking pending",
@@ -147,7 +132,7 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "enUS", {
     slot_invalid = "Invalid save",
     guide_10 = "Dealer stands on soft 17 and checks Blackjack before player actions (after insurance against Ace).",
     guide_11 = "Split Aces: one card each. Split 21 is ordinary 21; no re-splitting.",
-    guide_12 = "Start opens three slots, each with its own capital. New table: 100 chips. Exit saves.",
+    guide_12 = "One save keeps capital and table. New table: 100 chips. Exit saves.",
     guide_13 = "New Round keeps the same table. Net across all hands + insurance determines win/loss/draw.",
     action_unavailable = "Locked during deal, dealer turn or insurance; otherwise check active hand, card count and capital.",
     tip_hit = "Draw another card for the active hand.",
@@ -155,18 +140,14 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "enUS", {
     tip_double = "With two cards, double this hand only and draw one card.",
     tip_split = "Split equal ranks once; pay a second hand bet.",
     tip_insurance = "Half the main bet as a separate bet on dealer Blackjack.",
-    game_title          = "Blackjack",
 
     -- HUD / Labels
     lbl_capital         = "Capital",
     lbl_bet             = "Bet",
-    lbl_ai_opponents    = "Table Players",
-    lbl_dealer          = "Dealer",
     lbl_player          = "Player",
     lbl_theme           = "Card Theme",
     lbl_card_backs      = "Card backs:",
     lbl_gold            = "Chips",
-    lbl_hidden          = "??",
 
     -- Buttons
     btn_hit             = "Hit",
@@ -174,15 +155,11 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "enUS", {
     btn_double          = "Double",
     btn_split           = "Split",
     btn_insurance       = "Insurance",
+    btn_insure          = "Insure (%s)",
     btn_new_round       = "New Round",
     btn_exit            = "Exit",
     btn_start           = "Start Game",
     btn_deal            = "Deal",
-
-    -- Schwierigkeiten
-    diff_easy           = "Easy",
-    diff_normal         = "Normal",
-    diff_hard           = "Hard",
 
     -- Mitspieler Dropdown
     ai_0                = "0 Table Players",
@@ -190,9 +167,9 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "enUS", {
     ai_2                = "2 Table Players",
 
     -- Zustände
-    state_idle          = "Choose Table Save",
     state_betting       = "Place Your Bet",
     state_playing       = "Your Turn",
+    state_insurance     = "Insurance?",
     state_dealer_turn   = "Dealer's Turn...",
     state_gameover      = "Bankrupt!",
 
@@ -202,7 +179,6 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "enUS", {
     result_lose         = "You Lose!",
     result_bust         = "Bust!",
     result_push         = "Push",
-    result_insurance    = "Insurance pays!",
 
     -- Themes
     theme_neutral       = "Classic",
@@ -233,7 +209,4 @@ ArcadiaNexus.RegisterLocale("BLACKJACK", "enUS", {
     guide_7             = "Insurance: against dealer Ace, half the main bet; pays 2:1 separately on dealer Blackjack.",
     guide_8             = "Natural Blackjack: original two-card Ace + 10-value hand, pays 3:2.",
     guide_9             = "Minimum bet: 25 chips. Below 25 ends the table; no automatic refill.",
-
-    -- Reset
-    btn_reset           = "Reset",
 })

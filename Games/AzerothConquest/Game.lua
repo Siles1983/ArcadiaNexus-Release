@@ -1,4 +1,5 @@
 -- Azeroth Conquest: pure placement/turn rules and validated snapshot v1.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 local Game = {}
 Game.__index = Game

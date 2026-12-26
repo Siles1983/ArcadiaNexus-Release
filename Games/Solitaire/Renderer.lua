@@ -1,1194 +1,906 @@
--- ============================================================
---  Solitaire – Renderer.lua
---  UI-Darstellung: Tisch, Karten, Klick/Doppelklick, Drag & Drop, HUD, Buttons.
---  KEINE Spiellogik hier.
---
---  Blueprint-Koordinaten (relativ zu container, 602×498):
---    Spielfeld:        TOPLEFT +16/-16,  576×416
---    Stock:            TOPLEFT +32/-48,  64×96
---    Waste-3:          TOPLEFT +112/-48  (hinterste)
---    Waste-2:          TOPLEFT +144/-48
---    Waste-1:          TOPLEFT +176/-48  (vorderste, spielbar)
---    Foundation 1-4:   TOPLEFT +272/-48, +352/-48, +432/-48, +512/-48
---    Tableau 1-7:      TOPLEFT +32/-160, +112/-160, ... +512/-160
---    Brettaktionen:    Y=-444 (Aufgeben, Automatisch abschließen)
---    Controls: CreateGameControlsBar "narrow"
--- ============================================================
+-- Solitaire – Renderer.lua
+-- Winterhütte der Tuskarr: Tisch, Karten, Ziehen und Ablegen, Schilder und Knöpfe. Keine Spielregeln. Konzept: docs/GDD/Solitaire/01_GDD.md
+-- Jede der 52 Karten hat genau einen Frame. Refresh rechnet aus, wo jede Karte liegen soll, und bewegt nur den Unterschied;
+-- gespielt und gebucht ist dann schon. Bild, Gleiten und Umdrehen kommen aus UI/Core/PlayingCards.lua.
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.SOL_Renderer = {}
 local R = ArcadiaNexus.SOL_Renderer
+local ASSETS = "Interface\\AddOns\\ArcadiaNexus\\Games\\Solitaire\\assets\\"
+local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
--- ── Registrierung (Datei-Ebene) ───────────────────────────────
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 3 },
     id        = "SOLITAIRE",
     label     = "Solitaire",
     category  = "KARTEN",
     renderer  = "SOL_Renderer",
     engine    = "SOL_Engine",
     container = "_solContainer",
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\Solitaire\\Assets\\logo\\logo_solitaire",
+    logo      = ASSETS .. "logo\\logo_solitaire",
     xp        = 10,
+    -- Gamepad-Fokus (Roadmap 1.5, 6.6.5): Kreuz auf einer Karte wählt sie (wie Klick), Kreuz auf dem Ziel legt ab;
+    -- zweimal schnell = automatisch auf die Ablage (Doppelklick). Verdeckte Karten und die Plätze unter belegten Spalten
+    -- sind keine Ziele. Kreis hebt die Auswahl auf (wie Escape).
+    input = {
+        focus = {
+            exclude = function(f)
+                if f._card and not f._card.faceUp then return true end
+                local gs = ArcadiaNexus.SOL_Engine.gameState
+                return f._column ~= nil and gs ~= nil and #gs.tableau[f._column] > 0
+            end,
+            back = function()
+                if ArcadiaNexus.SOL_Engine.gameState then R:ClearSelection() end
+            end,
+        },
+    },
 })
 
--- ── Asset-Pfade ───────────────────────────────────────────────
-local ASSET_PATH   = "Interface\\AddOns\\ArcadiaNexus\\Games\\Solitaire\\Assets\\"
-local SHARED_PATH  = "Interface\\AddOns\\ArcadiaNexus\\Shared\\"
-local SHARED_CARDS = SHARED_PATH .. "Cards\\"
-
--- Spielfeld-Hintergründe je Theme
-local BG_TEXTURES = {
-    neutral  = ASSET_PATH .. "background\\background\\neutral",
-    alliance = ASSET_PATH .. "background\\background\\alliance",
-    horde    = ASSET_PATH .. "background\\background\\horde",
-}
-
--- Kartenrückseiten je Theme
-local CARD_BACK_THEMES = {
-    neutral  = ASSET_PATH .. "background\\cards_back\\card_back_neutral",
-    alliance = ASSET_PATH .. "background\\cards_back\\card_back_alliance",
-    horde    = ASSET_PATH .. "background\\cards_back\\card_back_horde",
-}
-
--- Rahmen + Logo
-local BORDER_TEXTURE = ASSET_PATH .. "border\\border_solitaire"
-local LOGO_TEXTURE   = ASSET_PATH .. "logo\\logo_solitaire"
-
--- Rank → Asset-Dateiname (J=b, Q=q, K=k, A=a)
-local RANK_FILE = {
-    ["2"]="2",["3"]="3",["4"]="4",["5"]="5",["6"]="6",
-    ["7"]="7",["8"]="8",["9"]="9",["10"]="10",
-    ["J"]="b",["Q"]="q",["K"]="k",["A"]="a",
-}
-
--- Foundation-Reihenfolge (C=Kreuz, D=Karo, H=Herz, S=Pik)
-local FOUNDATION_KEYS = {"C","D","H","S"}
-local FOUNDATION_SUITS = {"kreuz","karo","herz","pik"}
-
--- ── Layout-Konstanten ─────────────────────────────────────────
+-- Maße in Spiel-px, Lagen ab der Ecke oben links der Öffnung (560 × 436), y nach unten (01_GDD §4, bau_vorlagen.py).
 local CFG = {
-    -- Spielfeld-Frame
-    field_w      = 602,   -- Breite des Spielfeld-Frames
-    field_h      = 498,   -- Höhe des Spielfeld-Frames
-    field_ofs_x  = 0,   -- X-Versatz relativ zum Container (CENTER)
-    field_ofs_y  = 0,   -- Y-Versatz relativ zum Container (CENTER)
-
-    -- Hintergrund-Textur
-    bg_w         = 730,   -- Breite der Hintergrund-Textur
-    bg_h         = 500,   -- Höhe der Hintergrund-Textur
-    bg_ofs_x     = 0,   -- X-Versatz (CENTER relativ zu _F.playfield)
-    bg_ofs_y     = 10,   -- Y-Versatz (CENTER relativ zu _F.playfield)
-
-    -- Rahmen (FrameLevel +10 über _F.playfield)
-    border_w     = 795,   -- Breite des Rahmens
-    border_h     = 550,   -- Höhe des Rahmens
-    border_ofs_x =   2,   -- X-Versatz (CENTER relativ zu _F.playfield)
-    border_ofs_y =   15,   -- Y-Versatz (CENTER relativ zu _F.playfield)
-
-    -- Logo (IDLE-Zustand)
-    logo_w       = 448,   -- Breite des Logos
-    logo_h       = 436,   -- Höhe des Logos
-    logo_ofs_x   =   0,   -- X-Versatz (CENTER relativ zu _F.playfield)
-    logo_ofs_y   =   0,   -- Y-Versatz (CENTER relativ zu _F.playfield)
-
-    -- Controls-Widgets
-    dd_w         = 120,
-    btn_w        = 144,
-    btn_h        = 32,
-
-    -- Score- und Zeit-Anzeige
-    hud_score_x  =  150,
-    hud_score_y  = 0,
-    hud_score_w  = 140,
-    hud_score_h  = 28,
-    hud_score_alpha = 0.75,
-    hud_time_x   = 350,
-    hud_time_y   = 0,
-    hud_time_w   = 140,
-    hud_time_h   = 28,
-    hud_time_alpha = 0.75,
-
-    -- Karten
-    card_w       =  64,
-    card_h       =  96,
-    tableau_x    = { 32, 112, 192, 272, 352, 432, 512 },
-    tableau_y    = -160,
-    stock_x      =  32,   stock_y      = -48,
-    waste_x_base = 176,   waste_y      = -48,
-    waste_offset =  -32,
-    fnd_x        = { 272, 352, 432, 512 },
-    fnd_y        =  -48,
-    ovr_down     =  10,   -- Overlap verdeckte Karten (Normalfall)
-    ovr_up       =  15,   -- Overlap aufgedeckte Karten (Normalfall)
-    ovr_max_h    = 272,   -- Max. Stapelhöhe
-
-    -- Resume-Overlay (zentriert über _F.playfield)
-    resume_w     = 350,   -- Breite des Overlays
-    resume_h     = 100,   -- Höhe des Overlays
-    resume_ofs_x =   0,   -- X-Versatz (CENTER relativ zu _F.playfield)
-    resume_ofs_y =   0,   -- Y-Versatz (CENTER relativ zu _F.playfield)
+    field_x = 20, field_y = 36, field_w = 560, field_h = 436,
+    frame_w = 620, frame_h = 514, head_y = -14,
+    card_w = 56, card_h = 80,
+    stock = { x = 4, y = 8 }, waste = { x = 64, y = 8, step = 20 }, found = { x = 184, y = 8, step = 60 },
+    column = { x = 4, y = 100, step = 60, h = 320, down = 8, up = 22, min = 16 },
+    table_w = 424, row_split = 94,                           -- oberhalb liegen Stapel und Ablagen, darunter die Spalten
+    icon = 36,
+    tuskarr = { x = 437, y = 8, w = 117, h = 168 },
+    score = { x = 435, y = 184, w = 120, h = 44 }, time = { x = 435, y = 236, w = 120, h = 44 }, pass = { x = 435, y = 288, w = 120, h = 44 },
+    auto = { x = 435, y = 340, w = 120, h = 44 }, forfeit = { x = 435, y = 392, w = 120, h = 36 },
+    logo = { w = 300, h = 300, x = 212, y = 218 },
+    -- Bewegung in Sekunden (01_GDD §6).
+    motion = { move = 0.18, draw = 0.2, draw_gap = 0.05, recycle = 0.22, back = 0.14, auto = 0.24, flip = 0.2,
+        deal = 0.22, deal_gap = 0.02, smile = 1.5, snow = 0.9, result = 0.6 },
+    breath = { size = 0.015, t = 4.6 },
+    snow = 130,
+    drag_from = 8, double = 0.35, drop_guard = 0.08,
+    warn_pass = 3,                                           -- ab hier kostet das nächste Neumischen Punkte (nur 3 Karten)
 }
+R.CFG = CFG
+local GOLD, CREAM, RED = { 1, 0.84, 0.35 }, { 0.94, 0.88, 0.75 }, { 1, 0.25, 0.2 }
+local FOUND_KEYS, FOUND_ART = { "C", "D", "H", "S" }, { "club", "diamond", "heart", "spade" }
+-- So viele oberste Karten eines Haufens sind sichtbar; darunter genügt es, ihre Lage zu kennen.
+local SHOW = { stock = 2, found = 4, waste = 6 }
+-- Ebenen über dem Feld: liegende Karten (bis 40), fliegende, gezogene.
+local REST, FLY, DRAG = 4, 48, 100
+local PRELOAD = { "sol_tuskarr_smile", "sol_tuskarr_clap", "sol_fx_snow" }
 
--- ── Farben ────────────────────────────────────────────────────
-local COL = {
-    gold      = {1.0, 0.82, 0.0},
-    highlight = {0.3, 0.9, 0.3},
-    empty     = {0.2, 0.2, 0.2, 0.6},
-    cardBg    = {1, 1, 1, 1},
-}
+local resultGuard, moodGuard = ArcadiaNexus.TimerGuard.New(), ArcadiaNexus.TimerGuard.New()
+R.cards = {}                                                 -- "herz:A" → Frame, höchstens 52
+local lastClick, pending, drag, droppedAt = nil, nil, nil, 0
 
--- ── Frames (werden in Init erstellt) ─────────────────────────
-local _F = {
-    container    = nil,
-    canvas       = nil,
-    playfield    = nil,   -- Sub-Frame, Ankerpunkt für alle Spielelemente
-    bgTex        = nil,
-    borderFrame  = nil,   -- Rahmen-Frame (FrameLevel +10 über playfield)
-    borderTex    = nil,
-    logoTex      = nil,   -- Logo (sichtbar im IDLE-Zustand)
-    stockFrame   = nil,
-    wasteFrames  = {},    -- [1]=vorderste (spielbar), [2], [3]=hinterste
-    fndFrames    = {},    -- [1..4]
-    cardFrames   = {},    -- persistente Kartenframes, höchstens 52 pro Renderer
-    tabFrames    = {},    -- [1..7] = { frames[] }
-    tabSlots     = {},    -- [1..7] permanente Slot-Frames für leere Spalten
-    hudScore     = nil,
-    hudTime      = nil,
-    hudScoreLbl  = nil,   -- "Punkte"-Label
-    hudTimeLbl   = nil,   -- "Zeit"-Label
-    hudUndoBtn   = nil,
-    hudUndoLbl   = nil,
-    autocmpBtn   = nil,
-    toggleBtn    = nil,   -- Toggle: "Spiel starten" ↔ "Beenden"
-    controlsFrame = nil,
-    resumeOverlay = nil,
-    dragGhost    = nil,
-    dragWatcher  = nil,
-    ghostCards   = {},
-}
--- Gemeinsames Doppelklick-Zeitfenster für Maus und Cursor-Assist.
-local DBL_CLICK_SEC  = 0.35
-local DRAG_THRESHOLD = 8
-local MAX_GHOST      = 13
-local _lastPointer   = nil  -- { t, zone, index, cardIndex }
-local _dragPending   = nil  -- { zone, index, cardIndex, cards, startX, startY, dimFrames }
-local _dragActive    = nil  -- { zone, index, cardIndex, cards, dimFrames }
-local _justDropped   = 0
+-- Gemeinsame Bausteine; sie laden nach den Spielen, darum erst beim Aufruf holen.
+local function Cards() return ArcadiaNexus.UI.PlayingCards end
+local function Engine() return ArcadiaNexus.SOL_Engine end
+local function Logic() return ArcadiaNexus.SOL_Logic end
+local function Settings() return ArcadiaNexus.SOL_Settings end
+local function Locale() return ArcadiaNexus.GetLocaleTable and ArcadiaNexus.GetLocaleTable("SOLITAIRE") or {} end
+local function L(key) return Locale()[key] or key end
 
--- ── Hilfsfunktionen ───────────────────────────────────────────
-local function GetEngine()   return ArcadiaNexus.SOL_Engine   end
-local function GetLogic()    return ArcadiaNexus.SOL_Logic    end
-local function GetSettings() return ArcadiaNexus.SOL_Settings end
-local function GetLocale()
-    return ArcadiaNexus.GetLocaleTable and
-           ArcadiaNexus.GetLocaleTable("SOLITAIRE") or {}
+local function SetArt(tex, name) tex:SetTexture(ASSETS .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    SetArt(tex, name)
+    return tex
 end
-
-function R:GetCardBack()
-    local S = GetSettings()
-    local theme = S and S:Get("theme") or "neutral"
-    return CARD_BACK_THEMES[theme] or CARD_BACK_THEMES.neutral
+local function PlaceAt(region, parent, x, y, w, h)
+    region:SetSize(w, h)
+    region:ClearAllPoints()
+    region:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
 end
-
-function R:GetBgTexture()
-    local S = GetSettings()
-    local theme = S and S:Get("theme") or "neutral"
-    return BG_TEXTURES[theme] or BG_TEXTURES.neutral
+local function Label(parent, size, color, flags)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetFont(FONT, size, flags or "")
+    fs:SetTextColor(color[1], color[2], color[3])
+    fs:SetWordWrap(false)
+    return fs
 end
-
-function R:GetCardTexture(card)
-    local rankFile = RANK_FILE[card.rank] or card.rank:lower()
-    return SHARED_CARDS .. card.suit .. "\\" .. card.suit .. "_" .. rankFile
-end
-
-local function PadClickMode()
-    local GI = ArcadiaNexus.GameInput
-    return GI and GI.UsesCursor and GI.UsesCursor()
-end
-
-function R:_HandleCardClick(zone, index, cardIndex)
-    if _dragActive then return end
-    if _justDropped > 0 and (GetTime() - _justDropped) < 0.08 then return end
-    local E = GetEngine()
-    if not E or E.state ~= "PLAYING" then return end
-    local now = GetTime()
-    if _lastPointer
-        and (now - _lastPointer.t) <= DBL_CLICK_SEC
-        and _lastPointer.zone == zone
-        and _lastPointer.index == index
-        and _lastPointer.cardIndex == cardIndex
-    then
-        _lastPointer = nil
-        E:OnCardDoubleClick(zone, index, cardIndex)
-        return
-    end
-    _lastPointer = { t = now, zone = zone, index = index, cardIndex = cardIndex }
-    E:OnCardClick(zone, index, cardIndex)
-end
-
-function R:_DimFrames(frames, alpha)
-    if not frames then return end
-    for _, f in ipairs(frames) do
-        if f then
-            f:SetAlpha(alpha)
-            if f._tex then f._tex:SetAlpha(alpha) end
-            if f._cardTex then f._cardTex:SetAlpha(alpha) end
-        end
-    end
-end
-
-function R:_SourceDimFrames(zone, index, cardIndex)
-    local frames = {}
-    if zone == "tableau" then
-        local col = _F.tabFrames[index]
-        if col then
-            local startIdx = cardIndex or 1
-            for i = startIdx, #col do
-                frames[#frames+1] = col[i]
-            end
-        end
-    elseif zone == "waste" then
-        frames[1] = _F.wasteFrames[1]
-    elseif zone == "foundation" then
-        frames[1] = _F.fndFrames[index]
-    end
-    return frames
-end
-
-function R:_PositionGhost()
-    local ghost  = _F.dragGhost
-    local parent = ghost and ghost:GetParent()
-    if not ghost or not parent then return end
-    local left, bottom = parent:GetLeft(), parent:GetBottom()
-    if not left or not bottom then return end
-    local cx, cy = GetCursorPosition()
-    local scale  = parent:GetEffectiveScale()
-    if not scale or scale == 0 then return end
-    ghost:ClearAllPoints()
-    ghost:SetPoint("CENTER", parent, "BOTTOMLEFT", cx / scale - left, cy / scale - bottom)
-end
-
-function R:_ShowGhost(cards)
-    if not _F.dragGhost then return end
-    local n = math.min(#cards, MAX_GHOST)
-    local h = CFG.card_h + math.max(0, n - 1) * CFG.ovr_up
-    _F.dragGhost:SetSize(CFG.card_w, h)
-    for i = 1, MAX_GHOST do
-        local gf = _F.ghostCards[i]
-        if i <= n then
-            local card = cards[i]
-            gf:ClearAllPoints()
-            gf:SetPoint("TOPLEFT", _F.dragGhost, "TOPLEFT", 0, -((i - 1) * CFG.ovr_up))
-            gf:SetFrameLevel((_F.dragGhost:GetFrameLevel() or 1) + i)
-            if card.faceUp then
-                gf._tex:SetTexture(R:GetCardTexture(card))
-            else
-                gf._tex:SetTexture(R:GetCardBack())
-            end
-            gf:Show()
-        else
-            gf:Hide()
-        end
-    end
-    R:_PositionGhost()
-    _F.dragGhost:Show()
-end
-
-function R:_HideGhost()
-    if _F.dragGhost then _F.dragGhost:Hide() end
-    for i = 1, MAX_GHOST do
-        if _F.ghostCards[i] then _F.ghostCards[i]:Hide() end
-    end
-end
-
-function R:_CursorOnFrame(frame)
-    return frame and frame:IsVisible() and frame:IsMouseOver()
-end
-
-function R:_GetDropTarget()
-    for i, ff in ipairs(_F.fndFrames) do
-        if R:_CursorOnFrame(ff) then
-            return { zone = "foundation", index = i }
-        end
-    end
-    for i = 1, 7 do
-        local col = _F.tabFrames[i]
-        local hit = false
-        if col then
-            for _, cardFrame in ipairs(col) do
-                if R:_CursorOnFrame(cardFrame) then
-                    hit = true
-                    break
-                end
-            end
-        end
-        if not hit then
-            local ts = _F.tabSlots[i]
-            if ts and ts:IsVisible() and ts:IsMouseOver() then
-                hit = true
-            end
-        end
-        if hit then
-            return { zone = "tableau", index = i }
-        end
-    end
-    return nil
-end
-
-function R:EndDrag()
-    if _dragActive and _dragActive.dimFrames then
-        R:_DimFrames(_dragActive.dimFrames, 1)
-    end
-    if _dragPending and _dragPending.dimFrames then
-        R:_DimFrames(_dragPending.dimFrames, 1)
-    end
-    if _dragActive and GetEngine().gameState then GetEngine().gameState.selected=nil end
-    _dragActive  = nil
-    _dragPending = nil
-    R:_HideGhost()
-    if _F.dragWatcher then _F.dragWatcher:Hide() end
-end
-
-function R:_ActivateDrag()
-    if not _dragPending then return end
-    _dragActive = {
-        zone      = _dragPending.zone,
-        index     = _dragPending.index,
-        cardIndex = _dragPending.cardIndex,
-        cards     = _dragPending.cards,
-        dimFrames = _dragPending.dimFrames,
-    }
-    _dragPending = nil
-    _lastPointer = nil
-    GetEngine().gameState.selected={zone=_dragActive.zone,index=_dragActive.index,cardIndex=_dragActive.cardIndex}
-    R:Refresh(GetEngine().gameState)
-    R:_DimFrames(_dragActive.dimFrames, 0.35)
-    R:_ShowGhost(_dragActive.cards)
-end
-
-function R:_StartPointer(zone, index, cardIndex)
-    local E = GetEngine()
-    if not E or E.state ~= "PLAYING" or not E.gameState then return end
-    local L = GetLogic()
-    if not L or not L:IsSelectable(E.gameState, zone, index, cardIndex) then return end
-    local cards, startIdx = L:GetSelectedCards(E.gameState, zone, index, cardIndex)
-    if not cards or #cards == 0 then return end
-    local cx, cy = GetCursorPosition()
-    _dragPending = {
-        zone      = zone,
-        index     = index,
-        cardIndex = cardIndex or startIdx,
-        cards     = cards,
-        startX    = cx,
-        startY    = cy,
-        dimFrames = R:_SourceDimFrames(zone, index, cardIndex or startIdx),
-    }
-    if _F.dragWatcher then _F.dragWatcher:Show() end
-end
-
-function R:_EndPointer(zone, index, cardIndex)
-    if _dragActive then return end
-    _dragPending = nil
-    if _F.dragWatcher then _F.dragWatcher:Hide() end
-    R:_HandleCardClick(zone, index, cardIndex)
-end
-
--- ── Init ──────────────────────────────────────────────────────
-function R:Init()
-    if _F.container then return end
-
-    -- Container selbst erstellen (Blackjack-Pattern)
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
-    if not gamesPanel then return end
-
-    local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
-        outerName = "ArcadiaNexus_SOL_Container",
-        designW   = 600,
-        designH   = 498,
-    })
-    local f = viewport.outer
+--- Heller Rand um eine Karte, eine Spalte oder ein Schild.
+local function Edge(parent, color)
+    local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    f:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12 })
+    f:SetBackdropBorderColor(color[1], color[2], color[3], 1)
+    f:EnableMouse(false)
     f:Hide()
-    _F.container = f
-    _F.canvas = viewport.canvas
-    if _G.ArcadiaNexus then _G.ArcadiaNexus._solContainer = f end
+    return f
+end
 
-    local L = GetLocale()
+--- Oberkante jeder Karte einer Spalte: so weit wie möglich aufgefächert, erst bei Platzmangel enger, nie unter 16 px.
+function R.ColumnOffsets(down, up)
+    local cfg, out = CFG.column, {}
+    local step = cfg.up
+    if up > 1 then step = math.max(cfg.min, math.min(cfg.up, (cfg.h - CFG.card_h - down * cfg.down) / (up - 1))) end
+    for i = 1, down do out[i] = (i - 1) * cfg.down end
+    for i = 1, up do out[down + i] = down * cfg.down + math.floor((i - 1) * step + 0.5) end
+    return out
+end
 
-    -- Spielfeld-Sub-Frame: Ankerpunkt für alle Blueprint-Koordinaten
-    _F.playfield = CreateFrame("Frame", nil, _F.canvas)
-    _F.playfield:SetSize(CFG.field_w, CFG.field_h)
-    _F.playfield:SetPoint("CENTER", _F.canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    _F.playfield:SetFrameLevel((_F.container:GetFrameLevel() or 1) + 2)
-
-    -- Hintergrund-Textur an _F.playfield (feste Größe → Konstanten wirken zuverlässig)
-    _F.bgTex = _F.playfield:CreateTexture(nil, "BACKGROUND", nil, -1)
-    _F.bgTex:SetSize(CFG.bg_w, CFG.bg_h)
-    _F.bgTex:SetPoint("CENTER", _F.playfield, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    _F.bgTex:SetTexture(R:GetBgTexture())
-
-    -- Rahmen (FrameLevel +10 über _F.playfield, immer sichtbar)
-    _F.borderFrame = CreateFrame("Frame", nil, _F.playfield)
-    _F.borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    _F.borderFrame:SetPoint("CENTER", _F.playfield, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    _F.borderFrame:SetFrameLevel(_F.playfield:GetFrameLevel() + 10)
-    _F.borderTex = _F.borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    _F.borderTex:SetTexture(BORDER_TEXTURE)
-    _F.borderTex:SetAllPoints(_F.borderFrame)
-
-    -- Logo (via UI.CreateGameLogo, FrameLevel +10, nur im IDLE-Zustand sichtbar)
+-- ── Aufbau ────────────────────────────────────────────────────
+function R:Init()
+    if self.frame then return end
     local UI = ArcadiaNexus.UI
-    _F.logoTex = UI.CreateGameLogo(
-        _F.playfield,
-        LOGO_TEXTURE,
-        { w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_ofs_x, y = CFG.logo_ofs_y }
-    )
-
-    -- ── Stock ─────────────────────────────────────────────────
-    _F.stockFrame = self:_CreateCardSlot(_F.playfield, CFG.stock_x, CFG.stock_y, "stock")
-    _F.stockFrame:SetFrameLevel((_F.playfield:GetFrameLevel() or 1) + 1)
-    _F.stockFrame:SetScript("OnMouseUp", nil)
-    _F.stockFrame:SetScript("OnClick", function(_, btn)
-        if btn == "LeftButton" then
-            local E = GetEngine()
-            if E then E:OnStockClick() end
-        end
-    end)
-    if _F.stockFrame.RegisterForClicks then
-        _F.stockFrame:RegisterForClicks("LeftButtonUp")
-    end
-    _F.stockFrame:EnableMouse(true)
-
-    -- ── Waste (3 Slots: Sichtbar im 3-Karten-Modus) ───────────
-    for i = 1, 3 do
-        -- i=1 vorderste, i=3 hinterste
-        local xOff = CFG.waste_x_base + (i-1) * CFG.waste_offset
-        local wf = self:_CreateCardSlot(_F.playfield, xOff, CFG.waste_y, "waste_"..i)
-        wf:SetFrameLevel((_F.playfield:GetFrameLevel() or 1) + 1)
-        _F.wasteFrames[i] = wf
-        wf:EnableMouse(true)
-        wf:SetScript("OnMouseUp", nil)
-    end
-
-    -- ── Foundation (4 Slots) ──────────────────────────────────
-    for i = 1, 4 do
-        local ff = self:_CreateCardSlot(_F.playfield, CFG.fnd_x[i], CFG.fnd_y, "foundation_"..i)
-        ff:SetFrameLevel((_F.playfield:GetFrameLevel() or 1) + 1)
-        _F.fndFrames[i] = ff
-        ff:EnableMouse(true)
-        local fi = i
-        ff:SetScript("OnMouseDown", function(_, btn)
-            if PadClickMode() then return end
-            if btn ~= "LeftButton" then return end
-            R:_StartPointer("foundation", fi, nil)
+    local gamesPanel = UI.Hub and UI.Hub.GetGamesPanel and UI.Hub.GetGamesPanel()
+    if not gamesPanel then return end
+    local viewport = UI.CreateGameViewport(gamesPanel, { outerName = "ArcadiaNexus_SOL_Container", designW = 600, designH = 498 })
+    self.frame, self.canvas = viewport.outer, viewport.canvas
+    ArcadiaNexus._solContainer = self.frame
+    self.frame:Hide()
+    self:_CreateHut()
+    self:_CreateSlots()
+    self:_CreateSide()
+    self:_CreateControls()
+    self.frame:SetScript("OnHide", function()
+        ArcadiaNexus.GameSession:HandleRendererHide("SOLITAIRE", Engine(), function(E)
+            if E.gameState then E:SaveAndPause() end
         end)
-        ff:SetScript("OnMouseUp", function(_, btn)
-            if PadClickMode() then return end
-            if btn ~= "LeftButton" then return end
-            R:_EndPointer("foundation", fi, nil)
-        end)
-        ff:SetScript("OnClick", function(_, btn)
-            if btn ~= "LeftButton" then return end
-            if PadClickMode() then
-                R:_HandleCardClick("foundation", fi, nil)
-            end
-        end)
-        ff._emptyLbl = nil
-    end
-
-    -- ── Tableau (7 Spalten, dynamische Karten) ─────────────────
-    for i = 1, 7 do
-        _F.tabFrames[i] = {}
-        -- Permanenter Slot-Frame als Klick-Ziel für leere Spalten
-        local ts = R:_CreateCardSlot(_F.playfield, CFG.tableau_x[i], CFG.tableau_y, "tableau" .. i)
-        ts:SetSize(CFG.card_w, CFG.card_h)
-        ts:SetPoint("TOPLEFT", _F.playfield, "TOPLEFT", CFG.tableau_x[i], CFG.tableau_y)
-        ts:SetFrameLevel((_F.playfield:GetFrameLevel() or 1) + 1)
-        ts:EnableMouse(true)
-        if ts.RegisterForClicks then
-            ts:RegisterForClicks("LeftButtonUp")
-        end
-        local col = i
-        ts:SetScript("OnMouseUp", function(_, btn)
-            if PadClickMode() then return end
-            if btn ~= "LeftButton" then return end
-            R:_EndPointer("tableau", col, nil)
-        end)
-        ts:SetScript("OnClick", function(_, btn)
-            if btn ~= "LeftButton" then return end
-            if PadClickMode() then
-                R:_HandleCardClick("tableau", col, nil)
-            end
-        end)
-        _F.tabSlots[i] = ts
-    end
-
-    -- ── Controls-Leiste am Content-Footer ─────────────────────
-    local bar = UI.CreateGameControlsBar(_F.container, "narrow")
-    local cf = bar.frame
-    _F.controlsFrame = cf
-
-    -- Score-HUD und Zeit-HUD (Canvas, Blackjack-Kapital-Look)
-    local hudParent = _F.canvas or _F.playfield
-    _F.hudScoreBox, _F.hudScore = UI.CreateHudStatBox(hudParent, {
-        w = CFG.hud_score_w, h = CFG.hud_score_h,
-        point = "TOPLEFT", relativeTo = _F.playfield, relativePoint = "TOPLEFT",
-        x = CFG.hud_score_x, y = CFG.hud_score_y,
-        alpha = CFG.hud_score_alpha,
-        text = (L["lbl_score"] or "Punkte") .. ": 0",
-        shown = false,
-    })
-    _F.hudTimeBox, _F.hudTime = UI.CreateHudStatBox(hudParent, {
-        w = CFG.hud_time_w, h = CFG.hud_time_h,
-        point = "TOPLEFT", relativeTo = _F.playfield, relativePoint = "TOPLEFT",
-        x = CFG.hud_time_x, y = CFG.hud_time_y,
-        alpha = CFG.hud_time_alpha,
-        text = (L["lbl_time"] or "Zeit") .. ": 00:00",
-        shown = false,
-    })
-    _F.hudScoreLbl, _F.hudTimeLbl = nil, nil
-
-    -- Automatischer Abschluss unterhalb der maximalen Stapelhöhe
-    _F.autocmpBtn = UI.CreateArcadiaButton(_F.playfield, L["btn_auto_complete"] or "Automatisch abschließen", 230, 32)
-    _F.autocmpBtn:SetPoint("TOPLEFT", _F.playfield, "TOPLEFT", 176, -444)
-    _F.autocmpBtn:SetScript("OnClick", function()
-        local E = GetEngine()
-        if E then E:OnAutoComplete() end
-    end)
-    _F.autocmpBtn:Hide()
-    _F.forfeitBtn = UI.CreateArcadiaButton(_F.playfield, L.btn_forfeit or "Aufgeben", 120, 32)
-    _F.forfeitBtn:SetPoint("TOPLEFT", _F.playfield, "TOPLEFT", 32, -444)
-    _F.forfeitBtn:SetScript("OnClick", function() GetEngine():RequestForfeit() end)
-    _F.forfeitBtn:Hide()
-
-    -- Segment 1: Dropdown (Modus)
-    local modeOpts = {
-        { key="1card", label=L["mode_1card"] or "1 Karte"  },
-        { key="3card", label=L["mode_3card"] or "3 Karten" },
-    }
-    local ddAnchor = CreateFrame("Frame", nil, cf)
-    ddAnchor:SetSize(120, 32)
-    ddAnchor:SetPoint("CENTER", cf, "CENTER", bar.segX[1], bar.y.dropdownOfs)
-    _F.modeDD = UI.CreateSimpleDropdown(
-        ddAnchor, 0, 0, 120,
-        "",
-        modeOpts,
-        function() local S2 = GetSettings() return S2 and S2:Get("mode") or "1card" end,
-        function(key)
-            local S2 = GetSettings()
-            if S2 then S2:Set("mode", key) end
-        end
-    )
-
-    -- Segment 2 (x=0): Start (IDLE) / Beenden (Menü + Spiel)
-    _F.toggleBtn = UI.CreateArcadiaButton(cf, L["btn_start"] or "Spiel starten", 144, 32)
-    _F.toggleBtn:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[2], bar.y.button)
-    _F.toggleBtn:SetScript("OnClick", function()
-        R:EnterSlotMenu()
-    end)
-
-    _F.exitBtn = UI.CreateArcadiaButton(cf, L["btn_exit"] or "Beenden", 144, 32)
-    _F.exitBtn:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[2], bar.y.button)
-    _F.exitBtn:SetScript("OnClick", function()
-        if R._uiState == "MENU" then
-            R:SetState("IDLE")
-            return
-        end
-        local E = GetEngine()
-        if not E then return end
-        if E.state == "PLAYING" then
-            E:SaveAndPause()
-            R:SetState("IDLE")
-        else
-            E:StopGame()
-            R:SetState("IDLE")
-        end
-    end)
-    _F.exitBtn:Hide()
-
-    -- Segment 3 (x=+170): Undo-Button
-    _F.hudUndoBtn = UI.CreateArcadiaButton(cf, L["btn_undo"] or "Rückgängig", 144, 32)
-    _F.hudUndoBtn:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[3], bar.y.button)
-    _F.hudUndoLbl = _F.hudUndoBtn.text
-    _F.hudUndoBtn:SetScript("OnClick", function()
-        local E = GetEngine()
-        if E then E:OnUndo() end
-    end)
-
-    -- Ghost-Stapel: Kind vom Playfield, damit er über den Karten und
-    -- nicht hinter dem Hub-DIALOG (FrameLevel 100) liegt.
-    _F.dragGhost = CreateFrame("Frame", nil, _F.playfield)
-    _F.dragGhost:SetFrameLevel((_F.playfield:GetFrameLevel() or 1) + 80)
-    _F.dragGhost:SetSize(CFG.card_w, CFG.card_h)
-    _F.dragGhost:EnableMouse(false)
-    _F.dragGhost:SetAlpha(0.95)
-    _F.dragGhost:Hide()
-    for i = 1, MAX_GHOST do
-        local gf = CreateFrame("Frame", nil, _F.dragGhost, "BackdropTemplate")
-        gf:SetSize(CFG.card_w, CFG.card_h)
-        gf:SetBackdrop({
-            bgFile   = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = "Interface\\Buttons\\WHITE8X8",
-            edgeSize = 2,
-            insets   = { left = 2, right = 2, top = 2, bottom = 2 },
-        })
-        gf:SetBackdropColor(1, 1, 1, 1)
-        gf:SetBackdropBorderColor(0.35, 0.33, 0.25, 0.9)
-        gf:EnableMouse(false)
-        gf._tex = gf:CreateTexture(nil, "ARTWORK")
-        gf._tex:SetPoint("TOPLEFT", gf, "TOPLEFT", 2, -2)
-        gf._tex:SetPoint("BOTTOMRIGHT", gf, "BOTTOMRIGHT", -2, 2)
-        gf:Hide()
-        _F.ghostCards[i] = gf
-    end
-
-    _F.dragWatcher = CreateFrame("Frame", nil, UIParent)
-    _F.dragWatcher:Hide()
-    _F.dragWatcher:SetScript("OnUpdate", function()
-        if _dragPending then
-            if not IsMouseButtonDown("LeftButton") then
-                -- Klick: MouseUp auf der Karte wertet aus, Pending nicht hier löschen
-                _F.dragWatcher:Hide()
-                return
-            end
-            local cx, cy = GetCursorPosition()
-            if math.abs(cx - _dragPending.startX) > DRAG_THRESHOLD
-                or math.abs(cy - _dragPending.startY) > DRAG_THRESHOLD
-            then
-                if PadClickMode() then return end
-                R:_ActivateDrag()
-            end
-            return
-        end
-
-        if _dragActive then
-            R:_PositionGhost()
-            if not IsMouseButtonDown("LeftButton") then
-                local src = {
-                    zone      = _dragActive.zone,
-                    index     = _dragActive.index,
-                    cardIndex = _dragActive.cardIndex,
-                }
-                local target = R:_GetDropTarget()
-                _justDropped = GetTime()
-                R:EndDrag()
-                local E = GetEngine()
-                if E then E:OnDragDrop(src, target) end
-            end
-            return
-        end
-
-        _F.dragWatcher:Hide()
-    end)
-
-    -- ── Save-Slot-Menü ─────────────────────────────────────────
-    R:_CreateSlotMenu()
-
-    _F.container:EnableKeyboard(true)
-    _F.container:SetPropagateKeyboardInput(true)
-    _F.container:SetScript("OnKeyDown", function(frame, key)
-        frame:SetPropagateKeyboardInput(true)
-        local E, GI = GetEngine(), ArcadiaNexus.GameInput
-        if not frame:IsShown() or not E:CanInteract() then return end
-        if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then return end
-        if GI and (GI._overlayMode or GI._keyboardOverlays and #GI._keyboardOverlays > 0) then return end
-        if IsAltKeyDown and IsAltKeyDown() or IsShiftKeyDown and IsShiftKeyDown() then return end
-        local used = false
-        if key == "SPACE" then used = E:OnStockClick()
-        elseif key == "Z" and IsControlKeyDown and IsControlKeyDown() then used = E:OnUndo()
-        elseif key == "ESCAPE" and (E.gameState.selected or _dragActive or _dragPending) then
-            R:EndDrag(); E.gameState.selected=nil; R:Refresh(E.gameState); used=true
-        end
-        if used then frame:SetPropagateKeyboardInput(false) end
-    end)
-    R.frame, R._frames = _F.container, _F
-
-    -- OnHide-Handler: SaveAndPause
-    _F.container:SetScript("OnHide", function()
-        ArcadiaNexus.GameSession:HandleRendererHide("SOLITAIRE", GetEngine(), function(E)
-            if E.gameState then
-                E:SaveAndPause()
-            end
-        end)
-        if R._uiState == "MENU" then
-            R:SetState("IDLE")
-        end
-        _lastPointer = nil
+        if R._uiState == "MENU" then R:SetState("IDLE") end
+        lastClick = nil
         R:EndDrag()
     end)
+    self.frame:SetScript("OnShow", function()
+        if not Engine().gameState then R:SetState("IDLE") end
+    end)
+end
 
-    -- OnShow: IDLE (Slots erst nach „Spiel starten“)
-    _F.container:SetScript("OnShow", function()
-        local E = GetEngine()
-        if not E or not E.gameState then
-            R:SetState("IDLE")
+function R:_CreateHut()
+    local c = self.canvas
+    local field = CreateFrame("Frame", nil, c)
+    PlaceAt(field, c, CFG.field_x, CFG.field_y, CFG.field_w, CFG.field_h)
+    self.field, self.level = field, field:GetFrameLevel()
+    for _, name in ipairs(PRELOAD) do PlaceAt(Art(field, "BACKGROUND", name, -8), field, 180, 180, 64, 64) end
+    Art(field, "BACKGROUND", "sol_hut", 0):SetAllPoints(field)
+
+    local cfg = CFG.tuskarr
+    local tuskarr = CreateFrame("Frame", nil, field)
+    PlaceAt(tuskarr, field, cfg.x, cfg.y, cfg.w, cfg.h)
+    tuskarr:SetFrameLevel(self.level + 1)
+    tuskarr.tex = Art(tuskarr, "ARTWORK", "sol_tuskarr_watch")
+    tuskarr.tex:SetPoint("BOTTOM", tuskarr, "BOTTOM", 0, 0)
+    tuskarr.tex:SetSize(cfg.w, cfg.h)
+    self.tuskarr, self._mood = tuskarr, "watch"
+    local time = 0
+    ArcadiaNexus.GameLoop.Animate(tuskarr, function(dt)      -- er atmet: unten fest, oben ein wenig höher
+        time = (time + dt) % CFG.breath.t
+        tuskarr.tex:SetHeight(cfg.h * (1 + CFG.breath.size * (1 - math.cos(time / CFG.breath.t * 2 * math.pi)) / 2))
+    end)
+    self.logo = ArcadiaNexus.UI.CreateGameLogo(field, ASSETS .. "logo\\logo_solitaire", { w = CFG.logo.w, h = CFG.logo.h,
+        x = CFG.logo.x - CFG.field_w / 2, y = CFG.field_h / 2 - CFG.logo.y })
+
+    local bf = CreateFrame("Frame", nil, c)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", c, "CENTER", 0, 0)
+    bf:SetFrameLevel(self.level + 30)
+    Art(bf, "ARTWORK", "sol_frame"):SetAllPoints(bf)
+    self.head = Label(bf, 15, GOLD)
+    self.head:SetPoint("CENTER", c, "TOP", 0, CFG.head_y)
+
+    local fx = CreateFrame("Frame", nil, field)              -- Schneeglitzern über den Ablagen
+    fx:SetAllPoints(field)
+    fx:SetFrameLevel(self.level + DRAG + 30)
+    self.fx, self.snow = fx, {}
+    for i = 1, 4 do
+        local tex = Art(fx, "ARTWORK", "sol_fx_snow", i)
+        tex:SetBlendMode("ADD")
+        tex:Hide()
+        self.snow[i] = tex
+    end
+end
+
+--- Alles auf dem Tisch, was keine Karte ist: Kartenplätze, Farbzeichen, Pfeil, Ränder und Lichtscheine.
+function R:_CreateSlots()
+    local under = CreateFrame("Frame", nil, self.field)
+    under:SetAllPoints(self.field)
+    under:SetFrameLevel(self.level + 1)
+    self.under = under
+
+    local function Slot(x, y)
+        local b = CreateFrame("Button", nil, under)
+        PlaceAt(b, self.field, x, y, CFG.card_w, CFG.card_h)
+        b:SetFrameLevel(self.level + 2)
+        Art(b, "BACKGROUND", "sol_slot"):SetAllPoints(b)
+        b.x, b.y = x, y
+        return b
+    end
+    local function Icon(b, name)
+        local tex = Art(b, "ARTWORK", name)
+        tex:SetSize(CFG.icon, CFG.icon)
+        tex:SetPoint("CENTER", b, "CENTER", 0, 0)
+        return tex
+    end
+    local function Pointer(b, zone, index)
+        b:SetScript("OnMouseDown", function(_, btn) if btn == "LeftButton" and zone == "foundation" then R:_StartPointer(zone, index) end end)
+        b:SetScript("OnMouseUp", function(_, btn) if btn == "LeftButton" then R:_EndPointer(zone, index) end end)
+    end
+
+    self.stockSlot = Slot(CFG.stock.x, CFG.stock.y)
+    self.stockSlot.icon = Icon(self.stockSlot, "sol_recycle")
+    self.stockSlot:RegisterForClicks("LeftButtonUp")
+    self.stockSlot:SetScript("OnClick", function() Engine():OnStockClick() end)
+    self.foundSlots, self.columnSlots, self.marks = {}, {}, {}
+    for i = 1, 4 do
+        local b = Slot(CFG.found.x + (i - 1) * CFG.found.step, CFG.found.y)
+        b.icon = Icon(b, "sol_suit_" .. FOUND_ART[i])
+        Pointer(b, "foundation", i)
+        self.foundSlots[i] = b
+    end
+    for i = 1, 7 do
+        local b = Slot(CFG.column.x + (i - 1) * CFG.column.step, CFG.column.y)
+        b._column = i
+        b:SetHitRectInsets(0, 0, 0, CFG.card_h - CFG.column.h)   -- die ganze Spalte zählt als Ziel
+        Pointer(b, "tableau", i)
+        self.columnSlots[i] = b
+    end
+    for i = 1, 11 do                                         -- mögliche Ziele: vier Ablagen, sieben Spalten
+        local edge = Edge(self.field, { 1, 0.95, 0.72 })
+        edge.glow = CreateFrame("Frame", nil, self.field)
+        edge.glow:EnableMouse(false)
+        local tex = Art(edge.glow, "ARTWORK", "sol_fx_glow")
+        tex:SetAllPoints(edge.glow)
+        tex:SetVertexColor(1, 0.72, 0.3)
+        tex:SetBlendMode("ADD")
+        edge.glow:Hide()
+        self.marks[i] = edge
+    end
+    self.selectEdge, self.hoverEdge = Edge(self.field, { 1, 0.82, 0 }), Edge(self.field, { 1, 0.92, 0.65 })
+    self.dragShadow = CreateFrame("Frame", nil, self.field)
+    self.dragShadow:SetFrameLevel(self.level + DRAG - 1)
+    local shade = Art(self.dragShadow, "ARTWORK", "sol_fx_glow")
+    shade:SetAllPoints(self.dragShadow)
+    shade:SetVertexColor(0, 0, 0, 0.6)
+    self.dragShadow:Hide()
+
+    -- Nur beim Austeilen: fängt den Klick ab, der die Bewegung beendet. Kein Knopf, damit das Gamepad ihn nicht ansteuert.
+    local skip = CreateFrame("Frame", nil, self.field)
+    skip:SetAllPoints(self.field)
+    skip:SetFrameLevel(self.level + DRAG + 20)
+    skip:EnableMouse(true)
+    skip:SetScript("OnMouseDown", function() R:_FinishMotion() end)
+    skip:Hide()
+    self.skip = skip
+    self.watch = CreateFrame("Frame", nil, self.frame)       -- trägt nur die Schleife, die der Maus beim Ziehen folgt
+end
+
+function R:_CreateSide()
+    local UI, hud = ArcadiaNexus.UI, CreateFrame("Frame", nil, self.field)
+    hud:SetAllPoints(self.field)
+    hud:SetFrameLevel(self.level + 2)
+    self.hud = hud
+    for key, title in pairs({ score = "lbl_score", time = "lbl_time", pass = "lbl_pass" }) do
+        local f, cfg = CreateFrame("Frame", nil, hud), CFG[key]
+        PlaceAt(f, self.field, cfg.x, cfg.y, cfg.w, cfg.h)
+        Art(f, "BACKGROUND", "sol_plaque"):SetAllPoints(f)
+        f.title, f.value = Label(f, 11, CREAM), Label(f, 14, GOLD)
+        f.title:SetPoint("CENTER", f, "CENTER", 0, 8)
+        f.value:SetPoint("CENTER", f, "CENTER", 0, -7)
+        f.title:SetText(L(title))
+        self[key .. "Sign"] = f
+    end
+    self.passEdge = Edge(self.passSign, RED)
+    self.passEdge:SetPoint("TOPLEFT", self.passSign, "TOPLEFT", -2, 2)
+    self.passEdge:SetPoint("BOTTOMRIGHT", self.passSign, "BOTTOMRIGHT", 2, -2)
+
+    local function Button(key, label, run)
+        local cfg = CFG[key]
+        local b = UI.CreateArcadiaButton(hud, L(label), cfg.w, cfg.h)
+        PlaceAt(b, self.field, cfg.x, cfg.y, cfg.w, cfg.h)
+        b:SetScript("OnClick", run)
+        b:Hide()
+        return b
+    end
+    self.autoBtn = Button("auto", "btn_auto_complete", function() Engine():OnAutoComplete() end)
+    self.autoBtn.text:SetWidth(CFG.auto.w - 14)              -- zwei Zeilen
+    self.autoBtn.text:SetWordWrap(true)
+    self.forfeitBtn = Button("forfeit", "btn_forfeit", function() Engine():RequestForfeit() end)
+end
+
+function R:_CreateControls()
+    local UI, S = ArcadiaNexus.UI, Settings()
+    local bar = UI.CreateGameControlsBar(self.frame, "narrow")
+    local cf = bar.frame
+    local anchor = CreateFrame("Frame", nil, cf)
+    anchor:SetSize(120, 32)
+    anchor:SetPoint("CENTER", cf, "CENTER", bar.segX[1], bar.y.dropdownOfs)
+    self.modeDD = UI.CreateSimpleDropdown(anchor, 0, 0, 120, "",
+        { { key = "1card", label = L("mode_1card") }, { key = "3card", label = L("mode_3card") } },
+        function() return S:Get("mode") end, function(key) S:Set("mode", key) end)
+
+    local function Button(seg, label, run)
+        local b = UI.CreateArcadiaButton(cf, L(label), 144, 32)
+        b:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[seg], bar.y.button)
+        b:SetScript("OnClick", run)
+        return b
+    end
+    self.startBtn = Button(2, "btn_start", function() R:EnterSlotMenu() end)
+    self.exitBtn = Button(2, "btn_exit", function()
+        if R._uiState == "MENU" then R:SetState("IDLE") else Engine():SaveAndPause() end
+    end)
+    self.undoBtn = Button(3, "btn_undo", function() Engine():OnUndo() end)
+    self.exitBtn:Hide()
+    self.undoBtn:Hide()
+
+    self.frame:EnableKeyboard(true)
+    UI.SetKeyPropagation(self.frame, true)
+    self.frame:SetScript("OnKeyDown", function(frame, key)
+        local E, Hub = Engine(), ArcadiaNexus.UI
+        Hub.SetKeyPropagation(frame, true)
+        if not frame:IsShown() or not E:CanInteract() then return end
+        if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then return end
+        if Hub.IsInputOverlayOpen and Hub.IsInputOverlayOpen() then return end
+        if IsAltKeyDown and IsAltKeyDown() or IsShiftKeyDown and IsShiftKeyDown() then return end
+        local used = false
+        if key == "SPACE" then
+            if not drag then used = E:OnStockClick() end
+        elseif key == "Z" and IsControlKeyDown and IsControlKeyDown() then
+            if not drag then used = E:OnUndo() end
+        elseif key == "ESCAPE" and (E.gameState.selected or drag or pending) then
+            R:ClearSelection()
+            used = true
+        end
+        if used then Hub.SetKeyPropagation(frame, false) end
+    end)
+end
+
+-- ── Karten auslegen ───────────────────────────────────────────
+function R:_Card(card)
+    local key = card.suit .. ":" .. card.rank
+    local f = self.cards[key]
+    if not f then
+        f = Cards().Attach(CreateFrame("Frame", nil, self.field))
+        f:SetScript("OnMouseDown", function(me, btn) if btn == "LeftButton" then R:_StartPointer(me._zone, me._index, me._row) end end)
+        f:SetScript("OnMouseUp", function(me, btn) if btn == "LeftButton" then R:_EndPointer(me._zone, me._index, me._row) end end)
+        f:SetScript("OnEnter", function(me)
+            if drag or not Engine():CanInteract() then return end
+            local edge = R.hoverEdge
+            edge:SetFrameLevel(me:GetFrameLevel() + 1)
+            edge:ClearAllPoints()
+            edge:SetPoint("TOPLEFT", me, "TOPLEFT", -2, 2)
+            edge:SetPoint("BOTTOMRIGHT", me, "BOTTOMRIGHT", 2, -2)
+            edge:Show()
+        end)
+        f:SetScript("OnLeave", function() R.hoverEdge:Hide() end)
+        self.cards[key] = f
+    end
+    return f
+end
+
+--- Wo jede Karte nach dem Stand `gs` liegt.
+local function Layout(gs)
+    local list = {}
+    local function Add(card, x, y, zone, index, row, level, show)
+        list[#list + 1] = { card = card, x = x, y = y, zone = zone, index = index, row = row, level = level, show = show }
+    end
+    local n = #gs.stock
+    for i, card in ipairs(gs.stock) do Add(card, CFG.stock.x, CFG.stock.y, "stock", 1, i, math.max(1, i - n + SHOW.stock), i > n - SHOW.stock) end
+    n = #gs.waste
+    local fan = math.min(n, gs.mode == "3card" and 3 or 1)
+    for i, card in ipairs(gs.waste) do
+        local x = CFG.waste.x + math.max(0, i - (n - fan) - 1) * CFG.waste.step
+        Add(card, x, CFG.waste.y, "waste", n, i, math.max(1, i - n + SHOW.waste), i > n - SHOW.waste)
+    end
+    for k, key in ipairs(FOUND_KEYS) do
+        local pile = gs.foundation[key]
+        for i, card in ipairs(pile) do
+            Add(card, CFG.found.x + (k - 1) * CFG.found.step, CFG.found.y, "foundation", k, i, i, i > #pile - SHOW.found)
+        end
+    end
+    for col, pile in ipairs(gs.tableau) do
+        local down = 0
+        for _, card in ipairs(pile) do if not card.faceUp then down = down + 1 end end
+        local offsets = R.ColumnOffsets(down, #pile - down)
+        for i, card in ipairs(pile) do
+            Add(card, CFG.column.x + (col - 1) * CFG.column.step, CFG.column.y + offsets[i], "tableau", col, i, i, true)
+        end
+    end
+    return list
+end
+
+local function Face(f, up)
+    if up then Cards().SetFace(f, f._card) else Cards().SetBack(f, Settings():Get("theme")) end
+end
+
+--- Karte ist angekommen: auf ihre Ebene legen, und verdecken, was unter einem Haufen verschwindet.
+local function Rest(f)
+    local spot = f._spot
+    f:SetFrameLevel(R.level + REST + 2 * spot.level)
+    f:SetShown(spot.show)
+    if f._cheer then
+        f._cheer = nil
+        R:_Smile()
+    end
+end
+
+local function Launch(f, dur)
+    local PC, spot = Cards(), f._spot
+    f:Show()
+    f:SetFrameLevel(R.level + FLY + 2 * spot.level)
+    PC.Glide(f, spot.x, spot.y, CFG.card_w, CFG.card_h, dur, Rest)
+end
+
+local function Turn(f, dur, onDone)
+    Cards().Flip(f, dur, function() Face(f, f._up) end, onDone)
+end
+
+--- Dauer des Wegs von `old` nach `spot`.
+local function Duration(f, old, spot, n)
+    local M = CFG.motion
+    if f._lifted then return spot.zone == old.zone and spot.index == old.index and M.back or M.move end
+    if Engine().state ~= "PLAYING" then return M.auto end
+    if old.zone == "stock" and spot.zone == "waste" then return M.draw + math.max(0, 2 - (n - spot.row)) * M.draw_gap end
+    if old.zone == "waste" and spot.zone == "stock" then return M.recycle end
+    return M.move
+end
+
+--- Setzt alle offenen Bewegungen ans Ziel, auch das Austeilen.
+function R:_FinishMotion()
+    if self._dealing then
+        ArcadiaNexus.GameLoop.StopAnimation(self.skip)
+        self._dealing = nil
+        self.skip:Hide()
+        for _, f in pairs(self.cards) do
+            local spot = f._spot
+            if spot and not Cards().IsMoving(f) then
+                Cards().Put(f, self.field, spot.x, spot.y, CFG.card_w, CFG.card_h)
+                Face(f, f._up)
+                Rest(f)
+            end
+        end
+    end
+    for _, f in pairs(self.cards) do
+        if Cards().IsMoving(f) then Cards().Finish(f) end
+    end
+end
+
+--- Austeilen: reihum vom Stapel, die letzte Karte jeder Spalte dreht sich unterwegs um.
+function R:_Deal()
+    local queue, M, time, next = {}, CFG.motion, 0, 1
+    for _, f in pairs(self.cards) do
+        if f._spot.zone == "tableau" then
+            queue[#queue + 1] = f
+            Cards().Put(f, self.field, CFG.stock.x, CFG.stock.y, CFG.card_w, CFG.card_h)
+            Face(f, false)
+            f:SetFrameLevel(self.level + REST)
+        end
+    end
+    table.sort(queue, function(a, b)
+        if a._spot.row ~= b._spot.row then return a._spot.row < b._spot.row end
+        return a._spot.index < b._spot.index
+    end)
+    self._dealing = true
+    self.skip:Show()
+    ArcadiaNexus.GameLoop.Animate(self.skip, function(dt)
+        time = time + dt
+        while queue[next] and time >= (next - 1) * M.deal_gap do
+            local f = queue[next]
+            next = next + 1
+            Launch(f, M.deal)
+            if f._up then Turn(f, M.deal) end
+        end
+        if time >= (#queue - 1) * M.deal_gap + M.deal then
+            R:_FinishMotion()
+            return false
         end
     end)
 end
 
-function R:_CreateSlotMenu()
-    local UI = ArcadiaNexus.UI
-    local L  = GetLocale()
-    local S  = GetSettings()
-    if not UI or not UI.CreateSaveSlotMenu or not _F.playfield then return end
-
-    _F.slotMenu = UI.CreateSaveSlotMenu({
-        parent        = _F.playfield,
-        confirmParent = _F.playfield,
-        maxSlots      = (S and S.MAX_SLOTS) or 3,
-        L             = L,
-        title         = L and L.menu_title,
-        loadSlot      = function(slot) return S and S:LoadSlot(slot) end,
-        deleteSlot    = function(slot) if S then S:DeleteSlot(slot) end end,
-        formatInfo    = function(save, loc)
-            local modeLabel = loc["mode_" .. (save.mode or "1card")] or save.mode or ""
-            local score = (ArcadiaNexus.Format and ArcadiaNexus.Format.Score(save.score or 0))
-                or tostring(save.score or 0)
-            local gs = save.midGame or {}
-            local suffix = gs.scoreVersion == 1 and loc.slot_legacy or ""
-            if gs.phase == "WIN" or gs.phase == "LOSS" then suffix = loc.slot_completed end
-            return string.format(loc.slot_info or "%s · %s", modeLabel, score) .. (suffix and suffix ~= "" and " · " .. suffix or "")
-        end,
-        canContinue   = function(save) return GetEngine():CanContinueSave(save) end,
-        isPaused      = function(save) return GetEngine():CanContinueSave(save) end,
-        onNewGame     = function(slot)
-            local E = GetEngine()
-            local S2 = GetSettings()
-            if E then
-                E:StartGame({ slot = slot, mode = "new", cardMode = S2 and S2:Get("mode"), overwrite = true })
-            end
-        end,
-        onContinue    = function(slot)
-            local E = GetEngine()
-            if E then E:StartGame({ slot = slot, mode = "continue" }) end
-        end,
-    })
-end
-
-function R:EnterSlotMenu()
-    R._uiState = "MENU"
-    if _F.canvas and ArcadiaNexus.UI then
-        ArcadiaNexus.UI.HideResultDialog(_F.canvas)
+--- Bringt den Tisch auf den Stand `gs`. Karten, deren Platz sich nicht ändert, bleiben unberührt, auch wenn sie noch fliegen.
+function R:_ShowCards(gs)
+    local PC, list, live, changed = Cards(), Layout(gs), self._live, false
+    for _, spot in ipairs(list) do
+        local f = self:_Card(spot.card)
+        local old = f._spot
+        spot.f = f
+        spot.moved = not old or old.x ~= spot.x or old.y ~= spot.y or f._lifted
+        spot.turned = f._up ~= spot.card.faceUp
+        changed = changed or spot.moved or spot.turned
     end
-    if _F.logoTex   then _F.logoTex:Hide()   end
-    if _F.toggleBtn then _F.toggleBtn:Hide() end
-    if _F.exitBtn   then _F.exitBtn:Show()   end
-    if _F.slotMenu  then _F.slotMenu:Show()  end
-end
-
--- ── Karten-Slot erstellen (leerer Platzhalter-Frame) ─────────
-function R:_CreateCardSlot(parent, x, y, tag)
-    local f = CreateFrame("Button", nil, parent, "BackdropTemplate")
-    f:SetSize(CFG.card_w, CFG.card_h)
-    f:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-    f:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        edgeSize = 1,
-        insets   = {left=1,right=1,top=1,bottom=1},
-    })
-    f:SetBackdropColor(COL.empty[1], COL.empty[2], COL.empty[3], COL.empty[4])
-    f:SetBackdropBorderColor(0.35, 0.33, 0.25, 0.8)
-    f:EnableMouse(true)
-    if f.RegisterForClicks then
-        f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    end
-    f._tag = tag
-    return f
-end
-
--- ── Karten-Frame erstellen ────────────────────────────────────
-function R:_CreateCardFrame(parent, card, x, y, zone, idx, cardIdx)
-    local key = card.suit .. ":" .. card.rank
-    local f = _F.cardFrames[key]
-    if not f then
-        f = self:_CreateCardSlot(parent, x, y, key)
-        _F.cardFrames[key] = f
-        f._tex = f:CreateTexture(nil, "ARTWORK")
-        f._tex:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -2)
-        f._tex:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, 2)
-        f:SetScript("OnMouseDown", function(self, btn)
-            if not PadClickMode() and btn == "LeftButton" then R:_StartPointer(self._zone, self._idx, self._cardIdx) end
-        end)
-        f:SetScript("OnMouseUp", function(self, btn)
-            if not PadClickMode() and btn == "LeftButton" then R:_EndPointer(self._zone, self._idx, self._cardIdx) end
-        end)
-        f:SetScript("OnClick", function(self, btn)
-            if not PadClickMode() then return end
-            if btn == "RightButton" then GetEngine():OnCardDoubleClick(self._zone, self._idx, self._cardIdx)
-            elseif btn == "LeftButton" then R:_HandleCardClick(self._zone, self._idx, self._cardIdx) end
-        end)
-        f:SetScript("OnEnter", function(self)
-            if GetEngine():CanInteract() and self._card.faceUp then self:SetBackdropBorderColor(unpack(COL.gold)) end
-        end)
-        f:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(unpack(self._baseBorder)) end)
-    end
-    f:ClearAllPoints()
-    f:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-    f._tex:SetTexture(card.faceUp and R:GetCardTexture(card) or R:GetCardBack())
-    f._card, f._zone, f._idx, f._cardIdx = card, zone, idx, cardIdx
-    f._baseBorder = {0.35, 0.33, 0.25, 0.9}
-    f:SetBackdropBorderColor(unpack(f._baseBorder))
-    f:SetBackdropColor(1, 1, 1, 1)
-    f:SetAlpha(1)
-    f:Show()
-    return f
-end
-
--- ── Tableau-Karten zeichnen ───────────────────────────────────
-function R:_RebuildTableau(gs)
-    -- Alle alten Tableau-Frames recyclen
-    for i = 1, 7 do
-        for _, f in ipairs(_F.tabFrames[i]) do
-            f:Hide()
-        end
-        _F.tabFrames[i] = {}
-    end
-
-    for col = 1, 7 do
-        local cards = gs.tableau[col]
-        local xBase = CFG.tableau_x[col]
-        local yOff  = CFG.tableau_y
-
-        -- Die letzte Karte zählt mit ihrer vollständigen Höhe; nur Zwischenräume stauchen.
-        local nDown, nUp = 0, 0
-        for row = 1, #cards - 1 do
-            if cards[row].faceUp then nUp = nUp + 1 else nDown = nDown + 1 end
-        end
-        local needed = nDown * CFG.ovr_down + nUp * CFG.ovr_up
-        local budget = CFG.ovr_max_h - CFG.card_h
-        local ratio = needed > budget and budget / needed or 1
-        local ovDown = math.floor(CFG.ovr_down * ratio)
-        local ovUp = math.floor(CFG.ovr_up * ratio)
-
-        for row = 1, #cards do
-            local card    = cards[row]
-            local yPos    = yOff
-            local f = self:_CreateCardFrame(_F.playfield, card, xBase, yPos, "tableau", col, row)
-
-            -- FrameLevel relativ zum Parent (Blackjack-Pattern)
-            f:SetFrameLevel((_F.playfield:GetFrameLevel() or 1) + 2 + row)
-
-            _F.tabFrames[col][row] = f
-
-            -- Nächster Versatz (gestauchter oder normaler Wert)
-            if card.faceUp then
-                yOff = yOff - ovUp
-            else
-                yOff = yOff - ovDown
-            end
-        end
-
-        -- Selektion-Highlight
-        if gs.selected and gs.selected.zone == "tableau" and gs.selected.index == col then
-            local selIdx = gs.selected.cardIndex or #cards
-            for row = selIdx, #cards do
-                local f = _F.tabFrames[col][row]
-                if f then
-                    f._baseBorder = {COL.gold[1], COL.gold[2], COL.gold[3], 1.0}
-                    f:SetBackdropBorderColor(unpack(f._baseBorder))
+    -- Ein neuer Stand setzt offene Bewegungen ans Ziel; nur beim automatischen Abschluss fliegen die Karten zu Ende.
+    if changed and (not live or Engine().state == "PLAYING") then self:_FinishMotion() end
+    for _, spot in ipairs(list) do
+        local f, old = spot.f, spot.f._spot
+        f._card, f._zone, f._index, f._row, f._spot = spot.card, spot.zone, spot.index, spot.row, spot
+        f._up = spot.card.faceUp
+        if not (drag and f._held) then
+            if live and old and (spot.moved or spot.turned) and (spot.show or f:IsShown()) then
+                f._cheer = spot.zone == "foundation" and old.zone ~= "foundation" or nil
+                local dur = Duration(f, old, spot, #gs.waste)
+                if spot.moved then Launch(f, dur) end
+                if spot.turned then
+                    if spot.moved then Turn(f, dur) else Turn(f, CFG.motion.flip, Rest) end
                 end
-            end
+            elseif spot.moved or spot.turned then
+                PC.Put(f, self.field, spot.x, spot.y, CFG.card_w, CFG.card_h)
+                Face(f, f._up)
+                Rest(f)
+            elseif not PC.IsMoving(f) then Rest(f) end
+            f._lifted = nil
         end
+        spot.f, spot.moved, spot.turned = nil, nil, nil
     end
 end
 
--- ── Stock zeichnen ────────────────────────────────────────────
-function R:_UpdateStock(gs)
-    -- Textur einmalig erstellen
-    if not _F.stockFrame._tex then
-        _F.stockFrame._tex = _F.stockFrame:CreateTexture(nil, "ARTWORK")
-        _F.stockFrame._tex:SetAllPoints(_F.stockFrame)
-    end
-    if #gs.stock > 0 then
-        _F.stockFrame._tex:SetTexture(R:GetCardBack())
-        _F.stockFrame._tex:Show()
-        _F.stockFrame:SetBackdropColor(1, 1, 1, 1)
-    else
-        -- Stock leer: Pfeil-Symbol anzeigen
-        if _F.stockFrame._tex then _F.stockFrame._tex:SetTexture(nil) end
-        _F.stockFrame:SetBackdropColor(COL.empty[1], COL.empty[2], COL.empty[3], COL.empty[4])
-        if not _F.stockFrame._emptyLbl then
-            local lbl = _F.stockFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            lbl:SetPoint("CENTER", _F.stockFrame, "CENTER", 0, 0)
-            lbl:SetText("NEU")
-            lbl:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
-            lbl:SetTextColor(0.6, 0.6, 0.6, 0.8)
-            _F.stockFrame._emptyLbl = lbl
-        end
-        _F.stockFrame._emptyLbl:Show()
-    end
-    if _F.stockFrame._emptyLbl then
-        _F.stockFrame._emptyLbl:SetText(#gs.waste > 0 and (GetLocale().stock_recycle or "NEU") or "–")
-        _F.stockFrame._emptyLbl:SetShown(#gs.stock == 0)
-    end
-end
-
--- ── Waste zeichnen ────────────────────────────────────────────
-function R:_UpdateWaste(gs)
-    local waste = gs.waste
-    local n     = #waste
-
-    for i = 1, 3 do
-        _F.wasteFrames[i]:Hide()
-    end
-
-    if n == 0 then return end
-
-    -- Im 1-Karten-Modus: nur 1 Karte sichtbar
-    -- Im 3-Karten-Modus: bis zu 3 Karten gestaffelt
-    local showCount = gs.mode == "1card" and 1 or math.min(3, n)
-
-    for slot = 1, showCount do
-        -- slot=1 = hinterste Karte (älteste), slot=showCount = vorderste (spielbar, neueste)
-        -- _F.wasteFrames[1]=X176(vorne/rechts), _F.wasteFrames[3]=X112(hinten/links)
-        -- Invertierung: vorderste Karte (slot=showCount) → _F.wasteFrames[1] (X=176)
-        local cardIdx = n - (showCount - slot)
-        if cardIdx >= 1 and cardIdx <= n then
-            local card = waste[cardIdx]
-            local wf   = _F.wasteFrames[showCount - slot + 1]
-            -- FrameLevel: vorderste Karte (slot=showCount) liegt oben
-            wf:SetFrameLevel((_F.playfield:GetFrameLevel() or 1) + slot + 1)
-            wf:Show()
-
-            if not wf._tex then
-                wf._tex = wf:CreateTexture(nil, "ARTWORK")
-                wf._tex:SetAllPoints(wf)
-            end
-            wf._tex:SetTexture(R:GetCardTexture(card))
-            wf:SetBackdropColor(1, 1, 1, 1)
-
-            -- Nur vorderste Karte ist klickbar/selektierbar
-            if slot == showCount then
-                wf:EnableMouse(true)
-                -- Highlight wenn selektiert
-                if gs.selected and gs.selected.zone == "waste" then
-                    wf:SetBackdropBorderColor(COL.gold[1], COL.gold[2], COL.gold[3], 1.0)
-                else
-                    wf:SetBackdropBorderColor(0.35, 0.33, 0.25, 0.9)
-                end
-                wf:SetScript("OnMouseDown", function(_, btn)
-                    if PadClickMode() then return end
-                    if btn ~= "LeftButton" then return end
-                    R:_StartPointer("waste", n, n)
-                end)
-                wf:SetScript("OnMouseUp", function(_, btn)
-                    if PadClickMode() then return end
-                    if btn ~= "LeftButton" then return end
-                    R:_EndPointer("waste", n, n)
-                end)
-                wf:SetScript("OnClick", function(_, btn)
-                    if not PadClickMode() then return end
-                    if btn == "LeftButton" then
-                        R:_HandleCardClick("waste", n, n)
-                    end
-                end)
-            else
-                wf:EnableMouse(false)
-                wf:SetBackdropBorderColor(0.25, 0.23, 0.18, 0.7)
-            end
-        end
-    end
-end
-
--- ── Foundation zeichnen ───────────────────────────────────────
-function R:_UpdateFoundation(gs)
-    for i, fKey in ipairs(FOUNDATION_KEYS) do
-        local fnd = gs.foundation[fKey]
-        local ff  = _F.fndFrames[i]
-        if not ff then break end
-
-        if #fnd == 0 then
-            ff:SetBackdropColor(COL.empty[1], COL.empty[2], COL.empty[3], COL.empty[4])
-            if ff._cardTex then ff._cardTex:Hide() end
-            if ff._emptyLbl then ff._emptyLbl:Show() end
-        else
-            ff:SetBackdropColor(1, 1, 1, 1)
-            if ff._emptyLbl then ff._emptyLbl:Hide() end
-            local top = fnd[#fnd]
-            if not ff._cardTex then
-                ff._cardTex = ff:CreateTexture(nil, "ARTWORK")
-                ff._cardTex:SetPoint("TOPLEFT",     ff, "TOPLEFT",     2,  -2)
-                ff._cardTex:SetPoint("BOTTOMRIGHT",  ff, "BOTTOMRIGHT", -2,  2)
-            end
-            ff._cardTex:SetTexture(R:GetCardTexture(top))
-            ff._cardTex:Show()
-        end
-
-        ff:SetBackdropBorderColor(0.35, 0.33, 0.25, 0.8)
-
-        -- Selektion
-        if gs.selected and gs.selected.zone == "foundation" and gs.selected.index == i then
-            ff:SetBackdropBorderColor(COL.gold[1], COL.gold[2], COL.gold[3], 1.0)
-        end
-    end
-end
-
--- ── Haupt-Refresh ─────────────────────────────────────────────
 function R:Refresh(gs)
-    if not gs then return end
-    R:_UpdateStock(gs)
-    R:_UpdateWaste(gs)
-    R:_UpdateFoundation(gs)
-    R:_RebuildTableau(gs)
-    R:_UpdateUndoButton(gs)
-    R:_UpdateInteraction(gs)
+    if not gs or not self.frame then return end
+    self:_ShowCards(gs)
+    if self._dealNext then
+        self._dealNext = nil
+        self:_Deal()
+    end
+    -- Bewegt wird erst ab dem zweiten Stand: Beim Fortsetzen liegt alles sofort am Platz, ein fertiges Ergebnis auch.
+    if gs.phase == "PLAYING" then self._live = true end
+    self:_UpdateMarks(gs)
+    self:_UpdateInteraction(gs)
 end
 
--- ── HUD-Update ────────────────────────────────────────────────
-function R:UpdateHUD(gs)
-    if not gs then return end
-    local L = GetLocale()
-    if _F.hudScore then
-        _F.hudScore:SetText((L["lbl_score"] or "Punkte") .. ": " .. tostring(gs.score))
-    end
-    if _F.hudTime then
-        _F.hudTime:SetText((L["lbl_time"] or "Zeit") .. ": " .. ArcadiaNexus.Format.SecondsMMSS(gs.elapsed))
-    end
-    R:_UpdateUndoButton(gs)
+-- ── Auswahl und Ziele ─────────────────────────────────────────
+local function Around(edge, field, x, y, w, h, grow)
+    PlaceAt(edge, field, x - grow, y - grow, w + 2 * grow, h + 2 * grow)
+    edge:Show()
 end
 
-function R:_UpdateUndoButton(gs)
-    if not _F.hudUndoBtn or not gs then return end
-    _F.hudUndoLbl:SetText(GetLocale().btn_undo or "Rückgängig")
-    if GetEngine():CanInteract() and #gs.undoStack > 0 then _F.hudUndoBtn:Enable() else _F.hudUndoBtn:Disable() end
+--- Rand um die gewählten Karten, warmer Lichtschein mit hellem Rand um jedes mögliche Ziel.
+function R:_UpdateMarks(gs)
+    local sel, logic, w, h = gs.selected, Logic(), CFG.card_w, CFG.card_h
+    self.hoverEdge:Hide()
+    self.selectEdge:Hide()
+    if sel and not drag then
+        local pile = sel.zone == "waste" and gs.waste or sel.zone == "tableau" and gs.tableau[sel.index] or gs.foundation[FOUND_KEYS[sel.index]]
+        local last = pile and pile[#pile] and self:_Card(pile[#pile])._spot
+        local first = pile and self:_Card(pile[sel.zone == "tableau" and sel.cardIndex or #pile] or pile[#pile])._spot
+        if last and first then
+            self.selectEdge:SetFrameLevel(self.level + REST + 2 * last.level + 1)
+            Around(self.selectEdge, self.field, first.x, first.y, w, last.y - first.y + h, 2)
+        end
+    end
+    local suit = sel and logic:FoundationTarget(gs, sel)
+    for i, mark in ipairs(self.marks) do
+        local slot, pile, on
+        if i <= 4 then
+            slot, pile, on = self.foundSlots[i], gs.foundation[FOUND_KEYS[i]], suit == FOUND_KEYS[i]
+        else
+            slot, pile = self.columnSlots[i - 4], gs.tableau[i - 4]
+            on = sel and logic:CanMove(gs, sel, { zone = "tableau", index = i - 4 })
+        end
+        mark:SetShown(on and true or false)
+        mark.glow:SetShown(on and true or false)
+        if on then
+            local top = pile[#pile] and self:_Card(pile[#pile])._spot
+            local level = self.level + REST + (top and 2 * top.level or 0)
+            mark:SetFrameLevel(level + 1)
+            mark.glow:SetFrameLevel(level - 1)
+            Around(mark, self.field, slot.x, top and top.y or slot.y, w, h, 3)
+            Around(mark.glow, self.field, slot.x, top and top.y or slot.y, w, h, 14)
+        end
+    end
 end
 
 function R:_UpdateInteraction(gs)
-    local manual = GetEngine():CanInteract()
-    local L = GetLogic()
-    _F.stockFrame:EnableMouse(manual and (#gs.stock > 0 or #gs.waste > 0))
-    _F.stockFrame:SetAlpha((#gs.stock > 0 or #gs.waste > 0) and 1 or 0.45)
-    if #gs.stock > 0 then _F.stockFrame:SetAlpha(1) end
-    for i, ff in ipairs(_F.fndFrames) do
-        local target = gs.selected and L:CanMove(gs, gs.selected, {zone="foundation", index=i})
-        ff:EnableMouse(manual)
-        ff:SetAlpha((not gs.selected or target or #gs.foundation[FOUNDATION_KEYS[i]] > 0) and 1 or 0.45)
-        if not gs.selected or target then ff:SetAlpha(1) end
-        if target then ff:SetBackdropBorderColor(unpack(COL.highlight)) end
+    local manual = Engine():CanInteract()
+    for _, f in pairs(self.cards) do
+        local spot = f._spot
+        f:EnableMouse(manual and f._up and (spot.zone == "tableau" or spot.zone == "waste" and spot.row == #gs.waste))
     end
-    for col = 1, 7 do
-        local target = gs.selected and L:CanMove(gs, gs.selected, {zone="tableau", index=col})
-        _F.tabSlots[col]:EnableMouse(manual)
-        _F.tabSlots[col]:SetBackdropBorderColor(unpack(target and COL.highlight or {0.35,0.33,0.25,0.8}))
-        _F.tabSlots[col]:SetAlpha((not gs.selected or target or #gs.tableau[col] > 0) and 1 or 0.45)
-        for _, f in ipairs(_F.tabFrames[col]) do
-            f:EnableMouse(manual)
-            if target then f._baseBorder={COL.highlight[1],COL.highlight[2],COL.highlight[3],1}; f:SetBackdropBorderColor(unpack(f._baseBorder)) end
+    local any = #gs.stock > 0 or #gs.waste > 0
+    self.stockSlot:EnableMouse(manual and any)
+    self.stockSlot.icon:SetAlpha(any and 1 or 0.3)
+    for _, b in ipairs(self.foundSlots) do b:EnableMouse(manual) end
+    for _, b in ipairs(self.columnSlots) do b:EnableMouse(manual) end
+    self.forfeitBtn:SetShown(manual)
+    self:_UpdateUndo(gs)
+end
+
+function R:ClearSelection()
+    local gs = Engine().gameState
+    self:EndDrag()
+    gs.selected = nil
+    self:Refresh(gs)
+end
+
+-- ── Klick, Doppelklick, Ziehen ────────────────────────────────
+--- Mauszeiger in Spiel-px ab der Ecke oben links der Öffnung.
+function R:_Cursor()
+    local field = self.field
+    local left, top, scale = field:GetLeft(), field:GetTop(), field:GetEffectiveScale()
+    if not left or not top or not scale or scale == 0 then return nil end
+    local x, y = GetCursorPosition()
+    return x / scale - left, top - y / scale
+end
+
+--- Ziel an einer Stelle des Tischs: über jeder Ablage, irgendwo in einer Spalte oder zurück auf den offenen Karten.
+local function TargetAt(gs, x, y)
+    if not x or x < 0 or x >= CFG.table_w or y < 0 or y > CFG.field_h then return nil end
+    if y < CFG.row_split then
+        if x >= CFG.found.x - 4 then
+            return { zone = "foundation", index = math.max(1, math.min(4, math.floor((x - CFG.found.x + 2) / CFG.found.step) + 1)) }
         end
+        if x >= CFG.waste.x and x < CFG.waste.x + CFG.card_w + 2 * CFG.waste.step then return { zone = "waste", index = #gs.waste } end
+        return nil
     end
-    for i, wf in ipairs(_F.wasteFrames) do wf:EnableMouse(manual and i == 1 and #gs.waste > 0) end
-    if _F.forfeitBtn then _F.forfeitBtn:SetShown(manual) end
+    return { zone = "tableau", index = math.max(1, math.min(7, math.floor((x - CFG.column.x + 2) / CFG.column.step) + 1)) }
 end
 
--- ── Auto-Complete Button ein/ausblenden ───────────────────────
-function R:SetAutoCompleteVisible(visible)
-    if _F.autocmpBtn then
-        _F.autocmpBtn:SetShown(visible)
-    end
+function R:_StartPointer(zone, index, row)
+    local E, logic = Engine(), Logic()
+    if drag or not E:CanInteract() or not logic:IsSelectable(E.gameState, zone, index, row) then return end
+    local cards, first = logic:GetSelectedCards(E.gameState, zone, index, row)
+    local x, y = GetCursorPosition()
+    pending = { zone = zone, index = index, cardIndex = first, cards = cards, x = x, y = y }
+    ArcadiaNexus.GameLoop.Animate(self.watch, function() return R:_FollowMouse() end, { maxDt = 1 })
 end
 
--- ── State-Anzeige ─────────────────────────────────────────────
+function R:_EndPointer(zone, index, row)
+    if drag then return end
+    pending = nil
+    ArcadiaNexus.GameLoop.StopAnimation(self.watch)
+    local E, now = Engine(), GetTime()
+    if now - droppedAt < CFG.drop_guard or not E:CanInteract() then return end
+    -- Die freie Fläche unter einer belegten Spalte ist nur Ziel; sie wählt keine Karte aus.
+    if zone == "tableau" and not row and #E.gameState.tableau[index] > 0 and not E.gameState.selected then return end
+    local last = lastClick
+    if last and now - last.t <= CFG.double and last.zone == zone and last.index == index and last.row == row then
+        lastClick = nil
+        E:OnCardDoubleClick(zone, index, row)
+        return
+    end
+    lastClick = { t = now, zone = zone, index = index, row = row }
+    E:OnCardClick(zone, index, row)
+end
+
+--- Läuft, solange eine Karte gedrückt oder gezogen wird; `false` beendet die Schleife.
+function R:_FollowMouse()
+    if pending then
+        if not IsMouseButtonDown("LeftButton") then return false end   -- ein Klick: OnMouseUp der Karte wertet aus
+        local x, y = GetCursorPosition()
+        if math.abs(x - pending.x) > CFG.drag_from or math.abs(y - pending.y) > CFG.drag_from then self:_Lift() end
+        return
+    end
+    if not drag then return false end
+    self:_MoveDrag()
+    if IsMouseButtonDown("LeftButton") then return end
+    local E, x, y = Engine(), self:_Cursor()
+    local source = { zone = drag.zone, index = drag.index, cardIndex = drag.cardIndex }
+    local target = E.gameState and (TargetAt(E.gameState, x, y)
+        or TargetAt(E.gameState, drag.frames[1]._x + CFG.card_w / 2, drag.frames[1]._y + CFG.card_h / 2))
+    droppedAt = GetTime()
+    self:EndDrag()
+    E:OnDragDrop(source, target)
+    return false
+end
+
+--- Karten aufnehmen: Sie hängen an der Stelle an der Maus, an der sie gegriffen wurden.
+function R:_Lift()
+    local gs = Engine().gameState
+    self:_FinishMotion()
+    drag, pending, lastClick = pending, nil, nil
+    drag.frames = {}
+    for i, card in ipairs(drag.cards) do
+        local f = self:_Card(card)
+        f._held = true
+        f:SetFrameLevel(self.level + DRAG + i)
+        drag.frames[i] = f
+    end
+    local x, y = self:_Cursor()
+    local scale = self.field:GetEffectiveScale()
+    if x then
+        local nowX, nowY = GetCursorPosition()
+        drag.dx = drag.frames[1]._x - (x - (nowX - drag.x) / scale)
+        drag.dy = drag.frames[1]._y - (y + (nowY - drag.y) / scale)
+    end
+    gs.selected = { zone = drag.zone, index = drag.index, cardIndex = drag.cardIndex }
+    self:Refresh(gs)
+    self:_MoveDrag()
+end
+
+function R:_MoveDrag()
+    local x, y = self:_Cursor()
+    if not x or not drag.dx then return end
+    x, y = x + drag.dx, y + drag.dy
+    for i, f in ipairs(drag.frames) do
+        Cards().Put(f, self.field, x, y + (i - 1) * CFG.column.up, CFG.card_w, CFG.card_h)
+    end
+    Around(self.dragShadow, self.field, x + 5, y + 7, CFG.card_w, CFG.card_h + (#drag.frames - 1) * CFG.column.up, 12)
+end
+
+--- Beendet das Ziehen. Die Karten bleiben, wo sie sind, und gleiten mit dem nächsten Refresh an ihren Platz.
+function R:EndDrag()
+    if self.watch then ArcadiaNexus.GameLoop.StopAnimation(self.watch) end
+    pending = nil
+    if not drag then return end
+    for _, f in ipairs(drag.frames) do f._held, f._lifted = nil, true end
+    drag = nil
+    self.dragShadow:Hide()
+    local gs = Engine().gameState
+    if gs then gs.selected = nil end
+end
+
+-- ── Anzeigen ──────────────────────────────────────────────────
+local function Set(sign, text)
+    if sign.text == text then return end                     -- läuft in jedem Bild: nur Änderungen schreiben
+    sign.text = text
+    sign.value:SetText(text)
+end
+
+function R:UpdateHUD(gs)
+    if not gs or not self.frame then return end
+    Set(self.scoreSign, tostring(gs.score))
+    Set(self.timeSign, ArcadiaNexus.Format.SecondsMMSS(gs.elapsed))
+    Set(self.passSign, tostring(gs.wastePass))
+end
+
+function R:_UpdateUndo(gs)
+    if Engine():CanInteract() and #gs.undoStack > 0 then self.undoBtn:Enable() else self.undoBtn:Disable() end
+end
+
+function R:SetAutoCompleteVisible(visible) self.autoBtn:SetShown(visible and true or false) end
+
+--- "watch" schaut zu, "smile" schmunzelt (Karte auf der Ablage), "clap" klatscht (gelöst).
+function R:_SetMood(mood)
+    if self._mood == mood then return end
+    self._mood = mood
+    SetArt(self.tuskarr.tex, "sol_tuskarr_" .. mood)
+end
+
+function R:_Smile()
+    if self._mood == "clap" then return end
+    self:_SetMood("smile")
+    moodGuard:Cancel()
+    moodGuard:After(CFG.motion.smile, function() R:_SetMood("watch") end)
+end
+
+function R:_Cheer()
+    moodGuard:Cancel()
+    self:_SetMood("clap")
+end
+
+--- Schneeglitzern über den vier Ablagen, eine nach der anderen.
+function R:_PlaySnow()
+    local time, last = 0, CFG.motion.snow
+    ArcadiaNexus.GameLoop.Animate(self.fx, function(dt)
+        time = time + dt
+        for i, tex in ipairs(self.snow) do
+            local slot, u = self.foundSlots[i], (time - (i - 1) * 0.08) / (last - 0.24)
+            tex:SetShown(u > 0 and u < 1)
+            if u > 0 and u < 1 then
+                local size = CFG.snow * (0.45 + 0.55 * math.sin(u * math.pi / 2))
+                PlaceAt(tex, self.fx, slot.x + (CFG.card_w - size) / 2, slot.y + (CFG.card_h - size) / 2, size, size)
+                tex:SetAlpha(math.min(1, (1 - u) * 2))
+            end
+        end
+        if time >= last then return false end
+    end)
+end
+
+-- ── Zustände ──────────────────────────────────────────────────
 function R:ClearBoard()
-    -- Tableau-Karten verstecken
-    for i = 1, 7 do
-        for _, f in ipairs(_F.tabFrames[i]) do f:Hide() end
-        _F.tabFrames[i] = {}
+    ArcadiaNexus.GameLoop.StopAnimation(self.skip)
+    ArcadiaNexus.GameLoop.StopAnimation(self.fx)
+    self._dealing, self._live = nil, false
+    resultGuard:Cancel()
+    moodGuard:Cancel()
+    self:_SetMood("watch")
+    for _, f in pairs(self.cards) do
+        Cards().Stop(f)
+        f._spot, f._up, f._lifted, f._held, f._cheer = nil, nil, nil, nil, nil
+        f:Hide()
     end
-    -- Tableau-Slots verstecken
-    for i = 1, 7 do
-        if _F.tabSlots[i] then _F.tabSlots[i]:Hide() end
+    for _, tex in ipairs(self.snow) do tex:Hide() end
+    for _, mark in ipairs(self.marks) do mark:Hide(); mark.glow:Hide() end
+    for _, f in ipairs({ self.skip, self.selectEdge, self.hoverEdge, self.dragShadow, self.under, self.hud, self.autoBtn, self.forfeitBtn, self.undoBtn }) do
+        f:Hide()
     end
-    -- Waste verstecken
-    for i = 1, 3 do
-        if _F.wasteFrames[i] then _F.wasteFrames[i]:Hide() end
-    end
-    -- Stock verstecken
-    if _F.stockFrame then
-        _F.stockFrame:Hide()
-        if _F.stockFrame._tex then _F.stockFrame._tex:SetTexture(nil) end
-        if _F.stockFrame._emptyLbl then _F.stockFrame._emptyLbl:Hide() end
-    end
-    -- Foundation verstecken
-    for i = 1, 4 do
-        local ff = _F.fndFrames[i]
-        if ff then
-            ff:Hide()
-            if ff._cardTex then ff._cardTex:Hide() end
-        end
-    end
-    if _F.forfeitBtn then _F.forfeitBtn:Hide() end
-    -- HUD verstecken
-    if _F.hudScoreBox then _F.hudScoreBox:Hide() end
-    if _F.hudTimeBox  then _F.hudTimeBox:Hide()  end
-    if _F.hudUndoBtn  then _F.hudUndoBtn:Hide()  end
-    if _F.autocmpBtn  then _F.autocmpBtn:Hide()  end
+    self.head:SetText("")
+end
+
+--- Leerlauf für GameRegistry.IdleRenderer (Verlassen des Spiels).
+function R:EnterIdle()
+    return self:SetState("IDLE")
 end
 
 function R:SetState(state)
-    local L = GetLocale()
-    _lastPointer = nil
-    R:EndDrag()
-    R._uiState = state
-    if _F.modeDD then _F.modeDD:SetEnabled(state == "IDLE"); _F.modeDD:RefreshDisplay() end
-    if _F.slotMenu then _F.slotMenu:Hide() end
-    if _F.toggleBtn then _F.toggleBtn:SetShown(state == "IDLE") end
-    if _F.exitBtn then _F.exitBtn:SetShown(state ~= "IDLE") end
-    if _F.logoTex then _F.logoTex:SetShown(state == "IDLE") end
-    if state == "IDLE" then
-        R:ClearBoard()
-        if _F.canvas then ArcadiaNexus.UI.HideResultDialog(_F.canvas); ArcadiaNexus.UI.HideChoicePopup(_F.canvas) end
+    local UI, idle = ArcadiaNexus.UI, state == "IDLE"
+    if not self.frame then return end
+    self:EndDrag()
+    self._uiState = state
+    self.modeDD:SetEnabled(idle)
+    self.modeDD:RefreshDisplay()
+    if self.slotMenu then self.slotMenu:Hide() end
+    self.startBtn:SetShown(idle)
+    self.exitBtn:SetShown(not idle)
+    self.logo:SetShown(idle)
+    if idle then
+        lastClick = nil
+        self:ClearBoard()
+        UI.HideResultDialog(self.canvas)
+        UI.HideChoicePopup(self.canvas)
         return
     end
-    _F.stockFrame:Show()
-    for _, f in ipairs(_F.fndFrames) do f:Show() end
-    for _, f in ipairs(_F.tabSlots) do f:Show() end
-    _F.hudScoreBox:Show(); _F.hudTimeBox:Show(); _F.hudUndoBtn:Show()
-    if state == "PLAYING" or state == "AUTO" then ArcadiaNexus.UI.HideResultDialog(_F.canvas) end
+    local gs = Engine().gameState
+    local three = gs ~= nil and gs.mode == "3card"
+    self.under:Show()
+    self.hud:Show()
+    self.undoBtn:Show()
+    self.passSign:SetShown(three)
+    self.passEdge:SetShown(three and gs.wastePass >= CFG.warn_pass)
+    self.head:SetText(L("game_title") .. " – " .. L("mode_" .. (gs and gs.mode or "1card")))
+    if state == "PLAYING" or state == "AUTO" then UI.HideResultDialog(self.canvas) end
 end
 
--- ── Theme-Wechsel: Hintergrund + Kartenrücken aktualisieren ──
-function R:RefreshBackground()
-    if _F.bgTex then
-        _F.bgTex:SetTexture(R:GetBgTexture())
+function R:EnterSlotMenu()
+    self:SetState("IDLE")
+    self._uiState = "MENU"
+    self.modeDD:SetEnabled(false)
+    self.logo:Hide()
+    self.startBtn:Hide()
+    self.exitBtn:Show()
+    if not self.slotMenu then
+        local S = Settings()
+        self.slotMenu = ArcadiaNexus.UI.CreateSaveSlotMenu({
+            parent = self.canvas, confirmParent = self.canvas, maxSlots = S.MAX_SLOTS, L = Locale(), title = L("menu_title"),
+            loadSlot = function(slot) return S:LoadSlot(slot) end,
+            deleteSlot = function(slot) S:DeleteSlot(slot) end,
+            formatInfo = function(save)
+                local phase = save.midGame and save.midGame.phase
+                local info = string.format(L("slot_info"), L("mode_" .. (save.mode or "1card")), ArcadiaNexus.Format.Score(save.score or 0))
+                return (phase == "WIN" or phase == "LOSS") and info .. " · " .. L("slot_completed") or info
+            end,
+            canContinue = function(save) return Engine():CanContinueSave(save) end,
+            isPaused = function(save) return Engine():CanContinueSave(save) end,
+            onNewGame = function(slot)
+                R._dealNext = true                           -- nur ein neues Spiel wird ausgeteilt, Fortsetzen nicht
+                Engine():StartGame({ slot = slot, mode = "new", cardMode = S:Get("mode"), overwrite = true })
+                R._dealNext = nil
+            end,
+            onContinue = function(slot) Engine():StartGame({ slot = slot, mode = "continue" }) end,
+        })
+    end
+    self.slotMenu:Show()
+end
+
+--- Rückseite gewechselt: im laufenden Spiel sofort zeigen, ohne eine Bewegung zu stören.
+function R:RefreshBacks()
+    if not self.frame or not Engine().gameState then return end
+    for _, f in pairs(self.cards) do
+        if f._spot and not f._up and not f._flip then Face(f, false) end
     end
 end
 
+-- ── Aufgeben und Ergebnis ─────────────────────────────────────
 function R:ConfirmForfeit(sid, runId)
-    local UI, L = ArcadiaNexus.UI, GetLocale()
-    UI.ShowChoicePopup({parent=_F.canvas, title=L.confirm_forfeit, body=L.confirm_forfeit_body,
-        buttons={
-            {label=L.btn_forfeit, onClick=function() UI.HideChoicePopup(_F.canvas); GetEngine():ConfirmForfeit(sid, runId) end},
-            {label=L.btn_cancel, onClick=function() UI.HideChoicePopup(_F.canvas) end},
-        },
-    })
+    local UI, canvas = ArcadiaNexus.UI, self.canvas
+    UI.ShowChoicePopup({ parent = canvas, title = L("confirm_forfeit"), body = L("confirm_forfeit_body"), buttons = {
+        { label = L("btn_forfeit"), onClick = function() UI.HideChoicePopup(canvas); Engine():ConfirmForfeit(sid, runId) end },
+        { label = L("btn_cancel"), onClick = function() UI.HideChoicePopup(canvas) end },
+    } })
 end
 
 function R:ShowResultPending()
-    local UI, L = ArcadiaNexus.UI, GetLocale()
-    UI.ShowArcadeResult(_F.canvas, {title=L.result_pending, hideHighscore=true, L=L,
-        buttons={
-            {label=L.btn_retry, onClick=function() GetEngine():RetryResult() end},
-            {label=L.btn_exit, onClick=function() GetEngine():SaveAndPause() end},
-        },
-    })
+    ArcadiaNexus.UI.ShowArcadeResult(self.canvas, { title = L("result_pending"), hideHighscore = true, L = Locale(), buttons = {
+        { label = L("btn_retry"), onClick = function() Engine():RetryResult() end },
+        { label = L("btn_exit"), onClick = function() Engine():SaveAndPause() end },
+    } })
 end
 
 function R:ShowResult(result, score)
-    if not _F.canvas then return end
-    local E, L = GetEngine(), GetLocale()
-    local gs, data = E.gameState, E._lastResult or {}
-    local actualMode = gs.mode
-    local scores = ArcadiaNexus.ScoreManager:GetScores("SOLITAIRE", actualMode)
+    local E = Engine()
+    local gs, data, won = E.gameState, E._lastResult or {}, result == "WIN"
+    local mode, sid = gs.mode, E._sessionId
+    local scores = ArcadiaNexus.ScoreManager:GetScores("SOLITAIRE", mode)
     local records = scores and scores.winScores or {}
-    ArcadiaNexus.UI.ShowArcadeResult(_F.canvas, {
-        title=result == "WIN" and L.state_win or L.state_gameover,
-        score=score, scoreLabel=L.lbl_score, gameId="SOLITAIRE", difficulty=actualMode, result=result, L=L,
-        xp=data.awardedXP or 0, gold=data.awardedGold or 0,
-        hideHighscore=gs.scoreVersion ~= 2 or result ~= "WIN",
-        highscore=records[1] and records[1].value or 0,
-        newHighscore=data.newMetricRecords and data.newMetricRecords.winScores or false,
-        onRetry=function() E:SaveAndPause(); GetSettings():Set("mode", actualMode); R:EnterSlotMenu() end,
-        onExit=function() E:SaveAndPause() end,
-    })
+    local function Show()
+        ArcadiaNexus.UI.ShowArcadeResult(R.canvas, {
+            title = won and L("state_win") or L("state_gameover"),
+            score = score, scoreLabel = L("lbl_score"), gameId = "SOLITAIRE", difficulty = mode, result = result, L = Locale(),
+            xp = data.awardedXP or 0, gold = data.awardedGold or 0, hideHighscore = not won,
+            highscore = records[1] and records[1].value or 0,
+            newHighscore = data.newMetricRecords and data.newMetricRecords.winScores or false,
+            onRetry = function() E:SaveAndPause(); Settings():Set("mode", mode); R:EnterSlotMenu() end,
+            onExit = function() E:SaveAndPause() end,
+        })
+    end
+    if won then self:_Cheer() end
+    if not won or not self._live then Show(); return end
+    -- Gebucht ist schon; der Dialog wartet nur, bis man die letzte Karte und den Tuskarr gesehen hat.
+    self:_PlaySnow()
+    resultGuard:After(CFG.motion.result, function()
+        if ArcadiaNexus.GameSession:IsSession(E, sid) and E.gameState == gs then Show() end
+    end)
 end

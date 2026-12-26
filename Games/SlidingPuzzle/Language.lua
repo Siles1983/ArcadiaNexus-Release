@@ -4,26 +4,27 @@
 --  catID: "MOSAICOFAZEROTH"
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "deDE", {
-    game_title      = "Mosaic of Azeroth",
 
     -- Buttons
     btn_start       = "Spiel starten",
     btn_exit        = "Beenden",
-    btn_shuffle     = "Mischen",
 
     -- HUD
     lbl_moves       = "Züge",
     lbl_time        = "Zeit",
 
+    -- Kopfzeile
+    hint_start      = "Größe und Bild wählen und starten",
+    head_line       = "%s · %d × %d · Bild %d",
+
     -- Schwierigkeit
-    lbl_difficulty  = "Schwierigkeit",
     diff_easy       = "Einfach",
     diff_medium     = "Normal",
     diff_hard       = "Schwer",
 
     -- Bild-Auswahl
-    lbl_image       = "Bild",
     img_random      = "Zufällig",
     img_prefix      = "Bild ",
 
@@ -34,7 +35,6 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "deDE", {
     win_title       = "Gelöst!",
     win_moves       = "Züge: %d",
     win_time        = "Zeit: %s",
-    win_score       = "Punkte: %d",
 
     -- Settings
     box_sounds      = "Sound",
@@ -50,13 +50,11 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "deDE", {
     guide_5 = "Vorschau: Zielbild öffnen/schließen und am Titel verschieben. Du kannst weiterspielen; die Zeit läuft weiter.",
     guide_6 = "Neue Partie über die Spielstandplätze; Wiederholen lädt dasselbe Rätsel. Züge und Zeit haben unabhängige Bestwerte je Rätsel.",
 
-    btn_reset       = "Reset",
-
     box_difficulty = "Schwierigkeit",
     diff_info_1    = "Einfach: 3x3 – 8 Kacheln",
     diff_info_2    = "Normal:  4x4 – 15 Kacheln",
     diff_info_3    = "Schwer:  5x5 – 24 Kacheln",
-    diff_info_4    = "19 vorhandene WoW-Motive",
+    diff_info_4    = "19 Motive",
     btn_preview = "Vorschau",
     btn_skip = "Intro überspringen",
     preview_show = "Vorschau anzeigen",
@@ -67,6 +65,7 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "deDE", {
     show_numbers = "Kachelnummern anzeigen",
     slot_info = "%dx%d · Bild %d",
     slot_moves = "%d Züge · pausiert",
+    slot_moves_one = "1 Zug · pausiert",
     msg_invalid_save = "Dieser Spielstand ist ungültig oder bereits abgeschlossen. Er wurde nicht verändert.",
     msg_generation_failed = "Die Rätselvorbereitung wurde abgebrochen. Dein vorheriger Spielstand bleibt erhalten.",
     records_independent = "Züge und Zeit werden unabhängig für dasselbe Rätsel verglichen.",
@@ -74,10 +73,6 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "deDE", {
     record_time = "Neuer Zeitbestwert für dieses Rätsel!",
     result_pending = "Ergebnis noch offen",
     result_pending_tip = "Die Buchung ist noch nicht abgeschlossen. Erneut versuchen, auch nach dem Wiederöffnen.",
-    lb_legacy_easy = "Historie: 3x3",
-    lb_legacy_medium = "Historie: 6x6",
-    lb_legacy_hard = "Historie: 8x8",
-    lb_legacy_points = "Historische Punkte",
     lb_size_easy = "3x3",
     lb_size_medium = "4x4",
     lb_size_hard = "5x5",
@@ -85,33 +80,31 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "deDE", {
     guide_8 = "Nummern zeigen die Zielposition und wandern mit der Kachel. „Zeit anzeigen“ blendet nur die Anzeige aus; Zeitbestwerte laufen weiter.",
 
     puzzle_best_moves = "Bestwert dieses Rätsels: %d Züge",
+    puzzle_best_moves_one = "Bestwert dieses Rätsels: 1 Zug",
     puzzle_best_time = "Bestzeit dieses Rätsels: %s",
-    legacy_best_moves = "Historie %dx%d (andere Rätsel): %d Züge",
-    legacy_best_time = "Historie %dx%d (andere Rätsel): %s",
-    lb_legacy_stats = "Historische Partien",
 
 })
 
 ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "enUS", {
-    game_title      = "Mosaic of Azeroth",
 
     -- Buttons
     btn_start       = "Start Game",
     btn_exit        = "Exit",
-    btn_shuffle     = "Shuffle",
 
     -- HUD
     lbl_moves       = "Moves",
     lbl_time        = "Time",
 
+    -- Header line
+    hint_start      = "Choose size and image, then start",
+    head_line       = "%s · %d × %d · Image %d",
+
     -- Difficulty
-    lbl_difficulty  = "Difficulty",
     diff_easy       = "Easy",
     diff_medium     = "Normal",
     diff_hard       = "Hard",
 
     -- Image
-    lbl_image       = "Image",
     img_random      = "Random",
     img_prefix      = "Image ",
 
@@ -122,7 +115,6 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "enUS", {
     win_title       = "Solved!",
     win_moves       = "Moves: %d",
     win_time        = "Time: %s",
-    win_score       = "Score: %d",
 
     -- Settings
     box_sounds      = "Sound",
@@ -138,13 +130,11 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "enUS", {
     guide_5 = "Preview: toggle the target image and drag its title. Keep playing; time continues to run.",
     guide_6 = "Start a new puzzle through save slots; Retry repeats the same puzzle. Moves and time have independent records per puzzle.",
 
-    btn_reset       = "Reset",
-
     box_difficulty = "Difficulty",
     diff_info_1    = "Easy: 3x3 – 8 tiles",
     diff_info_2    = "Normal: 4x4 – 15 tiles",
     diff_info_3    = "Hard: 5x5 – 24 tiles",
-    diff_info_4    = "19 existing WoW motifs",
+    diff_info_4    = "19 motifs",
     btn_preview = "Preview",
     btn_skip = "Skip intro",
     preview_show = "Show preview",
@@ -155,6 +145,7 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "enUS", {
     show_numbers = "Show tile numbers",
     slot_info = "%dx%d · Image %d",
     slot_moves = "%d moves · paused",
+    slot_moves_one = "1 move · paused",
     msg_invalid_save = "This save is invalid or already completed. Its data has not been changed.",
     msg_generation_failed = "Puzzle preparation was cancelled. Your previous save is preserved.",
     records_independent = "Moves and time are compared independently for this exact puzzle.",
@@ -162,10 +153,6 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "enUS", {
     record_time = "New time record for this puzzle!",
     result_pending = "Result pending",
     result_pending_tip = "The result has not been booked yet. Retry, including after reopening.",
-    lb_legacy_easy = "History: 3x3",
-    lb_legacy_medium = "History: 6x6",
-    lb_legacy_hard = "History: 8x8",
-    lb_legacy_points = "Historical points",
     lb_size_easy = "3x3",
     lb_size_medium = "4x4",
     lb_size_hard = "5x5",
@@ -173,9 +160,7 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "enUS", {
     guide_8 = "Numbers show target positions and move with each tile. Show time only hides the display; time records keep running.",
 
     puzzle_best_moves = "Move record for this puzzle: %d",
+    puzzle_best_moves_one = "Move record for this puzzle: 1",
     puzzle_best_time = "Time record for this puzzle: %s",
-    legacy_best_moves = "History %dx%d (other puzzles): %d moves",
-    legacy_best_time = "History %dx%d (other puzzles): %s",
-    lb_legacy_stats = "Historical games",
 
 })

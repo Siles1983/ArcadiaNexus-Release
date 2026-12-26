@@ -8,6 +8,7 @@
     Exportiert:
         ArcadiaNexus.UI.FavMgr  – Singleton mit IsFavorite/Add/Remove/Toggle/GetList
                                 + RegisterRebuild/RebuildAll
+                                + AddListener (bleibt beim Neuaufbau der Leisten, z. B. für das Raster)
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -45,9 +46,20 @@ function FavMgr:RegisterRebuild(fn)
     table.insert(_rebuildFavCallbacks, fn)
 end
 
+-- Hörer, die ClearRebuildCallbacks überleben (PLAN_SPIELEBIBLIOTHEK Schritt 5: das Raster wird nicht mit den
+-- Leisten neu gebaut).
+local _listeners = {}
+
+function FavMgr:AddListener(fn)
+    if type(fn) == "function" then table.insert(_listeners, fn) end
+end
+
 function FavMgr:RebuildAll()
     for _, fn in ipairs(_rebuildFavCallbacks) do
-        pcall(fn)
+        ArcadiaNexus.SafeCall("FavoritesManager", fn)
+    end
+    for _, fn in ipairs(_listeners) do
+        ArcadiaNexus.SafeCall("FavoritesManager", fn)
     end
 end
 

@@ -17,16 +17,19 @@
     Schrittmarke erst danach. Offene Buchungen liegen mit den Ergebnisdaten
     in matchResults und werden beim Login nachgeholt, auch ohne Rejoin.
     data.matchBooked == true ist die Bestätigung für die Engine.
-    Ein gespeichertes true oder complete ist bereits abgeschlossen.
-    Der Solo-Pfad über LocalResults bleibt unverändert.
+    Ein gespeichertes true oder complete ist bereits abgeschlossen. Abgeschlossene Einträge
+    schrumpfen auf { complete, at } und werden beim Login begrenzt (MatchStore.PruneResults).
+    Spiele mit Ergebnisvertrag buchen solo nur mit runId über LocalResults; ohne runId wird
+    das Ergebnis abgelehnt (false), nie über den allgemeinen Weg ohne Beleg gebucht.
+    Ergebnisse von Dev-Spielen (devOnly) werden vor allen Zweigen verworfen (data.discarded,
+    Ereignis DEV_RESULT_DISCARDED).
 ]]
 
-ArcadiaNexus = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.GameResultProcessor = {}
 
 local GRP = ArcadiaNexus.GameResultProcessor
-local ROOTS = { "leaderboard", "profile", "achievements", "challenges", "streak", "tavernGold" }
-local unpack = unpack or table.unpack
+local ROOTS = { "leaderboard", "profile", "achievements", "challenges", "streak", "tavernGold", "history" }
 
 local function Clone(value)
     if type(value) ~= "table" then return value end
@@ -47,64 +50,22 @@ function GRP:Init()
         self:Process(data)
     end)
     self:ResumeOpen()
+    self:PruneMatchResults()
     GH_LogInfo("GameResultProcessor", "GAME_RESULT-Pipeline registriert")
 end
 
-function GRP:IsBooking()
-    return self._booking == true
-end
-
-function GRP:BufferEvent(event, ...)
-    if not self._booking or event == "GAME_RESULT" then return false end
-    local args = { n = select("#", ...), ... }
-    if event == "ACHIEVEMENT_XP" then
-        local reward = args[1]
-        local XPM = ArcadiaNexus.XPManager
-        if reward and reward.amount and reward.amount > 0 and XPM and XPM.AddXP then
-            XPM:AddXP(reward.amount)
-        end
-        return true
-    end
-    local AM = ArcadiaNexus.AchievementManager
-    if AM then
-        if event == "ARCADE_LEVEL_UP" and AM._CheckLevelGroups then
-            AM:_CheckLevelGroups()
-        elseif event == "CHALLENGE_COMPLETE" and AM._CheckById then
-            AM:_CheckById("GLOBAL_DAILY_STREAK")
-            AM:_CheckById("GLOBAL_WEEKLY_STREAK")
-        elseif event == "STREAK_UPDATED" and AM._CheckById then
-            AM:_CheckById("GLOBAL_LOGIN_STREAK")
-        end
-    end
-    self._events = self._events or {}
-    self._events[#self._events + 1] = { event = event, args = args }
-    return true
-end
 
 --- UI-Meldungen nach der Schrittmarke. Fehler hier ändern die Buchung nicht.
+--- Gepuffert hat sie Core/ResultTransaction.lua während _CommitStep.
 function GRP:_Publish()
-    local events = self._events or {}
-    self._events = {}
+    local events = self._pendingEvents
+    self._pendingEvents = nil
     self._booking = false
-    for i = 1, #events do
-        local item = events[i]
-        ArcadiaNexus.EventBus:Emit(item.event, unpack(item.args, 1, item.args.n))
-        if item.event == "GOLD_UPDATED" then
-            local gold = item.args[1]
-            local TM = ArcadiaNexus.ToastManager
-            if gold and TM and TM.ShowGold then
-                pcall(TM.ShowGold, TM, gold.delta, gold.reason)
-            end
-        end
-    end
+    ArcadiaNexus.ResultTransaction:Publish(events)
 end
 
 function GRP:_Character()
-    local name, realm
-    if UnitFullName then name, realm = UnitFullName("player") end
-    realm = realm or (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
-    if not name then return nil end
-    return name .. "-" .. tostring(realm):gsub("%s+", "")
+    return ArcadiaNexus.CharacterStore.CurrentKey()
 end
 
 function GRP:_Identity(data)
@@ -128,27 +89,34 @@ function GRP:ResumeOpen()
     end
 end
 
+--- Abgeschlossene MATCH-Einträge begrenzen (nach ResumeOpen, damit nachgeholte Buchungen erst abschließen).
+function GRP:PruneMatchResults()
+    local character = self:_Character()
+    local store = ArcadiaNexus.MatchStore
+    if not character or not store or not store.PruneResults then return 0 end
+    local ok, removed = pcall(store.PruneResults, character)
+    if not ok then
+        GH_LogError("GameResultProcessor", "PruneResults: " .. tostring(removed))
+        return 0
+    end
+    return removed
+end
+
 function GRP:_CommitStep(fn)
-    local db = _G.ArcadiaNexusDB
-    if type(db) ~= "table" then
-        db = {}
-        _G.ArcadiaNexusDB = db
-    end
-    local prior = {}
-    for i = 1, #ROOTS do
-        local key = ROOTS[i]
-        prior[key] = db[key]
-        db[key] = Clone(db[key])
-    end
+    local stage = ArcadiaNexus.StageStore
+    -- Sicherungspunkt statt Wurzeltausch: gehaltene Tabellenreferenzen bleiben gültig.
+    local snap = stage.Snapshot(ROOTS)
+    local RT = ArcadiaNexus.ResultTransaction
+    local tx = RT:Begin()
     self._booking = true
-    self._events = {}
+    self._pendingEvents = nil
     local ok, err = pcall(fn)
     self._booking = false
+    -- Bei Erfolg bleiben die Meldungen bis _Publish (nach der Schrittmarke) liegen.
+    self._pendingEvents = RT:Close(tx, ok)
     if not ok then
-        self._events = {}
-        for i = 1, #ROOTS do
-            db[ROOTS[i]] = prior[ROOTS[i]]
-        end
+        self._pendingEvents = nil
+        stage.Restore(snap, ROOTS)
         return false, err
     end
     return true
@@ -158,13 +126,45 @@ end
 -- PIPELINE
 -- ============================================================
 
+--- MATCH-Ergebnis (difficulty "match") für XP/Achievements/Challenges/Streak: Belohnungsschwierigkeit aus dem
+--- Ergebnisvertrag des Spiels (matchRewardDifficulty). Ohne Feld bleibt das Ergebnis unverändert.
+local function ProgressionData(data)
+    if data.difficulty ~= "match" then return data end
+    local LR = ArcadiaNexus.LocalResults
+    local contract = LR and LR.GetContract and LR:GetContract(data.gameId)
+    local difficulty = contract and contract.matchRewardDifficulty
+    if not difficulty then return data end
+    local copy = {}
+    for key, value in pairs(data) do copy[key] = value end
+    copy.difficulty = difficulty
+    return copy
+end
+
+--- Dev-Spiele (devOnly) buchen nichts ins Profil (PLAN_AUDIT_2026-11-22, Paket 1, A-01): kein Score, keine XP,
+--- keine Erfolge, keine Challenges, kein Gold. Kein Aufrufer wertet den Rückgabewert aus; data.discarded ist nur ein
+--- Info-Merker für Dev-Addon und Tests. Spielneutral: gelesen wird nur das Registry-Feld devOnly.
+function GRP:_DiscardDevResult(data)
+    local GR = ArcadiaNexus.GameRegistry
+    local info = GR and GR.GetById and GR.GetById(data.gameId)
+    if not (info and info.devOnly) then return false end
+    data.discarded = true
+    GH_LogInfo("GameResultProcessor", "Dev-Spiel: Ergebnis verworfen (" .. tostring(data.gameId) .. ")")
+    ArcadiaNexus.Engine:Emit("DEV_RESULT_DISCARDED", data)
+    return true
+end
+
 function GRP:Process(data)
     if not data or not data.gameId or not data.result then return end
     if ArcadiaNexus.RetiredContent and ArcadiaNexus.RetiredContent:IsGame(data.gameId) then return false end
+    if self:_DiscardDevResult(data) then return false end
     -- Explicit consumers opt into the roadmap's local receipt contract. Other games and
     -- Match resultId deliveries continue through the original pipeline below.
-    if ArcadiaNexus.LocalResults and ArcadiaNexus.LocalResults:Supports(data.gameId) and data.runId and not data.resultId then
-        return ArcadiaNexus.LocalResults:Process(data)
+    local LR = ArcadiaNexus.LocalResults
+    if LR and LR:Supports(data.gameId) and not data.resultId then
+        if data.runId then return LR:Process(data) end
+        -- Spiel mit Ergebnisvertrag ohne Lauf-ID: nicht still ohne Beleg und Doppelschutz buchen (Roadmap 1.25, H1).
+        GH_LogError("GameResultProcessor", "Ergebnis ohne runId abgelehnt: " .. tostring(data.gameId))
+        return false
     end
 
     if data.resultId then
@@ -174,12 +174,7 @@ function GRP:Process(data)
     self:_RunStep("ScoreManager", ArcadiaNexus.ScoreManager, "HandleGameResult", data)
     -- Zwischenstände aktualisieren nur Scores und Spielstatistiken.
     if data.recordPlayed == false then return true end
-    -- Keep the existing normal MATCH reward/achievement semantics after W/L separation.
-    local progressionData=data
-    if (data.gameId=="TAVERNCARDS" or data.gameId=="TICTACTOE") and data.difficulty=="match" then
-        progressionData={}; for key,value in pairs(data) do progressionData[key]=value end
-        progressionData.difficulty="normal"
-    end
+    local progressionData = ProgressionData(data)
     self:_RunStep("XPManager", ArcadiaNexus.XPManager, "HandleGameResult", progressionData)
     self:_RunStep("AchievementManager", ArcadiaNexus.AchievementManager, "HandleGameResult", progressionData)
     self:_RunStep("ChallengeManager", ArcadiaNexus.ChallengeManager, "HandleGameResult", progressionData)
@@ -233,12 +228,7 @@ function GRP:_ProcessMatch(data)
         return done(true)
     end
 
-    local progression = data
-    if (data.gameId == "TAVERNCARDS" or data.gameId == "TICTACTOE") and data.difficulty == "match" then
-        progression = {}
-        for field, value in pairs(data) do progression[field] = value end
-        progression.difficulty = "normal"
-    end
+    local progression = ProgressionData(data)
 
     local steps = {
         { "xp", "XPManager", ArcadiaNexus.XPManager },

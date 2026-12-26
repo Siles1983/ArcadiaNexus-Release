@@ -1,0 +1,313 @@
+--[[
+    ArcadiaNexus – HubSettings Seite: Einblendungen
+    UI/Settings/HubSettings_TabNotices.lua
+
+    PLAN_SETTINGSPANEL Schritt 3 (Abschnitt 3.1): eine Spalte wie die WoW-Einstellungen.
+        Erfolgsmeldung:  anzeigen (showToast) · Position [Verschieben] [Vorschau] (toastAnchor)
+        Spiel des Tages: Infozeile „Heute: …“ · Box anzeigen (showGotd) · Position [Verschieben] (gotdAnchor)
+    „Standard“ (E-SP4): beide Schalter und beide Positionen. Die einzelnen Zurücksetzen-Knöpfe entfallen.
+    Enthält außerdem die Anker zum Verschieben (bis 1.2.9 in HubSettings_TabGeneral.lua).
+
+    Abhängigkeiten: HubSettings_Core.lua, HubSettings_Kit.lua
+]]
+
+local ArcadiaNexus = _G.ArcadiaNexus
+local UI          = ArcadiaNexus.UI
+local HubSettings = ArcadiaNexus.HubSettings
+local CS          = ArcadiaNexus.ClientSettingsStore
+local Kit         = ArcadiaNexus.SettingsKit
+
+local function L(key)
+    return ArcadiaNexus.LocaleText("UI", key)
+end
+
+local function ApplyShowToast(val)
+    CS.SetFlag("showToast", val)
+    local TM = ArcadiaNexus.ToastManager
+    if not val and TM and TM.ClearAll then TM:ClearAll() end
+end
+
+local function ApplyShowGotd(val)
+    CS.SetFlag("showGotd", val)
+    if ArcadiaNexus.UI and ArcadiaNexus.UI.UpdateBadge then ArcadiaNexus.SafeCall("HubSettings Notices", ArcadiaNexus.UI.UpdateBadge) end
+end
+
+--- Ziehrahmen: so groß wie die Einblendung selbst, bleibt am Bildschirmrand hängen.
+local function SetupAnchorFrame(af)
+    af:SetSize(UI.NOTICE_W, UI.NOTICE_H)
+    af:SetClampedToScreen(true)
+end
+
+local function PlaceAnchorFrame(af, dbKey)
+    local x, y = UI.GetNoticePos(dbKey)
+    af:ClearAllPoints()
+    af:SetPoint("TOP", UIParent, "TOP", x, y)
+    af:Show()
+end
+
+-- ============================================================
+-- SEITE
+-- ============================================================
+
+function HubSettings:_BuildTabNotices(parent)
+    local page = Kit.Page(parent)
+    self._noticesPage = page
+
+    -- ── Erfolgsmeldung ────────────────────────────────────────
+    page:Section("hubsettings_toast_section", "Erfolgsmeldung")
+
+    local toastCB = Kit.Checkbox(parent, "hubsettings_toast_show", "Erfolgsmeldung anzeigen", "hubsettings_toast_show_tt")
+    toastCB:SetChecked(CS.GetFlag("showToast", true))
+    toastCB:SetScript("OnClick", function(cb) ApplyShowToast(cb:GetChecked() and true or false) end)
+    page:Row("hubsettings_toast_show", "Erfolgsmeldung anzeigen", "hubsettings_toast_show_tt", toastCB)
+    self._toastShowCB = toastCB
+
+    local anchorBtn = Kit.Button(parent, "hubsettings_toast_anchor_show", "Verschieben", nil, nil, "hubsettings_toast_anchor_show_tt")
+    anchorBtn:SetScript("OnClick", function() HubSettings:_ToggleAnchor() end)
+    local previewBtn = Kit.Button(parent, "hubsettings_toast_preview", "Vorschau", nil, nil, "hubsettings_toast_preview_tt")
+    previewBtn:SetScript("OnClick", function() HubSettings:_PreviewToast() end)
+    page:Row("hubsettings_position_row", "Position", "hubsettings_toast_anchor_show_tt", anchorBtn, previewBtn)
+    self._anchorBtn    = anchorBtn
+    self._anchorBtnLbl = anchorBtn
+
+    local coordFS = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    coordFS:SetTextColor(0.60, 0.60, 0.60)
+    page:Note(nil, nil, coordFS)
+    self._coordFS = coordFS
+
+    -- ── Spiel des Tages ───────────────────────────────────────
+    page:Section("hubsettings_gotd_section", "Spiel des Tages")
+
+    local gotdNameFS = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    gotdNameFS:SetTextColor(0.40, 0.90, 0.40)
+    page:Note(nil, nil, gotdNameFS)
+    self._gotdNameFS = gotdNameFS
+
+    local showCB = Kit.Checkbox(parent, "hubsettings_gotd_show", "Box anzeigen", "hubsettings_gotd_show_tt")
+    showCB:SetChecked(CS.GetFlag("showGotd", true))
+    showCB:SetScript("OnClick", function(cb) ApplyShowGotd(cb:GetChecked() and true or false) end)
+    page:Row("hubsettings_gotd_show", "Box anzeigen", "hubsettings_gotd_show_tt", showCB)
+    self._gotdShowCB = showCB
+
+    local gotdAnchorBtn = Kit.Button(parent, "hubsettings_gotd_anchor_show", "Verschieben", nil, nil, "hubsettings_gotd_anchor_show_tt")
+    gotdAnchorBtn:SetScript("OnClick", function() HubSettings:_ToggleGotdAnchor() end)
+    page:Row("hubsettings_position_row", "Position", "hubsettings_gotd_anchor_show_tt", gotdAnchorBtn)
+    self._gotdAnchorBtn    = gotdAnchorBtn
+    self._gotdAnchorBtnLbl = gotdAnchorBtn
+
+    page:Finish(560) -- vorläufige Breite; refreshLayout setzt die echte
+end
+
+function HubSettings:_PreviewToast()
+    local TM = ArcadiaNexus.ToastManager
+    if TM and TM.PreviewStack then
+        ArcadiaNexus.SafeCall("HubSettings Notices", function() TM:PreviewStack() end)
+    elseif TM and TM.Show then
+        ArcadiaNexus.SafeCall("HubSettings Notices", function()
+            TM:Show({
+                icon     = "Interface\\Icons\\Achievement_General_StayClassy",
+                title_de = "Vorschau-Erfolg",  title_en = "Preview Achievement",
+                desc_de  = "So sieht der Toast aus!", desc_en = "This is how the toast looks!",
+                _preview = true,
+            })
+        end)
+    end
+end
+
+--- „Standard“ (E-SP4): beide Einblendungen an, beide Positionen auf den Standard.
+function HubSettings:_DefaultsNotices()
+    if self._anchorActive then self:_HideAnchor() end
+    if self._gotdAnchorActive then self:_HideGotdAnchor() end
+    ApplyShowToast(true)
+    CS.ResetAnchor("toastAnchor")
+    local TM = ArcadiaNexus.ToastManager
+    if TM and TM.UpdateAnchor then TM:UpdateAnchor() end
+    ApplyShowGotd(true)
+    CS.ResetAnchor("gotdAnchor")
+    UI.PlaceGotdBadge()
+    self:_UpdateCoordDisplay()
+end
+
+-- ============================================================
+-- TOAST-ANKER
+-- ============================================================
+
+HubSettings._anchorActive = false
+HubSettings._anchorFrame  = nil
+
+function HubSettings:_ToggleAnchor()
+    if self._anchorActive then self:_HideAnchor()
+    else self:_ShowAnchor() end
+end
+
+function HubSettings:_ShowAnchor()
+    self._anchorActive = true
+    if self._anchorBtnLbl then
+        self._anchorBtnLbl:SetLabel(L("hubsettings_toast_anchor_confirm") or "Position bestätigen")
+    end
+
+    if not self._anchorFrame then
+        local af = CreateFrame("Frame", "ArcadiaNexus_ToastAnchorDrag", UIParent, "BackdropTemplate")
+        SetupAnchorFrame(af)
+        af:SetFrameStrata("TOOLTIP")
+        af:SetFrameLevel(500)
+        af:EnableMouse(true)
+        af:SetMovable(true)
+        af:RegisterForDrag("LeftButton")
+        af:SetBackdrop({
+            bgFile   = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile=true, tileEdge=true, edgeSize=16,
+            insets={left=4,right=4,top=4,bottom=4},
+        })
+        af:SetBackdropColor(0.10, 0.05, 0.00, 0.70)
+        af:SetBackdropBorderColor(1.00, 0.82, 0.00, 1)
+
+        local hint = af:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        hint:SetAllPoints(af)
+        hint:SetJustifyH("CENTER")
+        hint:SetJustifyV("MIDDLE")
+        hint:SetText(L("hubsettings_anchor_label") or "Toast-Anker  (Ziehen zum Positionieren)")
+        hint:SetTextColor(1.00, 0.82, 0.00)
+
+        af:SetScript("OnDragStart", function(self)
+            self:StartMoving()
+            self:SetScript("OnUpdate", function(f) HubSettings:_DragPreview(f, "toastAnchor") end)
+        end)
+        af:SetScript("OnDragStop", function(self)
+            self:SetScript("OnUpdate", nil)
+            self:StopMovingOrSizing()
+            HubSettings:_SaveAnchorPos(self, "toastAnchor")
+            HubSettings:_UpdateCoordDisplay()
+            local TM = ArcadiaNexus.ToastManager
+            if TM and TM.UpdateAnchor then TM:UpdateAnchor() end
+        end)
+
+        self._anchorFrame = af
+    end
+
+    PlaceAnchorFrame(self._anchorFrame, "toastAnchor")
+end
+
+function HubSettings:_HideAnchor()
+    self._anchorActive = false
+    if self._anchorFrame then self._anchorFrame:Hide() end
+    if self._anchorBtnLbl then
+        self._anchorBtnLbl:SetLabel(L("hubsettings_toast_anchor_show") or "Verschieben")
+    end
+    self:_UpdateCoordDisplay()
+end
+
+-- ============================================================
+-- GOTD-ANKER
+-- ============================================================
+
+HubSettings._gotdAnchorActive = false
+HubSettings._gotdAnchorFrame  = nil
+
+function HubSettings:_ToggleGotdAnchor()
+    if self._gotdAnchorActive then self:_HideGotdAnchor()
+    else self:_ShowGotdAnchor() end
+end
+
+function HubSettings:_ShowGotdAnchor()
+    self._gotdAnchorActive = true
+    if self._gotdAnchorBtnLbl then
+        self._gotdAnchorBtnLbl:SetLabel(L("hubsettings_toast_anchor_confirm") or "Position bestätigen")
+    end
+
+    if not self._gotdAnchorFrame then
+        local af = CreateFrame("Frame", "ArcadiaNexus_GotdAnchorDrag", UIParent, "BackdropTemplate")
+        SetupAnchorFrame(af)
+        af:SetFrameStrata("TOOLTIP")
+        af:SetFrameLevel(500)
+        af:EnableMouse(true)
+        af:SetMovable(true)
+        af:RegisterForDrag("LeftButton")
+        af:SetBackdrop({
+            bgFile   = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile=true, tileEdge=true, edgeSize=12,
+            insets={left=3,right=3,top=3,bottom=3},
+        })
+        af:SetBackdropColor(0.05, 0.05, 0.08, 0.90)
+        af:SetBackdropBorderColor(0.90, 0.75, 0.30, 1)
+
+        local hint = af:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        hint:SetAllPoints(af)
+        hint:SetJustifyH("CENTER")
+        hint:SetJustifyV("MIDDLE")
+        hint:SetText(L("hubsettings_gotd_anchor_label") or "GOTD-Anker  (Ziehen zum Positionieren)")
+        hint:SetTextColor(1.00, 0.82, 0.00)
+
+        af:SetScript("OnDragStart", function(self)
+            self:StartMoving()
+            self:SetScript("OnUpdate", function(f) HubSettings:_DragPreview(f, "gotdAnchor") end)
+        end)
+        af:SetScript("OnDragStop", function(self)
+            self:SetScript("OnUpdate", nil)
+            self:StopMovingOrSizing()
+            HubSettings:_SaveAnchorPos(self, "gotdAnchor")
+        end)
+
+        self._gotdAnchorFrame = af
+    end
+
+    PlaceAnchorFrame(self._gotdAnchorFrame, "gotdAnchor")
+end
+
+function HubSettings:_HideGotdAnchor()
+    self._gotdAnchorActive = false
+    if self._gotdAnchorFrame then self._gotdAnchorFrame:Hide() end
+    if self._gotdAnchorBtnLbl then
+        self._gotdAnchorBtnLbl:SetLabel(L("hubsettings_gotd_anchor_show") or "Verschieben")
+    end
+end
+
+-- ============================================================
+-- ANKER-POSITION SPEICHERN
+-- ============================================================
+
+--- Position eines Anker-Rahmens relativ zu UIParent oben Mitte, wie sie gespeichert wird (immer im Bild).
+function HubSettings:_AnchorPos(frame)
+    local cx, cy = frame:GetCenter()
+    if not cx then return nil end
+    local uw = UIParent:GetWidth()
+    local uh = UIParent:GetHeight()
+    local fh = frame:GetHeight() or 0
+    return UI.ClampNotice(cx - uw / 2, (cy + fh / 2) - uh)
+end
+
+function HubSettings:_SaveAnchorPos(frame, dbKey)
+    local nx, ny = self:_AnchorPos(frame)
+    if not nx then return end
+    CS.SetAnchor(dbKey, nx, ny)
+    if dbKey == "gotdAnchor" then UI.PlaceGotdBadge(nx, ny) end
+end
+
+--- Während des Ziehens: Anzeige mitführen, ohne zu speichern. Gespeichert wird nur in OnDragStop
+--- (PLAN_AUDIT_2026-11-22, U-05). Das OnUpdate hängt nur zwischen OnDragStart und OnDragStop am Rahmen.
+function HubSettings:_DragPreview(frame, dbKey)
+    local nx, ny = self:_AnchorPos(frame)
+    if not nx then return end
+    if dbKey == "gotdAnchor" then UI.PlaceGotdBadge(nx, ny) else self:_UpdateCoordDisplay(nx, ny) end
+end
+
+-- ============================================================
+-- REGISTRY
+-- ============================================================
+
+ArcadiaNexus.RegisterHubSettingsTab({
+    id            = "NOTICES",
+    labelKey      = "hubsettings_tab_notices",
+    tooltipKey    = "hubsettings_tab_notices_tt",
+    labelFallback = "Einblendungen",
+    order         = 12,
+    group         = "arcadia",
+    buildContent  = function(parent) HubSettings:_BuildTabNotices(parent) end,
+    refreshLayout = function(hs, pw)
+        if hs._noticesPage then hs._noticesPage:Finish(pw) end
+    end,
+    onSelect      = function(hs) hs:_RefreshAll() end,
+    defaults      = function() HubSettings:_DefaultsNotices() end,
+})

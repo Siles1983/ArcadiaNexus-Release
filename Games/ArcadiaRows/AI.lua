@@ -123,164 +123,215 @@ end
 
 -- ============================================================
 -- INSANE – Negamax mit Alpha-Beta, Tiefe 6
+-- PLAN_AUDIT_2026-11-22 Paket 10 (G-40): Die Suche arbeitet auf einem einzigen Arbeitsbrett und nimmt jeden
+-- Zug wieder zurück, statt für jede Stellung das Brett zu kopieren. Bewertung und Siegprüfung legen keine
+-- Tabellen mehr an. Reihenfolge, Bewertung und Abbruch sind unverändert: dieselben Züge wie bis 1.2.7
+-- (Suite arcadiarows_ai prüft das gegen die alte Fassung).
+-- Voraussetzung wie bisher: Auf dem Brett hat noch niemand gewonnen.
 -- ============================================================
 
--- Einfache Bewertung: zählt Gruppen von 2/3 gleichfarbigen Steinen
-local function ScoreWindow(window, player)
-    local score    = 0
-    local opponent = (player == 1) and 2 or 1
-    local countP   = 0
-    local countO   = 0
-    local empty    = 0
-
-    for _, v in ipairs(window) do
-        if v == player   then countP = countP + 1
-        elseif v == opponent then countO = countO + 1
-        else empty = empty + 1
-        end
-    end
-
-    if countP == 4 then
-        score = score + 100
-    elseif countP == 3 and empty == 1 then
-        score = score + 5
-    elseif countP == 2 and empty == 2 then
-        score = score + 2
-    end
-
-    if countO == 3 and empty == 1 then
-        score = score - 4
-    end
-
-    return score
-end
-
-local function HeuristicScore(board, player)
-    local L     = GetLogic()
-    local score = 0
-    local W     = board.winLength  -- 4
-
-    -- Mittelspalte bevorzugen
-    local center = math.ceil(board.cols / 2)
-    local centerCount = 0
-    for row = 1, board.rows do
-        if board.cells[row][center] == player then
-            centerCount = centerCount + 1
-        end
-    end
-    score = score + centerCount * 3
-
-    -- Horizontal
-    for row = 1, board.rows do
-        for col = 1, board.cols - W + 1 do
-            local window = {}
-            for k = 0, W-1 do
-                table.insert(window, board.cells[row][col + k])
-            end
-            score = score + ScoreWindow(window, player)
-        end
-    end
-
-    -- Vertikal
-    for col = 1, board.cols do
-        for row = 1, board.rows - W + 1 do
-            local window = {}
-            for k = 0, W-1 do
-                table.insert(window, board.cells[row + k][col])
-            end
-            score = score + ScoreWindow(window, player)
-        end
-    end
-
-    -- Diagonal ↘
-    for row = 1, board.rows - W + 1 do
-        for col = 1, board.cols - W + 1 do
-            local window = {}
-            for k = 0, W-1 do
-                table.insert(window, board.cells[row + k][col + k])
-            end
-            score = score + ScoreWindow(window, player)
-        end
-    end
-
-    -- Diagonal ↗
-    for row = W, board.rows do
-        for col = 1, board.cols - W + 1 do
-            local window = {}
-            for k = 0, W-1 do
-                table.insert(window, board.cells[row - k][col + k])
-            end
-            score = score + ScoreWindow(window, player)
-        end
-    end
-
-    return score
-end
-
--- Negamax mit Alpha-Beta
 local MAX_DEPTH = 6
+local HUGE = math.huge
 
-local function Negamax(board, depth, alpha, beta, player, allowPop)
-    local L        = GetLogic()
+-- Suchzustand eines NegamaxMove-Aufrufs. Das Arbeitsbrett F ist flach: Feld (row, col) = F[(row - 1) * COLS + col].
+local F = {}
+local ROWS, COLS, W, ALLOW_POP
+local BOTTOM                          -- Index vor der untersten Zeile: (ROWS - 1) * COLS
+local colBuf, popBuf, saveBuf = {}, {}, {}   -- je Suchtiefe wiederverwendet
+-- Fenster der Länge W (waagrecht, senkrecht, beide Diagonalen) und Mittelspalte, je Brettgröße einmal angelegt
+local WIN, NWIN, MID, sizeKey = {}, 0, {}, nil
+local CENTER = 1
+
+local function ByCenter(a, b)
+    local da, db = a - CENTER, b - CENTER
+    if da < 0 then da = -da end
+    if db < 0 then db = -db end
+    return da < db
+end
+
+local function BuildWindows()
+    local key = ROWS .. "x" .. COLS .. "x" .. W
+    if key == sizeKey then return end
+    sizeKey = key
+    WIN, NWIN, MID = {}, 0, {}
+    local n = 0
+    local function Add(row, col, dr, dc)
+        for k = 0, W - 1 do
+            n = n + 1
+            WIN[n] = (row + k * dr - 1) * COLS + col + k * dc
+        end
+        NWIN = NWIN + 1
+    end
+    for row = 1, ROWS do for col = 1, COLS - W + 1 do Add(row, col, 0, 1) end end
+    for col = 1, COLS do for row = 1, ROWS - W + 1 do Add(row, col, 1, 0) end end
+    for row = 1, ROWS - W + 1 do for col = 1, COLS - W + 1 do Add(row, col, 1, 1) end end
+    for row = W, ROWS do for col = 1, COLS - W + 1 do Add(row, col, -1, 1) end end
+    for row = 1, ROWS do MID[row] = (row - 1) * COLS + CENTER end
+end
+
+local function LowestIndex(col)
+    for idx = BOTTOM + col, 1, -COLS do
+        if F[idx] == 0 then return idx end
+    end
+end
+
+local function Count(row, col, dr, dc, p)
+    local n = 0
+    local r, c = row + dr, col + dc
+    while r >= 1 and r <= ROWS and c >= 1 and c <= COLS and F[(r - 1) * COLS + c] == p do
+        n = n + 1
+        r, c = r + dr, c + dc
+    end
+    return n
+end
+
+--- Liegt der Stein von p auf (row, col) in einer Reihe der Länge W? (wie Logic:CheckWin)
+local function WinsAt(row, col, p)
+    return 1 + Count(row, col, 0, 1, p) + Count(row, col, 0, -1, p) >= W
+        or 1 + Count(row, col, 1, 0, p) + Count(row, col, -1, 0, p) >= W
+        or 1 + Count(row, col, 1, 1, p) + Count(row, col, -1, -1, p) >= W
+        or 1 + Count(row, col, -1, 1, p) + Count(row, col, 1, -1, p) >= W
+end
+
+--- Sieg von p nach einem Pop-out in col. Ohne vorherigen Sieg muss jede neue Reihe ein Feld dieser Spalte
+--- enthalten; das entspricht Logic:CheckAnyWin auf dem ganzen Brett.
+local function ColumnWins(col, p)
+    for row = 1, ROWS do
+        if F[(row - 1) * COLS + col] == p and WinsAt(row, col, p) then return true end
+    end
+    return false
+end
+
+local function PopOut(col, depth)
+    local save = saveBuf[depth]
+    if not save then save = {}; saveBuf[depth] = save end
+    local n = 0
+    for idx = col, BOTTOM + col, COLS do n = n + 1; save[n] = F[idx] end
+    for idx = BOTTOM + col, col + COLS, -COLS do F[idx] = F[idx - COLS] end
+    F[col] = 0
+end
+
+local function RestoreColumn(col, depth)
+    local save, n = saveBuf[depth], 0
+    for idx = col, BOTTOM + col, COLS do n = n + 1; F[idx] = save[n] end
+end
+
+--- Bewertung aus Sicht von p minus Sicht des Gegners, wie bis 1.2.7 HeuristicScore(p) - HeuristicScore(o):
+--- Mittelspalte je Stein 3; je Fenster 4 = 100, 3 + 1 frei = 5, 2 + 2 frei = 2, gegnerische 3 + 1 frei = -4.
+local function Heuristic(p)
+    local o = (p == 1) and 2 or 1
+    local score = 0
+    for row = 1, ROWS do
+        local v = F[MID[row]]
+        if v == p then score = score + 3 elseif v == o then score = score - 3 end
+    end
+    local n = 0
+    for _ = 1, NWIN do
+        local cp, co = 0, 0
+        for _ = 1, W do
+            n = n + 1
+            local v = F[WIN[n]]
+            if v == p then cp = cp + 1 elseif v == o then co = co + 1 end
+        end
+        local empty = W - cp - co
+        if cp == 4 then score = score + 100
+        elseif cp == 3 and empty == 1 then score = score + 9      -- +5 eigene Drei, +4 aus Sicht des Gegners
+        elseif cp == 2 and empty == 2 then score = score + 2 end
+        if co == 4 then score = score - 100
+        elseif co == 3 and empty == 1 then score = score - 9
+        elseif co == 2 and empty == 2 then score = score - 2 end
+    end
+    return score
+end
+
+local function Negamax(depth, alpha, beta, player)
     local opponent = (player == 1) and 2 or 1
-    local cols     = L:GetAvailableColumns(board)
-    local pops     = allowPop and L:GetPopColumns(board, player) or {}
+    local cols = colBuf[depth]
+    if not cols then cols = {}; colBuf[depth] = cols end
+    local pops = popBuf[depth]
+    if not pops then pops = {}; popBuf[depth] = pops end
 
-    if not L:HasMoves(board, player, allowPop) then return 0, nil, false end
-    if depth == 0 then
-        return HeuristicScore(board, player) - HeuristicScore(board, opponent), nil, false
+    local nc, np = 0, 0
+    for col = 1, COLS do
+        if F[col] == 0 then nc = nc + 1; cols[nc] = col end
+    end
+    for i = nc + 1, #cols do cols[i] = nil end
+    if ALLOW_POP then
+        for col = 1, COLS do
+            if F[BOTTOM + col] == player then np = np + 1; pops[np] = col end
+        end
+    end
+    for i = np + 1, #pops do pops[i] = nil end
+
+    if nc == 0 and np == 0 then return 0, nil, false end
+    if depth == 0 then return Heuristic(player), nil, false end
+
+    -- Sofortsieg: erst Würfe (Spalten aufsteigend), dann Pop-outs
+    for i = 1, nc do
+        local col = cols[i]
+        local idx = LowestIndex(col)
+        F[idx] = player
+        local win = WinsAt((idx - col) / COLS + 1, col, player)
+        F[idx] = 0
+        if win then return 1000 + depth, col, false end
+    end
+    for i = 1, np do
+        local col = pops[i]
+        PopOut(col, depth)
+        local win = ColumnWins(col, player)
+        RestoreColumn(col, depth)
+        if win then return 1000 + depth, col, true end
     end
 
-    local winCol, winPop = FirstWinningAction(board, player, allowPop)
-    if winCol then
-        return 1000 + depth, winCol, winPop
-    end
+    if nc > 1 then table.sort(cols, ByCenter) end
 
-    local center = math.ceil(board.cols / 2)
-    table.sort(cols, function(a, b)
-        return math.abs(a - center) < math.abs(b - center)
-    end)
-
-    local bestScore = -math.huge
+    local bestScore = -HUGE
     local bestCol   = cols[1] or pops[1]
     local bestPop   = not cols[1] and pops[1] ~= nil
 
-    local function Consider(col, pop)
-        local clone = L:CloneBoard(board)
-        if not ApplyAction(L, clone, player, col, pop) then return false end
-        local pWin = L:CheckAnyWin(clone, player)
-        local oWin = L:CheckAnyWin(clone, opponent)
-        local childScore
-        if pWin then
-            childScore = 1000 + depth
-        elseif oWin then
-            childScore = -1000 - depth
+    -- Nach einem Wurf gewinnt niemand: eigener Sofortsieg ist oben ausgeschlossen, Gegnersteine bleiben gleich.
+    for i = 1, nc do
+        local col = cols[i]
+        local idx = LowestIndex(col)
+        F[idx] = player
+        local score = -Negamax(depth - 1, -beta, -alpha, opponent)
+        F[idx] = 0
+        if score > bestScore then bestScore, bestCol, bestPop = score, col, false end
+        if bestScore > alpha then alpha = bestScore end
+        if alpha >= beta then return bestScore, bestCol, bestPop end
+    end
+    -- Ein Pop-out kann eine Reihe des Gegners schließen; ein eigener Sieg ist oben ausgeschlossen.
+    for i = 1, np do
+        local col = pops[i]
+        PopOut(col, depth)
+        local score
+        if ColumnWins(col, opponent) then
+            score = -1000 - depth
         else
-            childScore = -Negamax(clone, depth - 1, -beta, -alpha, opponent, allowPop)
+            score = -Negamax(depth - 1, -beta, -alpha, opponent)
         end
-        if childScore > bestScore then
-            bestScore = childScore
-            bestCol   = col
-            bestPop   = pop
-        end
-        alpha = math.max(alpha, bestScore)
-        return alpha >= beta
-    end
-
-    for i = 1, #cols do
-        if Consider(cols[i], false) then break end
-    end
-    if alpha < beta then
-        for i = 1, #pops do
-            if Consider(pops[i], true) then break end
-        end
+        RestoreColumn(col, depth)
+        if score > bestScore then bestScore, bestCol, bestPop = score, col, true end
+        if bestScore > alpha then alpha = bestScore end
+        if alpha >= beta then break end
     end
 
     return bestScore, bestCol, bestPop
 end
 
 function AI:NegamaxMove(board, player, allowPop)
-    local _, col, pop = Negamax(board, MAX_DEPTH, -math.huge, math.huge, player, allowPop)
+    ROWS, COLS, W = board.rows, board.cols, board.winLength
+    BOTTOM = (ROWS - 1) * COLS
+    CENTER = math.ceil(COLS / 2)
+    ALLOW_POP = allowPop and true or false
+    BuildWindows()
+    local n = 0
+    for row = 1, ROWS do
+        local src = board.cells[row]
+        for col = 1, COLS do n = n + 1; F[n] = src[col] end
+    end
+    for i = n + 1, #F do F[i] = nil end
+    local _, col, pop = Negamax(MAX_DEPTH, -HUGE, HUGE, player)
     if col then return col, pop end
     return self:RandomMove(board, player, allowPop)
 end

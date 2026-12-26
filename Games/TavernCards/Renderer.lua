@@ -1,12 +1,19 @@
--- ============================================================
---  Tavern Cards – Renderer.lua
--- ============================================================
+-- Tavern Cards – Renderer.lua
+-- Schenke in Gilneas: Tisch, Gäste, Karten, Schilder und Knöpfe. Keine Spielregeln. Konzept: docs/GDD/TavernCards/01_GDD.md
+-- UpdateBoard vergleicht den neuen Stand mit dem zuletzt gezeigten und bewegt nur den Unterschied; das gilt für Solo und
+-- Mehrspieler gleich. Gleiten und Umdrehen kommen aus UI/Core/PlayingCards.lua, die Kartenbilder aus Cards.lua.
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.TC_Renderer = {}
 local R = ArcadiaNexus.TC_Renderer
+local ASSETS = "Interface\\AddOns\\ArcadiaNexus\\Games\\TavernCards\\assets\\"
+local FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
-ArcadiaNexus.RegisterGame({
+-- Abschluss-Verhalten für Core/GameRegistry.lua (Phase 2.7).
+local LIFECYCLE = {
+    leave = "SaveAndPause",
+}
+ArcadiaNexus.RegisterGame({ save = { slots = 3 }, lifecycle = LIFECYCLE,
     id        = "TAVERNCARDS",
     label     = "Tavern Cards",
     category  = "KARTEN",
@@ -14,237 +21,114 @@ ArcadiaNexus.RegisterGame({
     engine    = "TC_Engine",
     container = "_tcContainer",
     matchSeats = 4,
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\TavernCards\\assets\\logo\\tc_logo",
+    matchProto = ArcadiaNexus.TC_Logic.GAME_PROTO,
+    logo      = ASSETS .. "logo\\tc_logo",
     xp        = 10,
 })
 
-local ADDON = "Interface\\AddOns\\ArcadiaNexus\\Games\\TavernCards\\assets\\"
-
+-- Maße in Spiel-px, Lagen ab der Ecke oben links der Öffnung (560 × 436), y nach unten (01_GDD §3, bau_vorlagen.py).
+-- Ein Platz: plate ist die Tafel im Tischbild, sign das Schild, cards die kleinen Rückseiten.
 local CFG = {
-    field_w       = 592,
-    field_h       = 432,
-    field_x       = 4,
-    field_y       = 10,
-    border_w      = 825,
-    border_h      = 565,
-    border_x      = 0,
-    border_y      = 13,
-    logo_w        = 384,
-    logo_h        = 256,
-    logo_x        = 0,
-    logo_y        = 15,
-    bg_w          = 700,
-    bg_h          = 450,
-    bg_x          = -50,
-    bg_y          = 10,
-    bg_alpha      = 1.0,
-    bg_tex        = "background\\tc_background",
-    btn_w         = 144,
-    btn_h         = 32,
-    draw_btn_w    = 100,
-    draw_btn_h    = 28,
-    draw_btn_x    = -246,
-    draw_btn_y    = 10,
-    action_inset  = 8,
-    action_gap    = 8,
-    dd_w          = 110,
-    card_w        = 52,
-    card_h        = 72,
-    hand_cards_per_row = 7,
-    hand_max_rows = 5,
-    hand_row1_y   = 0,
-    hand_row_step = 42,
-    hand_anchor_y = 40,
-    hand_max_step = 56,
-    hand_hover_scale  = 1.5,
-    hand_hover_lift   = 10,
-    discard_y     = 20,
-    discard_scatter_x = 10,
-    discard_scatter_y = 8,
-    discard_visible   = 5,
-    discard_layer_base = 10,
-    hand_row_layer_step = 3,
-    discard_x     = 40,
-    color_picker_w    = 200,
-    color_picker_h    = 130,
-    color_picker_x    = 0,
-    color_picker_y    = 50,
-    color_btn_size    = 40,
-    color_btn_pos     = { { -36, 6 }, { 36, 6 }, { -36, -34 }, { 36, -34 } },
-    fly_card_scale    = 2.15,
-    fly_start_scale   = 1.0,
-    fly_duration      = 0.65,
-    fly_center_x      = 0,
-    fly_center_y      = 20,
-    status_point      = "TOP",
-    status_rel        = "TOP",
-    status_x          = 0,
-    status_y          = -20,
-    status_w          = 520,
-    score_point       = "TOPRIGHT",
-    score_rel         = "TOPRIGHT",
-    score_x           = -80,
-    score_y           = -20,
-    -- Spieler-Slot (Modell + Name am selben Frame)
-    char_player = {
-        point = "BOTTOMLEFT", rel = "BOTTOMLEFT", x = 12, y = 120,
-        slot_w = 96, slot_h = 168,
-        model_w = 84, model_h = 120, model_ox = 20, model_oy = 25,
-        name_oy = -2, view = "left",
+    field_x = 20, field_y = 36, field_w = 560, field_h = 436,
+    frame_w = 620, frame_h = 514, head_y = -14,
+    logo   = { w = 384, h = 256, x = 280, y = 188 },
+    seats  = {
+        top   = { plate = { x = 238, y = 4 },   sign = { x = 328, y = 8, w = 108, h = 34 },   cards = { x = 328, y = 46 } },
+        left  = { plate = { x = 8, y = 84 },    sign = { x = 8, y = 172, w = 108, h = 34 },   cards = { x = 8, y = 208 } },
+        right = { plate = { x = 468, y = 84 },  sign = { x = 444, y = 172, w = 108, h = 34 }, cards = { x = 444, y = 208 } },
+        own   = { plate = { x = 8, y = 290 },   sign = { x = 8, y = 376, w = 84, h = 18 } },
     },
-    -- KI-Slots 1–3 (Modell + Name + Kartenanzahl am selben Frame)
-    char_ai = {
-        [1] = {
-            point = "LEFT", rel = "LEFT", x = 18, y = 72,
-            slot_w = 88, slot_h = 158,
-            model_w = 72, model_h = 108, model_ox = 70, model_oy = 90,
-            name_oy = -2, count_oy = -4, view = "left",
-        },
-        [2] = {
-            point = "TOP", rel = "TOP", x = -130, y = -52,
-            slot_w = 88, slot_h = 158,
-            model_w = 60, model_h = 90, model_ox = 300, model_oy = 80,
-            name_oy = -2, count_oy = -4, view = "right",
-        },
-        [3] = {
-            point = "TOP", rel = "TOP", x = 130, y = -52,
-            slot_w = 88, slot_h = 158,
-            model_w = 60, model_h = 90, model_ox = 80, model_oy = -80,
-            name_oy = -2, count_oy = -4, view = "right",
-            -- optional: rotation = 2.74, zoom = 0.15, camScale = 0.90
-        },
+    plate = 84, rim = 4, guest = 80,
+    small = { w = 26, h = 38, area = 108, step = 17, max = 16 },
+    round  = { x = 8, y = 8, w = 150, h = 40 },
+    card_w = 64, card_h = 94,
+    stock  = { x = 184, y = 104, label = 201 },
+    pile   = { x = 268, y = 94, w = 84, h = 112, dx = 8, dy = 6, turn = 7, max = 3 },
+    sign   = { x = 364, y = 106, size = 52 },
+    penalty = { x = 364, y = 166, w = 52, h = 30 },
+    arrows = { { x = 124, y = 92 }, { x = 372, y = 92 }, w = 64, h = 136 },   -- links aufwärts, rechts abwärts
+    hand   = { x = 100, y = 246, w = 452, h = 142, step = 44, row = 42, one = 16, lift = 6 },
+    hover  = { scale = 1.4, lift = 8 },
+    mark   = { x = 3, y = 4, size = 15, sign_y = 21, sign = 14 },
+    button = { y = 398, h = 30 },
+    buttons = {
+        forfeit = { x = 8, w = 100 }, rules = { x = 452, w = 100 },
+        draw = { x = 220, w = 120 }, pass = { x = 220, w = 120 }, uno = { x = 220, w = 120 }, catch = { x = 220, w = 120 },
+        challenge = { x = 166, w = 110 }, accept = { x = 284, w = 110 },
+        GREEN = { x = 116, w = 103 }, BLUE = { x = 227, w = 103 }, RED = { x = 338, w = 103 }, YELLOW = { x = 449, w = 103 },
     },
+    bell   = { x = 350, y = 397, size = 32, icon = 20, time = 3 },
+    -- Bewegung in Sekunden (01_GDD §8). Karten einer Strafe kommen nacheinander an, zusammen in höchstens draw_max.
+    motion = { play = 0.25, draw = 0.25, draw_gap = 0.05, draw_max = 0.6, shift = 0.15, turn = 0.3, pop = 0.25, shine = 1.1,
+        event = 1.5, result = 0.6, spark = 0.6 },
+    guest_fx = { bob = 0.02, bob_t = 1.4, hop = 9, hop_t = 0.6, shake = 3, shake_t = 0.5, skip_t = 0.9 },
+    glow = 124, spark = 150,
+    toggle = { w = 144, h = 32 }, dropdown = { w = 110, h = 32, ai = 80, gap = 10 },
 }
+R.CFG = CFG
+local GOLD, CREAM = { 1, 0.84, 0.35 }, { 0.94, 0.88, 0.75 }
+local SIGN = { RED = "tc_sign_flame", BLUE = "tc_sign_wave", GREEN = "tc_sign_leaf", YELLOW = "tc_sign_sun" }
+local MARK_RGB = { RED = { 0.72, 0.2, 0.17 }, BLUE = { 0.17, 0.36, 0.7 }, GREEN = { 0.18, 0.5, 0.22 }, YELLOW = { 0.75, 0.54, 0.11 },
+    WILD = { 0.16, 0.15, 0.19 } }
+local MARK_TEXT, MARK_ART = { DRAW2 = "+2", WILD4 = "+4" }, { SKIP = "tc_mark_skip", REVERSE = "tc_mark_reverse", WILD = "tc_mark_wild" }
+local COLORS = { "GREEN", "BLUE", "RED", "YELLOW" }
+local COLOR_RANK = { GREEN = 1, BLUE = 2, RED = 3, YELLOW = 4, WILD = 5 }
+local TYPE_RANK = { NUMBER = 0, SKIP = 10, REVERSE = 11, DRAW2 = 12, WILD = 13, WILD4 = 14 }
+-- Der nächste Spieler im Uhrzeigersinn sitzt links, dann oben, dann rechts.
+local SEATING = { [2] = { "top" }, [3] = { "left", "right" }, [4] = { "left", "top", "right" } }
+local PLACES = { "top", "left", "right", "own" }
+local LEVEL = { stock = 2, seats = 2, pile = 4, sign = 8, hud = 9, hand = 10, hover = 64, fly = 66, fx = 70, border = 80 }
+local REACTIONS = { hop = CFG.guest_fx.hop_t, shake = CFG.guest_fx.shake_t, skipped = CFG.guest_fx.skip_t }
+local PHASE_BUTTONS = { "draw", "pass", "uno", "catch", "challenge", "accept", "GREEN", "BLUE", "RED", "YELLOW" }
 
-local CARD_W = CFG.card_w
-local CARD_H = CFG.card_h
-local _flyGuard = ArcadiaNexus.TimerGuard.New()
+local guard = ArcadiaNexus.TimerGuard.New()   -- verzögerter Ergebnisdialog und die Ereigniszeile
+R.state = "IDLE"
+R.hand, R.pile, R.flyers = {}, {}, {}
 
-local function CreateHandCardPool()
-    local poolParentRef = nil
-    return ArcadiaNexus.UI.FramePool.New({
-        name = "TavernCards.HandCards",
-        create = function(poolParent)
-            poolParentRef = poolParent
-            local cf = CreateFrame("Button", nil, poolParent)
-            cf:SetSize(CARD_W, CARD_H)
-            cf._tex = cf:CreateTexture(nil, "ARTWORK")
-            cf._tex:SetAllPoints(cf)
-            return cf
-        end,
-        onRelease = function(cf)
-            cf:Hide()
-            cf:ClearAllPoints()
-            cf:SetAlpha(1)
-            cf:SetScale(1)
-            cf:SetSize(CARD_W, CARD_H)
-            cf:SetScript("OnClick", nil)
-            cf:SetScript("OnEnter", nil)
-            cf:SetScript("OnLeave", nil)
-            cf._tcPosX = nil
-            cf._tcBaseY = nil
-            cf._tcBaseLevel = nil
-            cf._tcHoverW = nil
-            cf._tcHoverH = nil
-            if cf._tex then
-                cf._tex:SetTexture(nil)
-                cf._tex:SetTexCoord(0, 1, 0, 1)
-                cf._tex:SetVertexColor(1, 1, 1, 1)
-                cf._tex:SetAlpha(1)
-            end
-            if poolParentRef then
-                cf:SetParent(poolParentRef)
-            end
-        end,
-    })
-end
-
-local function CreateDiscardCardPool()
-    local poolParentRef = nil
-    return ArcadiaNexus.UI.FramePool.New({
-        name = "TavernCards.DiscardCards",
-        create = function(poolParent)
-            poolParentRef = poolParent
-            local fr = CreateFrame("Frame", nil, poolParent)
-            fr:SetSize(CARD_W, CARD_H)
-            fr._tex = fr:CreateTexture(nil, "ARTWORK")
-            fr._tex:SetAllPoints(fr)
-            return fr
-        end,
-        onRelease = function(fr)
-            fr:Hide()
-            fr:ClearAllPoints()
-            fr:SetAlpha(1)
-            fr:SetScale(1)
-            if fr.SetRotation then fr:SetRotation(0) end
-            if fr._tex then
-                fr._tex:SetTexture(nil)
-                fr._tex:SetTexCoord(0, 1, 0, 1)
-                fr._tex:SetVertexColor(1, 1, 1, 1)
-            end
-            if poolParentRef then
-                fr:SetParent(poolParentRef)
-            end
-        end,
-    })
-end
-
+-- Gemeinsamer Baustein; er lädt nach den Spielen, darum erst beim Aufruf holen.
+local function PC() return ArcadiaNexus.UI.PlayingCards end
+local function Engine() return ArcadiaNexus.TC_Engine end
 local function L(key)
     local tbl = ArcadiaNexus.GetLocaleTable and ArcadiaNexus.GetLocaleTable("TAVERNCARDS")
     return (tbl and tbl[key]) or key
 end
 
-R.frame = nil
-R._canvas = nil
-R._playfield = nil
-R._controlsFrame = nil
-R.state = "IDLE"
-R._cardFrames = { player = {}, ai = { {}, {}, {} } }
-R._charSlots = { player = nil, ai = { nil, nil, nil } }
-R._discardFrames = {}
-R._startActive = false
-
-function R:Init()
-    self:_CreateMainFrame()
-    self:_CreateChrome()
-    self:_CreateBackground()
-    self:_CreatePlayfield()
-    self:_CreateControls()
-    self:_CreateActionButtons()
-    self:_CreateColorPicker()
-    self:_CreateFlyOverlay()
-    self:_CreateSlotMenu()
-    if ArcadiaNexus.TC_NpcData then
-        ArcadiaNexus.TC_NpcData:WarmupCache()
-    end
-    self:EnterIdleState()
+local function SetArt(tex, name) tex:SetTexture(ASSETS .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    SetArt(tex, name)
+    return tex
 end
+local function PlaceAt(region, parent, x, y, w, h)
+    region:SetSize(w, h)
+    region:ClearAllPoints()
+    region:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
+end
+local function Label(parent, size, color, flags)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetFont(FONT, size, flags or "")
+    fs:SetTextColor(color[1], color[2], color[3])
+    fs:SetWordWrap(false)
+    return fs
+end
+local function CountText(n) return n == 1 and L("lbl_card_one") or string.format(L("lbl_card_count"), n) end
 
-function R:_CreateMainFrame()
+-- ── Aufbau ────────────────────────────────────────────────────
+function R:Init()
     if self.frame then return end
-    local panel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel and _G.ArcadiaNexusUI.GetGamesPanel()
+    local UI = ArcadiaNexus.UI
+    local panel = UI.Hub and UI.Hub.GetGamesPanel and UI.Hub.GetGamesPanel()
     if not panel then return end
-    local viewport = ArcadiaNexus.UI.CreateGameViewport(panel, {
-        outerName = "ArcadiaNexus_TC_Container",
-        designW   = 600,
-        designH   = 498,
-    })
-    local f = viewport.outer
-    f:Hide()
-    self.frame = f
-    self._canvas = viewport.canvas
-    _G.ArcadiaNexus._tcContainer = f
-    f:SetScript("OnShow", function()
-        R:_UpdateControlsBar()
-    end)
-    f:SetScript("OnHide", function()
-        if ArcadiaNexus.MatchShell and ArcadiaNexus.MatchShell._reparenting then
-            return
-        end
-        R:CancelModelRefresh()
-        ArcadiaNexus.GameSession:HandleRendererHide("TAVERNCARDS", ArcadiaNexus.TC_Engine, function(E)
-            if E.mode ~= "hotseat" and (E.state == "PLAYING" or E.state == "LOBBY"
-                or E.state == "FINISHED" or E.state == "DEALING") then
+    local viewport = UI.CreateGameViewport(panel, { outerName = "ArcadiaNexus_TC_Container", designW = 600, designH = 498 })
+    self.frame, self.canvas = viewport.outer, viewport.canvas
+    ArcadiaNexus._tcContainer = self.frame
+    self.frame:Hide()
+    self.frame:SetScript("OnShow", function() R:_UpdateControlsBar() end)
+    self.frame:SetScript("OnHide", function()
+        if ArcadiaNexus.MatchShell and ArcadiaNexus.MatchShell._reparenting then return end
+        R._live = false                                  -- beim Wiedereinstieg liegt alles sofort am Platz
+        ArcadiaNexus.GameSession:HandleRendererHide("TAVERNCARDS", Engine(), function(E)
+            if E.mode ~= "hotseat" and (E.state == "PLAYING" or E.state == "LOBBY" or E.state == "FINISHED" or E.state == "DEALING") then
                 E:HideView()
             elseif E.state == "PLAYING" or E.state == "DEALING" then
                 E:SaveAndPause()
@@ -253,852 +137,1077 @@ function R:_CreateMainFrame()
             end
         end)
     end)
+    self:_CreateTavern()
+    self:_CreateTable()
+    self:_CreateSeats()
+    self:_CreateHud()
+    self:_CreateControls()
+    self:_CreateSlotMenu()
+    self:EnterIdleState()
 end
 
-function R:_CreateChrome()
-    local canvas = self._canvas
-    if not canvas then return end
-    local UI = ArcadiaNexus.UI
-    local bf = CreateFrame("Frame", nil, canvas)
-    bf:SetSize(CFG.border_w, CFG.border_h)
-    bf:SetPoint("CENTER", canvas, "CENTER", CFG.border_x, CFG.border_y)
-    bf:SetFrameLevel((canvas:GetFrameLevel() or 1) + 10)
-    local bt = bf:CreateTexture(nil, "ARTWORK")
-    bt:SetAllPoints(bf)
-    bt:SetTexture(ADDON .. "border\\tc_border")
-    self._borderFrame = bf
-    if UI then
-        self._logo = UI.CreateGameLogo(bf, ADDON .. "logo\\tc_logo", {
-            w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_x, y = CFG.logo_y,
-        })
-        if self._logo and self._logo.SetDrawLayer then
-            self._logo:SetDrawLayer("OVERLAY", 7)
-        end
+function R:_CreateTavern()
+    local c = self.canvas
+    local field = CreateFrame("Frame", nil, c)
+    PlaceAt(field, c, CFG.field_x, CFG.field_y, CFG.field_w, CFG.field_h)
+    self.field = field
+    -- Bilder, die erst später gebraucht werden: hinter dem Tisch laden, damit sie im Spiel sofort da sind.
+    local preload = { "tc_fx_spark", "tc_mark_skip", "tc_mark_reverse", "tc_mark_wild" }
+    for _, color in ipairs(COLORS) do preload[#preload + 1] = SIGN[color] end
+    for _, key in ipairs(ArcadiaNexus.TC_Guests.LIST) do preload[#preload + 1] = "tc_guest_" .. key end
+    for _, name in ipairs(preload) do PlaceAt(Art(field, "BACKGROUND", name, -8), field, 240, 200, 64, 64) end
+    Art(field, "BACKGROUND", "tc_tavern", 0):SetAllPoints(field)
+    self.logo = ArcadiaNexus.UI.CreateGameLogo(field, ASSETS .. "logo\\tc_logo", { w = CFG.logo.w, h = CFG.logo.h,
+        x = CFG.logo.x - CFG.field_w / 2, y = CFG.field_h / 2 - CFG.logo.y })
+
+    -- Alles, was nur während einer Partie zu sehen ist.
+    local board = CreateFrame("Frame", nil, field)
+    board:SetAllPoints(field)
+    board:Hide()
+    self.board = board
+
+    local bf = CreateFrame("Frame", nil, c)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", c, "CENTER", 0, 0)
+    bf:SetFrameLevel(field:GetFrameLevel() + LEVEL.border)
+    Art(bf, "ARTWORK", "tc_frame"):SetAllPoints(bf)
+    self.head = Label(bf, 15, GOLD)
+    self.head:SetPoint("CENTER", c, "TOP", 0, CFG.head_y)
+end
+
+--- Eigene Ebene auf dem Tisch, so groß wie die Öffnung.
+function R:_Layer(level)
+    local f = CreateFrame("Frame", nil, self.board)
+    f:SetAllPoints(self.field)
+    f:SetFrameLevel(self.field:GetFrameLevel() + level)
+    return f
+end
+
+function R:_CreateTable()
+    local field, board = self.field, self.board
+    self.arrows = {}
+    for i, at in ipairs(CFG.arrows) do
+        local tex = Art(board, "BACKGROUND", "tc_arrow", 1)
+        PlaceAt(tex, field, at.x, at.y, CFG.arrows.w, CFG.arrows.h)
+        self.arrows[i] = tex
     end
-end
+    self:_SetDirection(1)
 
-function R:_CreateBackground()
-    local canvas = self._canvas
-    if not canvas or self._bgTex then return end
-    local bg = canvas:CreateTexture(nil, "BACKGROUND")
-    bg:SetSize(CFG.bg_w, CFG.bg_h)
-    bg:SetPoint("TOPLEFT", canvas, "TOPLEFT", CFG.field_x + CFG.bg_x, -(CFG.field_y + CFG.bg_y))
-    bg:SetTexture(ADDON .. CFG.bg_tex)
-    bg:SetAlpha(CFG.bg_alpha)
-    bg:SetDrawLayer("BACKGROUND", 0)
-    self._bgTex = bg
-end
-
-function R:_CreatePlayfield()
-    local canvas = self._canvas
-    if not canvas or self._playfield then return end
-    local pf = CreateFrame("Frame", nil, canvas)
-    pf:SetSize(CFG.field_w, CFG.field_h)
-    pf:SetPoint("TOPLEFT", canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
-    pf:Hide()
-    self._playfield = pf
-    pf:SetScript("OnShow", function()
-        local E = ArcadiaNexus.TC_Engine
-        if E and E.gameState and (E.state == "PLAYING" or E.state == "DEALING") then
-            R:_RefreshModels(E.gameState)
-        end
-    end)
-
-    self._drawTex = pf:CreateTexture(nil, "ARTWORK")
-    self._drawTex:SetSize(CARD_W, CARD_H)
-    self._drawTex:SetPoint("CENTER", pf, "CENTER", -50, CFG.discard_y)
-
-    self._drawCountFS = pf:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    self._drawCountFS:SetPoint("BOTTOM", self._drawTex, "TOP", 0, 4)
-
-    self._colorRing = pf:CreateTexture(nil, "ARTWORK")
-    self._colorRing:SetSize(CARD_W + 8, CARD_H + 8)
-    self._colorRing:SetPoint("CENTER", pf, "CENTER", CFG.discard_x, CFG.discard_y)
-    self._colorRing:SetTexture("Interface\\Buttons\\WHITE8X8")
-
-    self._statusFS = pf:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    self._statusFS:SetPoint(CFG.status_point, pf, CFG.status_rel, CFG.status_x, CFG.status_y)
-    self._statusFS:SetWidth(CFG.status_w)
-
-    self._scoreFS = nil
-
-    self._playerHandAnchor = CreateFrame("Frame", nil, pf)
-    self._playerHandAnchor:SetSize(420, CARD_H + CFG.hand_row_step * (CFG.hand_max_rows - 1) + 20)
-    self._playerHandAnchor:SetPoint("BOTTOM", pf, "BOTTOM", 0, CFG.hand_anchor_y)
-
-    self._charSlots.player = self:_CreateCharSlot(pf, CFG.char_player, false)
+    local stock = CreateFrame("Button", nil, board)
+    PlaceAt(stock, field, CFG.stock.x, CFG.stock.y, CFG.card_w, CFG.card_h)
+    stock:SetFrameLevel(field:GetFrameLevel() + LEVEL.stock)
+    stock.layers = {}
     for i = 1, 3 do
-        self._charSlots.ai[i] = self:_CreateCharSlot(pf, CFG.char_ai[i], true)
-        self._cardFrames.ai[i].anchor = self._charSlots.ai[i].frame
-        self._cardFrames.ai[i].nameFS = self._charSlots.ai[i].nameFS
-        self._cardFrames.ai[i].countFS = self._charSlots.ai[i].countFS
+        local tex = stock:CreateTexture(nil, "ARTWORK", nil, i)
+        PlaceAt(tex, stock, (3 - i) * 2, (i - 3) * 2, CFG.card_w, CFG.card_h)
+        stock.layers[i] = tex
     end
+    stock:SetScript("OnClick", function() Engine():PlayerDraw(false) end)
+    self.stock = stock
+    self.stockLabel = Label(board, 11, CREAM, "OUTLINE")
+    self.stockLabel:SetPoint("TOP", field, "TOPLEFT", CFG.stock.x + CFG.card_w / 2, -CFG.stock.label)
 
-    if not self._handCardPool then
-        self._handCardPool = CreateHandCardPool()
-    end
-    if not self._discardCardPool then
-        self._discardCardPool = CreateDiscardCardPool()
+    local sign = self:_Layer(LEVEL.sign)
+    self.colorSign = sign:CreateTexture(nil, "ARTWORK")
+    self.signFrame = sign
+
+    self.cardPool = PC().NewPool("TavernCards.Cards")
+    self.handPool = self:_NewHandPool()
+    self.fx = self:_Layer(LEVEL.fx)
+    self.spark = Art(self.fx, "OVERLAY", "tc_fx_spark")
+    self.spark:SetBlendMode("ADD")
+    self.spark:Hide()
+end
+
+--- Handkarten: Bild, zwei Marken am linken Rand und ein Schein für gerade gezogene Karten.
+function R:_NewHandPool()
+    return ArcadiaNexus.UI.FramePool.New({
+        name = "TavernCards.Hand",
+        create = function(poolParent)
+            local f = PC().Attach(CreateFrame("Button", nil, poolParent))
+            f._home = poolParent
+            f._edge = f:CreateTexture(nil, "OVERLAY", nil, 0)
+            f._edge:SetColorTexture(0.95, 0.9, 0.78)
+            f._ground = f:CreateTexture(nil, "OVERLAY", nil, 1)
+            f._mark = f:CreateTexture(nil, "OVERLAY", nil, 2)
+            f._sign = f:CreateTexture(nil, "OVERLAY", nil, 2)
+            f._text = Label(f, 11, { 1, 1, 1 }, "OUTLINE")
+            f._shine = Art(f, "OVERLAY", "tc_fx_glow", 3)
+            f._shine:SetBlendMode("ADD")
+            f._shine:SetVertexColor(1, 0.85, 0.45)
+            f._shine:SetAllPoints(f)
+            f:SetScript("OnClick", function(self) if self._playable then Engine():PlayerPlayCard(self._index, nil) end end)
+            f:SetScript("OnEnter", function(self) R:_Hover(self, true) end)
+            f:SetScript("OnLeave", function(self) R:_Hover(self, false) end)
+            f:Hide()
+            return f
+        end,
+        onRelease = function(f)
+            f._on = nil
+            PC().Stop(f)
+            f:Hide(); f:ClearAllPoints()
+            f._card, f._key, f._playable, f._index, f._spot, f._glow, f._hover, f._shaded = nil, nil, nil, nil, nil, nil, nil, nil
+            f:SetParent(f._home)
+        end,
+    })
+end
+
+function R:_CreateSeats()
+    local field = self.field
+    self.seats = {}
+    for _, place in ipairs(PLACES) do
+        local cfg = CFG.seats[place]
+        local s = CreateFrame("Frame", nil, self.board)
+        PlaceAt(s, field, cfg.plate.x, cfg.plate.y, CFG.plate, CFG.plate)
+        s:SetFrameLevel(field:GetFrameLevel() + LEVEL.seats)
+        s.glow = Art(s, "BACKGROUND", "tc_fx_glow")
+        s.glow:SetBlendMode("ADD")
+        s.glow:SetVertexColor(1, 0.78, 0.36, 0.85)
+        PlaceAt(s.glow, s, (CFG.plate - CFG.glow) / 2, (CFG.plate - CFG.glow) / 2, CFG.glow, CFG.glow)
+        s.guest = s:CreateTexture(nil, "ARTWORK")
+        s.sign = self:_CreatePlate(cfg.sign, place == "own" and 10 or 11, place ~= "own")
+        s.backs = {}
+        if cfg.cards then
+            for i = 1, CFG.small.max do
+                local tex = s:CreateTexture(nil, "ARTWORK", nil, i - 9)   -- je Ebene gibt es 16 Unterebenen (-8 bis 7)
+                tex:Hide()
+                s.backs[i] = tex
+            end
+        end
+        s.place, s.time = place, 0
+        self.seats[place] = s
     end
 end
 
-function R:_CreateCharSlot(pf, sc, showCount)
-    local slot = CreateFrame("Frame", nil, pf)
-    slot:SetSize(sc.slot_w or 88, sc.slot_h or 160)
-    slot:SetPoint(sc.point or "CENTER", pf, sc.rel or sc.point or "CENTER", sc.x or 0, sc.y or 0)
-    local Npc = ArcadiaNexus.TC_NpcData
-    local model = CreateFrame("PlayerModel", nil, slot)
-    model:SetSize(sc.model_w or 72, sc.model_h or 108)
-    model:SetPoint("BOTTOM", slot, "BOTTOM", sc.model_ox or 0, sc.model_oy or 0)
-    Npc:PrepareModelFrame(model)
-    model:EnableMouse(false)
-    local nameFS = slot:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    nameFS:SetPoint("TOP", model, "BOTTOM", 0, sc.name_oy or -2)
-    nameFS:SetWidth(sc.slot_w or 88)
-    nameFS:SetJustifyH("CENTER")
-    local countFS
-    if showCount then
-        countFS = slot:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        countFS:SetPoint("TOP", nameFS, "BOTTOM", 0, sc.count_oy or -4)
-        countFS:SetWidth(sc.slot_w or 88)
-        countFS:SetJustifyH("CENTER")
+--- Schild aus tc_plaque: Die Enden behalten ihre Form, gestreckt wird nur die Mitte.
+function R:_CreatePlate(cfg, size, two)
+    local p = self:_Layer(LEVEL.hud)
+    PlaceAt(p, self.field, cfg.x, cfg.y, cfg.w, cfg.h)
+    local cap = math.min(cfg.h, cfg.w * 0.4)            -- eine Mitte ohne Breite zeigte der Client in voller Bildgröße
+    p.parts = {}
+    for i, col in ipairs({ { 0, 0.25, 0, cap }, { 0.25, 0.75, cap, cfg.w - 2 * cap }, { 0.75, 1, cfg.w - cap, cap } }) do
+        local tex = Art(p, "BACKGROUND", "tc_plaque")
+        tex:SetTexCoord(col[1], col[2], 0, 1)
+        PlaceAt(tex, p, col[3], 0, col[4], cfg.h)
+        p.parts[i] = tex
     end
-    return {
-        frame = slot, model = model, nameFS = nameFS, countFS = countFS,
-        view = sc.view or "left",
-        viewOverride = {
-            rotation = sc.rotation,
-            zoom = sc.zoom,
-            camScale = sc.camScale,
-        },
+    p.lines = {}
+    for i = 1, two and 2 or 1 do
+        local fs = Label(p, size, CREAM)
+        fs:SetWidth(cfg.w - 10)                          -- zu lange Namen kürzt der Client mit Punkten
+        fs:SetPoint("CENTER", p, "CENTER", 0, two and (i == 1 and 1 or -1) * cfg.h * 0.18 or 0)
+        p.lines[i] = fs
+    end
+    return p
+end
+
+function R:_CreateHud()
+    local UI, field = ArcadiaNexus.UI, self.field
+    self.roundPlate = self:_CreatePlate(CFG.round, 11, true)
+    self.penaltyPlate = self:_CreatePlate(CFG.penalty, 16)
+    self.penaltyPlate.lines[1]:SetTextColor(1, 0.55, 0.4)
+
+    local hud = self:_Layer(LEVEL.hud)
+    self.hud, self.buttons = hud, {}
+    local calls = {
+        forfeit   = function(E) E:RequestForfeit() end,
+        rules     = function() end,
+        draw      = function(E) E:PlayerDraw(false) end,
+        pass      = function(E) E:PlayerPassAfterDraw() end,
+        uno       = function(E) E:PlayerCallUno() end,
+        catch     = function(E) E:PlayerCatchUno() end,
+        challenge = function(E) E:PlayerChallengeWild4() end,
+        accept    = function(E) E:PlayerAcceptWild4() end,
     }
-end
+    local tips = { draw = "tip_draw", pass = "tip_pass", uno = "tip_uno", catch = "tip_catch", challenge = "guide_stack_challenge",
+        accept = "tip_accept", forfeit = "confirm_forfeit_body" }
+    for key, at in pairs(CFG.buttons) do
+        local color = SIGN[key]
+        local b = UI.CreateArcadiaButton(hud, L(color and "color_" .. key or key == "rules" and "box_rules" or "btn_" .. key), at.w, CFG.button.h)
+        PlaceAt(b, field, at.x, CFG.button.y, at.w, CFG.button.h)
+        b:SetScript("OnClick", function() if color then Engine():PlayerPickColor(key) else calls[key](Engine()) end end)
+        if color then
+            b.sign = Art(b, "OVERLAY", color, 7)
+            PlaceAt(b.sign, b, 7, 5, 20, 20)
+        end
+        b:HookScript("OnEnter", function(frame)
+            if key == "rules" then R:ShowRulesTooltip(frame) end
+            if not tips[key] or not GameTooltip then return end
+            GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L(tips[key]), 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        b:Hide()
+        self.buttons[key] = b
+    end
 
-function R:_SlotViewOverride(slot)
-    if not slot or not slot.viewOverride then return nil end
-    local o = slot.viewOverride
-    if o.rotation or o.zoom or o.camScale then return o end
-    return nil
+    -- Glocke neben „Letzte Runde!“; der Ring darum läuft in drei Sekunden ab.
+    local bell = CreateFrame("Frame", nil, hud)
+    PlaceAt(bell, field, CFG.bell.x, CFG.bell.y, CFG.bell.size, CFG.bell.size)
+    bell.icon = Art(bell, "ARTWORK", "tc_bell")
+    bell.icon:SetPoint("CENTER", bell, "CENTER", 0, 0)
+    bell.icon:SetSize(CFG.bell.icon, CFG.bell.icon)
+    local ring = CreateFrame("Cooldown", nil, bell, "CooldownFrameTemplate")
+    ring:SetAllPoints(bell)
+    ring:SetSwipeTexture(ASSETS .. "tc_ring")
+    ring:SetSwipeColor(1, 0.72, 0.25, 1)
+    ring:SetDrawEdge(false)
+    ring:SetDrawBling(false)
+    ring:SetHideCountdownNumbers(true)
+    ring.noCooldownCount = true                          -- keine Zahlen von Zusatz-Addons
+    bell.ring = ring
+    bell:Hide()
+    self.bell = bell
 end
 
 function R:_CreateControls()
-    if not self.frame or self._controlsFrame then return end
-    local UI = ArcadiaNexus.UI
+    local UI, S = ArcadiaNexus.UI, ArcadiaNexus.TC_Settings
     local bar = UI.CreateGameControlsBar(self.frame, "narrow")
-    local cf = bar.frame
-    self._controlsFrame = cf
+    local cfg = CFG.dropdown
+    local function Dropdown(parent, w, key, options, read, write)
+        local anchor = CreateFrame("Frame", nil, parent)
+        anchor:SetSize(w, cfg.h)
+        return anchor, UI.CreateSimpleDropdown(anchor, 0, 0, w, "", options,
+            function() return read(S:Get(key)) end, function(value) S:Set(key, write(value)) end)
+    end
+    local function Same(value) return value end
+    local pair = CreateFrame("Frame", nil, bar.frame)
+    pair:SetSize(cfg.w + cfg.gap + cfg.ai, cfg.h)
+    pair:SetPoint("CENTER", bar.frame, "CENTER", bar.segX[1], bar.y.dropdownOfs)
+    local diff, ai, mode
+    diff, self._diffDD = Dropdown(pair, cfg.w, "difficulty", { { key = "easy", label = L("diff_easy") },
+        { key = "normal", label = L("diff_normal") }, { key = "hard", label = L("diff_hard") } }, Same, Same)
+    diff:SetPoint("LEFT", pair, "LEFT", 0, 0)
+    ai, self._aiDD = Dropdown(pair, cfg.ai, "aiCount", { { key = "1", label = L("ai_1") }, { key = "2", label = L("ai_2") },
+        { key = "3", label = L("ai_3") } }, tostring, tonumber)
+    ai:SetPoint("RIGHT", pair, "RIGHT", 0, 0)
+    mode, self._modeDD = Dropdown(bar.frame, cfg.w, "gameMode", { { key = "single", label = L("mode_single") },
+        { key = "multi", label = L("mode_multi") } }, Same, Same)
+    mode:SetPoint("CENTER", bar.frame, "CENTER", bar.segX[3], bar.y.dropdownOfs)
+    self._ddPair, self._ddMode = pair, mode
 
-    local ddGap = 10
-    local ddAiW = 80
-    local pair = CreateFrame("Frame", nil, cf)
-    pair:SetSize(CFG.dd_w + ddGap + ddAiW, CFG.btn_h)
-    pair:SetPoint("CENTER", cf, "CENTER", bar.segX[1], bar.y.dropdownOfs)
-
-    local ddDiff = CreateFrame("Frame", nil, pair)
-    ddDiff:SetSize(CFG.dd_w, CFG.btn_h)
-    ddDiff:SetPoint("LEFT", pair, "LEFT", 0, 0)
-    self._diffDD = UI.CreateSimpleDropdown(ddDiff, 0, 0, CFG.dd_w, "", {
-        { key = "easy", label = L("diff_easy") },
-        { key = "normal", label = L("diff_normal") },
-        { key = "hard", label = L("diff_hard") },
-    }, function() return ArcadiaNexus.TC_Settings:Get("difficulty") end, function(k) ArcadiaNexus.TC_Settings:Set("difficulty",k) end)
-
-    local ddAi = CreateFrame("Frame", nil, pair)
-    ddAi:SetSize(ddAiW, CFG.btn_h)
-    ddAi:SetPoint("RIGHT", pair, "RIGHT", 0, 0)
-    self._aiDD = UI.CreateSimpleDropdown(ddAi, 0, 0, ddAiW, "", {
-        { key = "1", label = L("ai_1") }, { key = "2", label = L("ai_2") }, { key = "3", label = L("ai_3") },
-    }, function() return tostring(ArcadiaNexus.TC_Settings:Get("aiCount")) end, function(k) ArcadiaNexus.TC_Settings:Set("aiCount",tonumber(k)) end)
-
-    self._ddPair = pair
-
-    self._startBtn = UI.CreateArcadiaButton(cf, L("btn_start"), CFG.btn_w, CFG.btn_h)
-    self._startBtn:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[2], bar.y.button)
-    self._startBtn:SetScript("OnClick",function()
-        local E=ArcadiaNexus.TC_Engine
-        if E.state~="IDLE" then E:StopGame() else R:EnterSlotMenu() end
+    local start = UI.CreateArcadiaButton(bar.frame, L("btn_start"), CFG.toggle.w, CFG.toggle.h)
+    start:SetPoint("BOTTOM", bar.frame, "BOTTOM", bar.segX[2], bar.y.button)
+    start:SetScript("OnClick", function()
+        local E = Engine()
+        if R._menuOpen then R:EnterIdleState()
+        elseif E.state ~= "IDLE" then E:StopGame()
+        else R:EnterSlotMenu() end
     end)
-
-    local ddMode = CreateFrame("Frame", nil, cf)
-    ddMode:SetSize(CFG.dd_w, CFG.btn_h)
-    ddMode:SetPoint("CENTER", cf, "CENTER", bar.segX[3], bar.y.dropdownOfs)
-    self._ddModeAnchor = ddMode
-    self._modeDD = UI.CreateSimpleDropdown(ddMode, 0, 0, CFG.dd_w, "", {
-        { key = "single", label = L("mode_single") }, { key = "multi", label = L("mode_multi") },
-    }, function() return ArcadiaNexus.TC_Settings:Get("gameMode") end, function(k) ArcadiaNexus.TC_Settings:Set("gameMode",k) end)
-
-
+    self._startBtn = start
 end
 
-function R:_CreateActionButtons()
-    local pf = self._playfield
-    if not pf then return end
-    local UI = ArcadiaNexus.UI
-    self._drawBtn = UI.CreateArcadiaButton(pf, L("btn_draw"), CFG.draw_btn_w, CFG.draw_btn_h)
-    self._drawBtn:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", CFG.draw_btn_x, CFG.draw_btn_y)
-    self._drawBtn:SetScript("OnClick", function() ArcadiaNexus.TC_Engine:PlayerDraw(false) end)
-    self._forfeitBtn=UI.CreateArcadiaButton(pf,L("btn_forfeit"),100,28)
-    self._forfeitBtn:SetPoint("BOTTOMLEFT",pf,"BOTTOMLEFT",CFG.action_inset,CFG.draw_btn_y)
-    self._forfeitBtn:SetScript("OnClick",function() ArcadiaNexus.TC_Engine:RequestForfeit() end)
-    self._rulesBtn=UI.CreateArcadiaButton(pf,L("box_rules"),100,28)
-    self._rulesBtn:SetPoint("BOTTOMRIGHT",pf,"BOTTOMRIGHT",-CFG.action_inset,CFG.draw_btn_y)
-    self._rulesBtn:SetScript("OnEnter",function(frame) R:ShowRulesTooltip(frame) end)
-    self._rulesBtn:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-    self._pointsFS=pf:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
-    self._pointsFS:SetPoint("TOP",pf,"TOP",0,-4); self._pointsFS:SetWidth(560)
-    self._passBtn = UI.CreateArcadiaButton(pf, L("btn_pass"), 80, 28)
-    -- Draw/Pass and UNO/Catch are mutually exclusive phase actions, so each pair shares a slot.
-    -- 592px field: Forfeit 8..108, UNO 116..196 / Catch 116..206,
-    -- Draw 246..346 / Pass 256..336, Rules 484..584. Minimum edge gap: 8px.
-    local decisionX=CFG.field_w+CFG.draw_btn_x-CFG.draw_btn_w/2
-    self._passBtn:SetPoint("BOTTOM",pf,"BOTTOMLEFT",decisionX,CFG.draw_btn_y)
-    self._passBtn:Hide()
-    self._passBtn:SetScript("OnClick", function() ArcadiaNexus.TC_Engine:PlayerPassAfterDraw() end)
-    self._unoBtn = UI.CreateArcadiaButton(pf, L("btn_uno"), 80, 28)
-    self._unoBtn:SetPoint("BOTTOMLEFT",pf,"BOTTOMLEFT",CFG.action_inset+100+CFG.action_gap,CFG.draw_btn_y)
-    self._unoBtn:SetScript("OnClick", function() ArcadiaNexus.TC_Engine:PlayerCallUno() end)
-    self._catchBtn = UI.CreateArcadiaButton(pf, L("btn_catch"), 90, 28)
-    self._catchBtn:SetPoint("BOTTOMLEFT",pf,"BOTTOMLEFT",CFG.action_inset+100+CFG.action_gap,CFG.draw_btn_y)
-    self._catchBtn:Hide()
-    self._catchBtn:SetScript("OnClick", function() ArcadiaNexus.TC_Engine:PlayerCatchUno() end)
-    self._challengeBtn = UI.CreateArcadiaButton(pf, L("btn_challenge"), 90, 28)
-    self._challengeBtn:SetPoint("TOP", pf, "TOP", -60, -40)
-    self._challengeBtn:Hide()
-    self._challengeBtn:SetScript("OnClick", function() ArcadiaNexus.TC_Engine:PlayerChallengeWild4() end)
-    self._acceptBtn = UI.CreateArcadiaButton(pf, L("btn_accept"), 90, 28)
-    self._acceptBtn:SetPoint("LEFT", self._challengeBtn, "RIGHT", 8, 0)
-    self._acceptBtn:Hide()
-    self._acceptBtn:SetScript("OnClick", function() ArcadiaNexus.TC_Engine:PlayerAcceptWild4() end)
-    local tips={_drawBtn="tip_draw",_passBtn="tip_pass",_unoBtn="tip_uno",_catchBtn="tip_catch",_challengeBtn="guide_stack_challenge",_acceptBtn="tip_accept",_forfeitBtn="confirm_forfeit_body"}
-    for field,key in pairs(tips) do
-        local button=self[field]
-        button:HookScript("OnEnter",function(frame)
-            if not GameTooltip then return end
-            GameTooltip:SetOwner(frame,"ANCHOR_RIGHT"); GameTooltip:SetText(L(key),1,1,1,1,true); GameTooltip:Show()
-        end)
-        button:HookScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-    end
-end
-
-function R:_CreateColorPicker()
-    local pf = self._playfield
-    if not pf or self._colorPicker then return end
-    local picker = CreateFrame("Frame", nil, pf, "BackdropTemplate")
-    picker:SetSize(CFG.color_picker_w, CFG.color_picker_h)
-    picker:SetPoint("CENTER", pf, "CENTER", CFG.color_picker_x, CFG.color_picker_y)
-    picker:SetFrameLevel(pf:GetFrameLevel() + 30)
-    picker:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 16, insets = { left = 4, right = 4, top = 4, bottom = 4 } })
-    picker:Hide()
-    self._colorPicker = picker
-    local lbl = picker:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    lbl:SetPoint("TOP", picker, "TOP", 0, -12)
-    lbl:SetText(L("lbl_pick_color"))
-    local colors = { "GREEN", "BLUE", "RED", "YELLOW" }
-    local Cards = ArcadiaNexus.TC_Cards
-    for i, col in ipairs(colors) do
-        local pos = CFG.color_btn_pos[i] or { 0, 0 }
-        local btn = CreateFrame("Button", nil, picker)
-        btn:SetSize(CFG.color_btn_size, CFG.color_btn_size)
-        btn:SetPoint("CENTER", picker, "CENTER", pos[1], pos[2])
-        local tex = btn:CreateTexture(nil, "ARTWORK")
-        tex:SetAllPoints(btn)
-        tex:SetTexture("Interface\\Buttons\\WHITE8X8")
-        local rgb = Cards.COLOR_RGB[col]
-        tex:SetVertexColor(rgb[1], rgb[2], rgb[3])
-        btn:SetScript("OnClick", function()
-            ArcadiaNexus.TC_Engine:PlayerPickColor(col)
-            picker:Hide()
-        end)
-    end
-end
-
-function R:_CreateFlyOverlay()
-    local pf = self._playfield
-    if not pf then return end
-    self._flyFrame = CreateFrame("Frame", nil, pf)
-    self._flyFrame:SetSize(CARD_W, CARD_H)
-    self._flyFrame:SetPoint("CENTER", pf, "CENTER", 0, 20)
-    self._flyFrame:SetFrameLevel(pf:GetFrameLevel() + 40)
-    self._flyTex = self._flyFrame:CreateTexture(nil, "OVERLAY")
-    self._flyTex:SetAllPoints(self._flyFrame)
-    self._flyFrame:Hide()
-end
-
-function R:_HasPausedGame()
-    local S = ArcadiaNexus.TC_Settings
-    return S and S:LoadPausedState() ~= nil
-end
-
-function R:_UpdateControlsBar()
-    self:RefreshDisplayOptions()
-    local E,S=ArcadiaNexus.TC_Engine,ArcadiaNexus.TC_Settings
-    local mp=E.mode~="hotseat"; local playing=E.state~="IDLE"
-    for _,dd in ipairs({self._diffDD,self._aiDD,self._modeDD}) do dd:SetEnabled(not playing); dd:RefreshDisplay() end
-    if self._ddPair then self._ddPair:SetShown(not mp) end
-    if self._ddModeAnchor then self._ddModeAnchor:SetShown(not mp) end
-    if self._startBtn then self._startBtn:SetLabel(playing and L("btn_exit") or L("btn_start")); self._startBtn:Show() end
-    if self._forfeitBtn then self._forfeitBtn:SetShown(not mp and E.gameState~=nil and E.gameState.phase~="FINISHED" and E.gameState.phase~="RESULT_PENDING") end
-end
 function R:_CreateSlotMenu()
-    local S=ArcadiaNexus.TC_Settings
-    self._slotMenu=ArcadiaNexus.UI.CreateSaveSlotMenu({parent=self._canvas,maxSlots=3,L=ArcadiaNexus.GetLocaleTable("TAVERNCARDS"),title=L("game_title"),
-        onCancel=function() R:EnterIdleState() end,
-        loadSlot=function(slot) return S:LoadSlot(slot) end,
-        deleteSlot=function(slot) S:DeleteSlot(slot) end,
-        canContinue=function(save) return ArcadiaNexus.TC_Engine:CanContinueSave(save) end,
-        isPaused=function(save) return ArcadiaNexus.TC_Engine:CanContinueSave(save) end,
-        formatInfo=function(save) if not ArcadiaNexus.TC_Logic:ValidateSave(save) then return L("slot_unavailable") end; return L("diff_"..save.difficulty).." · "..L("mode_"..save.gameMode).." · "..L("lbl_round").." "..tostring(save.roundNumber)..(save.phase=="FINISHED" and " · "..L("slot_completed") or "") end,
-        onNewGame=function(slot) R._menuOpen=false; ArcadiaNexus.TC_Engine:StartGame({slot=slot,overwrite=true}) end,
-        onContinue=function(slot) R._menuOpen=false; ArcadiaNexus.TC_Engine:StartGame({slot=slot,mode="continue"}) end,
+    local S = ArcadiaNexus.TC_Settings
+    self._slotMenu = ArcadiaNexus.UI.CreateSaveSlotMenu({
+        parent = self.canvas, maxSlots = 3, L = ArcadiaNexus.GetLocaleTable("TAVERNCARDS"), title = L("game_title"),
+        loadSlot = function(slot) return S:LoadSlot(slot) end,
+        deleteSlot = function(slot) S:DeleteSlot(slot) end,
+        canContinue = function(save) return Engine():CanContinueSave(save) end,
+        isPaused = function(save) return Engine():CanContinueSave(save) end,
+        formatInfo = function(save)
+            if not ArcadiaNexus.TC_Logic:ValidateSave(save) then return L("slot_unavailable") end
+            return L("diff_" .. save.difficulty) .. " · " .. L("mode_" .. save.gameMode) .. " · " .. L("lbl_round") .. " "
+                .. tostring(save.roundNumber) .. (save.phase == "FINISHED" and " · " .. L("slot_completed") or "")
+        end,
+        onNewGame = function(slot) Engine():StartGame({ slot = slot, overwrite = true }) end,
+        onContinue = function(slot) Engine():StartGame({ slot = slot, mode = "continue" }) end,
     })
-    self._legacySaveFS=self._slotMenu.frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
-    self._legacySaveFS:SetPoint("BOTTOM",self._slotMenu.frame,"BOTTOM",0,90)
-    self._legacySaveFS:SetWidth(540); self._legacySaveFS:SetTextColor(1,0.82,0); self._legacySaveFS:Hide()
 end
+
+-- ── Handkarten ────────────────────────────────────────────────
+--- Lage der Karte `i` von `n`: x, y und wie viel von ihr frei bleibt. Bis 16 Karten eine Reihe, sonst zwei; die hintere liegt höher.
+function R.HandSpot(i, n)
+    local cfg = CFG.hand
+    local y, rear = cfg.y + cfg.h - CFG.card_h, false
+    if n > cfg.one then
+        local back = math.ceil(n / 2)
+        rear = i <= back
+        if rear then y, n = y - cfg.row, back else i, n = i - back, n - back end
+    end
+    local x = PC().FanX(i, n, cfg.x, cfg.w, CFG.card_w, cfg.step)
+    return x, y, i == n and CFG.card_w or PC().FanStep(n, CFG.card_w, cfg.step, cfg.w), rear and cfg.row or CFG.card_h
+end
+
+--- Reihenfolge der Anzeige: nach Farbe und Wert. Liefert die Plätze im Spielstand (handIndex).
+function R.SortedHand(hand)
+    local order = {}
+    for i = 1, #hand do order[i] = i end
+    table.sort(order, function(a, b)
+        local p, q = hand[a], hand[b]
+        if p.color ~= q.color then return (COLOR_RANK[p.color] or 9) < (COLOR_RANK[q.color] or 9) end
+        local u, v = (TYPE_RANK[p.type] or 0) + (p.value or 0), (TYPE_RANK[q.type] or 0) + (q.value or 0)
+        if u ~= v then return u < v end
+        return a < b
+    end)
+    return order
+end
+
+--- Kennung einer Karte: im Solo ihre Nummer; im Mehrspieler gibt es keine, dort Farbe und Wert.
+local function CardKey(gs, card)
+    if gs.mp or not card.id or card.id == 0 then return ArcadiaNexus.TC_Logic.PackCard(card) end
+    return card.id
+end
+
+local function SetFace(tex, card) tex:SetTexture(ArcadiaNexus.TC_Cards:GetCardTexture(card)) end
+
+local function ShowMarks(f, on)
+    local card, m, k = f._card, CFG.mark, f._w / CFG.card_w
+    local text, art = MARK_TEXT[card.type], MARK_ART[card.type]
+    local ground = on and card.type ~= "NUMBER" and card.type ~= "WILD"
+    f._edge:SetShown(ground); f._ground:SetShown(ground)
+    f._mark:SetShown(on and art ~= nil)
+    f._text:SetShown(on and text ~= nil)
+    f._sign:SetShown(on and SIGN[card.color] ~= nil)
+    if not on then return end
+    PlaceAt(f._edge, f, m.x * k, m.y * k, m.size * k, m.size * k)
+    PlaceAt(f._ground, f, (m.x + 1) * k, (m.y + 1) * k, (m.size - 2) * k, (m.size - 2) * k)
+    local rgb = MARK_RGB[card.color] or MARK_RGB.WILD
+    f._ground:SetColorTexture(rgb[1], rgb[2], rgb[3])
+    if art then
+        SetArt(f._mark, art)
+        PlaceAt(f._mark, f, (m.x + 1) * k, (m.y + 1) * k, (m.size - 2) * k, (m.size - 2) * k)
+    end
+    if text then
+        f._text:SetFont(FONT, 10 * k, "OUTLINE")
+        f._text:SetText(text)
+        f._text:ClearAllPoints()
+        f._text:SetPoint("CENTER", f, "TOPLEFT", (m.x + m.size / 2) * k, -(m.y + m.size / 2) * k)
+    end
+    if SIGN[card.color] then
+        SetArt(f._sign, SIGN[card.color])
+        PlaceAt(f._sign, f, m.x * k, m.sign_y * k, m.sign * k, m.sign * k)
+    end
+end
+
+local function Shade(f, light)
+    f._shaded = light
+    for _, tex in ipairs({ f._tex, f._mark, f._sign, f._edge }) do tex:SetVertexColor(light, light, light) end
+    f._ground:SetVertexColor(light, light, light)
+    f._text:SetAlpha(light)
+end
+
+--- Unter der Maus wächst eine Karte und liegt über allen anderen. Getroffen wird sie weiter nur auf ihrem freien Streifen,
+--- sonst verdeckte sie ihre Nachbarn.
+function R:_Hover(f, on)
+    local spot = f._spot
+    if not spot then return end
+    if on and (PC().IsMoving(f) or not self.board:IsShown()) then return end
+    f._hover = on or nil
+    local x, y, w, h = spot.x, spot.y, CFG.card_w, CFG.card_h
+    if on then
+        w, h = w * CFG.hover.scale, h * CFG.hover.scale
+        x = math.max(CFG.hand.x, math.min(CFG.hand.x + CFG.hand.w - w, spot.x - (w - CFG.card_w) / 2))
+        y = spot.y + CFG.card_h - h - CFG.hover.lift
+    end
+    if not PC().IsMoving(f) then
+        PC().Put(f, self.field, x, y, w, h)
+        ShowMarks(f, true)
+        f:SetHitRectInsets(spot.x - x, x + w - spot.x - spot.free, spot.y - y, y + h - spot.y - spot.tall)
+    end
+    f:SetFrameLevel(self.field:GetFrameLevel() + (on and LEVEL.hover or spot.level))
+    if on then self:ShowCardTooltip(f, f._card, f._playable) elseif GameTooltip then GameTooltip:Hide() end
+end
+
+--- Kommen Karten aus dem Stapel, treffen sie nacheinander ein: Dauer für die Karte `i` von `n`.
+local function DrawTime(i, n)
+    local M = CFG.motion
+    return M.draw + (i - 1) * math.min(M.draw_gap, (M.draw_max - M.draw) / math.max(1, n - 1))
+end
+
+--- Legt die Hand aus. Liefert die Frames der Karten, die nicht mehr da sind (die gespielte Karte startet dort).
+function R:_ShowHand(gs, seat)
+    local field, live, M = self.field, self._live, CFG.motion
+    local hand, order = gs.players[seat].hand, R.SortedHand(gs.players[seat].hand)
+    local mine = gs.currentPlayer == seat and Engine().state == "PLAYING"
+    local lying, new = {}, {}
+    for _, f in ipairs(self.hand) do
+        lying[f._key] = lying[f._key] or {}
+        table.insert(lying[f._key], f)
+    end
+    self.hand = {}
+    for i, index in ipairs(order) do
+        local card = hand[index]
+        local key = CardKey(gs, card)
+        local f = lying[key] and table.remove(lying[key], 1)
+        local fresh = not f
+        if fresh then f = self.handPool:Acquire(); new[#new + 1] = f end
+        local x, y, free, tall = R.HandSpot(i, #order)
+        local playable = mine and ArcadiaNexus.TC_Logic:CanPlayIndex(gs, seat, index) and true or false
+        if playable then y = y - CFG.hand.lift end
+        local old = f._spot
+        f._card, f._key, f._index, f._playable = card, key, index, playable
+        f._spot = { x = x, y = y, free = free, tall = tall, level = LEVEL.hand + i }
+        if f._hover then self:_Hover(f, false) end
+        f:SetFrameLevel(field:GetFrameLevel() + f._spot.level)
+        if fresh and live then
+            PC().Put(f, field, CFG.stock.x, CFG.stock.y, CFG.card_w, CFG.card_h)
+        elseif fresh or not live then
+            PC().Put(f, field, x, y, CFG.card_w, CFG.card_h)
+        elseif old.x ~= x or old.y ~= y then
+            PC().Glide(f, x, y, CFG.card_w, CFG.card_h, M.shift)
+        end
+        f:SetHitRectInsets(0, CFG.card_w - free, 0, CFG.card_h - tall)
+        if not (fresh and live) then
+            if not f._flip then SetFace(f._tex, card); ShowMarks(f, true) end
+        end
+        Shade(f, playable and 1 or mine and 0.5 or 0.8)
+        f:Show()
+        self.hand[i] = f
+    end
+    for i, f in ipairs(new) do
+        f._shine:SetAlpha(0)
+        if live then
+            local time = DrawTime(i, #new)
+            f._tex:SetTexture(ArcadiaNexus.TC_Cards:GetCardBackTexture(gs.theme))
+            ShowMarks(f, false)
+            PC().Glide(f, f._spot.x, f._spot.y, CFG.card_w, CFG.card_h, time)
+            PC().Flip(f, time, function() SetFace(f._tex, f._card) end, function() ShowMarks(f, true) end)
+            f._glow = time + M.shine
+        end
+    end
+    local gone = {}
+    for _, list in pairs(lying) do for _, f in ipairs(list) do gone[#gone + 1] = f end end
+    return gone
+end
+
+-- ── Tisch ─────────────────────────────────────────────────────
+--- Pfeile: 1 im Uhrzeigersinn, -1 dagegen. Das Bild zeigt den rechten Bogen mit der Spitze unten.
+function R:_SetDirection(direction)
+    self._direction = direction
+    if direction >= 0 then
+        self.arrows[1]:SetTexCoord(1, 0, 1, 0); self.arrows[2]:SetTexCoord(0, 1, 0, 1)
+    else
+        self.arrows[1]:SetTexCoord(1, 0, 0, 1); self.arrows[2]:SetTexCoord(0, 1, 1, 0)
+    end
+end
+
+function R:_ArrowHeight(k)
+    local cfg = CFG.arrows
+    local h = math.max(1, cfg.h * k)
+    for i, tex in ipairs(self.arrows) do PlaceAt(tex, self.field, cfg[i].x, cfg[i].y + (cfg.h - h) / 2, cfg.w, h) end
+end
+
+function R:_PlaceSign(k)
+    local cfg = CFG.sign
+    local size = cfg.size * k
+    PlaceAt(self.colorSign, self.field, cfg.x + (cfg.size - size) / 2, cfg.y + (cfg.size - size) / 2, size, size)
+end
+
+local function PileSpot(no)
+    local cfg = CFG.pile
+    local seed = no * 7919
+    return cfg.x + (cfg.w - CFG.card_w) / 2 + seed % (2 * cfg.dx + 1) - cfg.dx,
+        cfg.y + (cfg.h - CFG.card_h) / 2 + (seed * 3) % (2 * cfg.dy + 1) - cfg.dy,
+        math.rad((seed * 5) % (2 * cfg.turn + 1) - cfg.turn)
+end
+
+--- Kennungen der sichtbaren Ablage, die oberste zuletzt.
+local function PileKeys(gs)
+    local keys, pile = {}, gs.discardPile or {}
+    for i = math.max(1, #pile - CFG.pile.max + 1), #pile do keys[#keys + 1] = CardKey(gs, pile[i]) end
+    return keys
+end
+
+--- Wurde eine Karte gelegt? Nicht, wenn die neue Ablage nur der Rest der alten ist (Ablage zurück in den Stapel gemischt).
+local function WasPlayed(old, new)
+    if #new == 0 or #new > #old then return #new > 0 end
+    for i = 0, #new - 1 do
+        if old[#old - i] ~= new[#new - i] then return true end
+    end
+    return false
+end
+
+--- Zeigt die letzten drei Karten. `from` ist der Start der gerade gelegten Karte: x, y, w, h und back (verdeckt).
+function R:_ShowPile(gs, keys, from)
+    local pile, old, field = gs.discardPile or {}, self.pile, self.field
+    if from then for _, f in ipairs(old) do PC().Finish(f) end end
+    self.pile = {}
+    for i, key in ipairs(keys) do
+        local card = pile[#pile - #keys + i]
+        local top = from and i == #keys
+        local f
+        if not top then
+            for j, o in ipairs(old) do if o._key == key then f = table.remove(old, j); break end end
+        end
+        if not f then
+            f = self.cardPool:Acquire()
+            self._pileNo = (self._pileNo or 0) + 1
+            local x, y, turn = PileSpot(self._pileNo)
+            f._key, f._card = key, card
+            f._tex:SetRotation(turn)
+            if top then
+                PC().Put(f, field, from.x, from.y, from.w, from.h)
+                PC().Glide(f, x, y, CFG.card_w, CFG.card_h, CFG.motion.play, function()
+                    f:SetFrameLevel(field:GetFrameLevel() + LEVEL.pile + (f._place or 1))
+                end)
+                if from.back then
+                    f._tex:SetTexture(ArcadiaNexus.TC_Cards:GetCardBackTexture(gs.theme))
+                    PC().Flip(f, CFG.motion.play, function() SetFace(f._tex, card) end)
+                end
+            else
+                PC().Put(f, field, x, y, CFG.card_w, CFG.card_h)
+            end
+            if not (top and from.back) then SetFace(f._tex, card) end
+        end
+        f._place = i
+        f:SetFrameLevel(field:GetFrameLevel() + (PC().IsMoving(f) and LEVEL.fly or LEVEL.pile + i))
+        f:Show()
+        self.pile[i] = f
+    end
+    for _, f in ipairs(old) do self:_ReleaseCard(f) end
+end
+
+function R:_ReleaseCard(f)
+    f._tex:SetRotation(0)
+    f._key, f._place = nil, nil
+    self.cardPool:Release(f)
+end
+
+--- Verdeckte Karten gleiten vom Stapel zu einem Gast; seine Kartenzahl stimmt da schon.
+function R:_FlyToGuest(gs, place, count)
+    local at, n = CFG.seats[place].cards, math.min(count, 8)
+    for i = 1, n do
+        local f = self.cardPool:Acquire()
+        f._tex:SetTexture(ArcadiaNexus.TC_Cards:GetCardBackTexture(gs.theme))
+        PC().Put(f, self.field, CFG.stock.x, CFG.stock.y, CFG.card_w, CFG.card_h)
+        f:SetFrameLevel(self.field:GetFrameLevel() + LEVEL.fly)
+        f:Show()
+        self.flyers[f] = true
+        PC().Glide(f, at.x + CFG.small.area / 2, at.y, CFG.small.w, CFG.small.h, DrawTime(i, n), function(card)
+            self.flyers[card] = nil
+            self:_ReleaseCard(card)
+        end)
+    end
+end
+
+--- Setzt alles, was noch unterwegs ist, sofort ans Ziel.
+function R:_FinishMotion()
+    local flying = {}
+    for f in pairs(self.flyers) do flying[#flying + 1] = f end
+    for _, f in ipairs(flying) do PC().Finish(f) end
+    for _, f in ipairs(self.hand) do PC().Finish(f) end
+    for _, f in ipairs(self.pile) do PC().Finish(f) end
+end
+
+-- ── Gäste ─────────────────────────────────────────────────────
+function R:_PlaceGuest(s)
+    local fx, size = CFG.guest_fx, CFG.guest
+    local x, y, h = (CFG.plate - size) / 2, CFG.plate - CFG.rim, size
+    if s.active then h = size * (1 + fx.bob * (1 - math.cos(s.time / fx.bob_t * 2 * math.pi)) / 2) end
+    if s.hop then y = y - fx.hop * math.abs(math.sin(s.hop / fx.hop_t * 2 * math.pi)) end
+    if s.shake then x = x + fx.shake * math.sin(s.shake * 50) * (1 - s.shake / fx.shake_t) end
+    PlaceAt(s.guest, s, x, y - h, size, h)
+end
+
+--- Eine Schleife für alles, was sich auf dem Tisch von selbst bewegt; sie ruht, solange der Tisch nicht zu sehen ist.
+function R:_Tick(dt)
+    local M, fx = CFG.motion, CFG.guest_fx
+    for _, place in ipairs(PLACES) do
+        local s = self.seats[place]
+        if s:IsShown() then
+            s.time = (s.time + dt) % fx.bob_t
+            for key, last in pairs(REACTIONS) do
+                if s[key] then
+                    s[key] = s[key] + dt
+                    if s[key] >= last then
+                        s[key] = nil
+                        if key == "skipped" then s.guest:SetDesaturated(false) end
+                    end
+                end
+            end
+            self:_PlaceGuest(s)
+        end
+    end
+    for _, f in ipairs(self.hand) do
+        if f._glow then
+            f._glow = f._glow - dt
+            f._shine:SetAlpha(f._glow > 0 and math.min(1, f._glow / M.shine) * 0.8 or 0)
+            if f._glow <= 0 then f._glow = nil end
+        end
+    end
+    if self._turn then
+        self._turn = self._turn + dt
+        local u = math.min(1, self._turn / M.turn)
+        if u >= 0.5 and self._direction ~= self._newDirection then self:_SetDirection(self._newDirection) end
+        self:_ArrowHeight(math.abs(math.cos(u * math.pi)))
+        if u >= 1 then self._turn = nil end
+    end
+    if self._pop then
+        self._pop = self._pop + dt
+        local u = math.min(1, self._pop / M.pop)
+        self:_PlaceSign(1 + 0.5 * (1 - u) * (1 - u))
+        if u >= 1 then self._pop = nil end
+    end
+    if self._spark then
+        self._spark = self._spark + dt
+        local u = self._spark / M.spark
+        self.spark:SetShown(u < 1)
+        if u < 1 then
+            local size = CFG.spark * (0.4 + 0.6 * math.sin(u * math.pi / 2))
+            local at = self._sparkAt
+            PlaceAt(self.spark, self.field, at.x + (CFG.plate - size) / 2, at.y + (CFG.plate - size) / 2, size, size)
+            self.spark:SetAlpha(u < 0.4 and 1 or (1 - u) / 0.6)
+        else self._spark = nil end
+    end
+end
+
+--- Platz am Tisch zu jedem Spieler: { [Sitz] = "own" | "left" | "top" | "right" }.
+function R.Places(count, own)
+    local out, order = { [own] = "own" }, SEATING[count] or SEATING[2]
+    for i = 1, count - 1 do out[(own - 1 + i) % count + 1] = order[i] end
+    return out
+end
+
+local function HandCount(p) return p.handCount or #p.hand end
+
+function R:_ShowSeats(gs, places)
+    local used = {}
+    for seat, place in pairs(places) do
+        local s, p = self.seats[place], gs.players[seat]
+        local n = HandCount(p)
+        used[place] = true
+        s:Show(); s.sign:Show()
+        if s.key ~= p.charKey then
+            s.key = p.charKey
+            SetArt(s.guest, "tc_guest_" .. p.charKey)
+        end
+        local turn = gs.unoWindow and gs.unoWindow.playerIndex or gs.currentPlayer
+        s.active = turn == seat and not gs.roundOver
+        s.glow:SetShown(s.active)
+        local light = s.active and 1 or 0.86
+        s.guest:SetVertexColor(light, light, light)
+        s.sign.lines[1]:SetText(p.name)
+        if place ~= "own" then
+            s.sign.lines[2]:SetText(CountText(n) .. (gs.gameMode == "multi" and " · " .. p.score or ""))
+        end
+        for _, tex in ipairs(s.sign.parts) do
+            if n == 1 then tex:SetVertexColor(1, 0.36, 0.28) else tex:SetVertexColor(1, 1, 1) end
+        end
+        local at, small, shown = CFG.seats[place].cards, CFG.small, math.min(n, CFG.small.max)
+        for i, tex in ipairs(s.backs) do
+            tex:SetShown(i <= shown)
+            if i <= shown then
+                tex:SetTexture(ArcadiaNexus.TC_Cards:GetCardBackTexture(gs.theme))
+                PlaceAt(tex, self.field, at.x + (i - 1) * PC().FanStep(shown, small.w, small.step, small.area), at.y, small.w, small.h)
+            end
+        end
+        self:_PlaceGuest(s)
+    end
+    for _, place in ipairs(PLACES) do
+        if not used[place] then self.seats[place]:Hide(); self.seats[place].sign:Hide() end
+    end
+end
+
+-- ── Knöpfe und Kopfzeile ──────────────────────────────────────
+--- Knöpfe der Phase für den eigenen Sitz (01_GDD §5).
+function R.PhaseButtons(gs, seat, playing)
+    if not playing or gs.roundOver then return {} end
+    local call, pick = gs.unoWindow, gs.pendingColorPick
+    if call and not call.resolved then
+        if call.playerIndex == seat then return { uno = true } end
+        return { catch = gs.mp and true or nil }         -- die KI ruft immer sofort
+    end
+    if pick then
+        if pick.playerIndex == seat then return { GREEN = true, BLUE = true, RED = true, YELLOW = true } end
+        return {}
+    end
+    if gs.currentPlayer ~= seat then return {} end
+    if gs.wild4Challengable then return { challenge = true, accept = true } end
+    if gs.drawnThisTurn then return { pass = true } end
+    if gs.hasDrawnThisTurn then return {} end
+    return { draw = true }
+end
+
+function R:_ShowButtons(gs, seat)
+    local show = R.PhaseButtons(gs, seat, Engine().state == "PLAYING")
+    for _, key in ipairs(PHASE_BUTTONS) do self.buttons[key]:SetShown(show[key] or false) end
+    self.buttons.draw:SetLabel(L((gs.pendingDraw or 0) > 0 and "btn_draw_penalty" or "btn_draw"))
+    self.stock:EnableMouse(show.draw or false)
+    self._picking = show.GREEN
+    -- Die Frist beginnt, wenn das Fenster zum ersten Mal zu sehen ist; nach einer Pause zählt die gespeicherte Restzeit.
+    local call = gs.unoWindow
+    if call and not self._callEnd then self._callEnd = GetTime() + (call.remainingMs or CFG.bell.time * 1000) / 1000 end
+    if not call then self._callEnd = nil end
+    local ring = (show.uno or show.catch) and true or false
+    if ring and not self.bell:IsShown() then self.bell.ring:SetCooldown(self._callEnd - CFG.bell.time, CFG.bell.time) end
+    self.bell:SetShown(ring)
+    self:RefreshDisplayOptions()
+end
+
+--- Die Frist für „Letzte Runde!“ wandert mit, solange eine Rückfrage offen ist; der Ring steht dann.
+function R:MoveCallEnd(at)
+    if not self._callEnd then return end
+    self._callEnd = at
+    if self.bell:IsShown() then self.bell.ring:SetCooldown(at - CFG.bell.time, CFG.bell.time) end
+end
+
+function R:_ShowHead()
+    local gs, E = self._gs, Engine()
+    local text = ""
+    if self._event then text = self._event
+    elseif E.state == "DEALING" then text = L("state_dealing")
+    elseif E.state == "ROUND_END" then text = L("result_round")
+    elseif gs and E.state == "PLAYING" and not gs.roundOver then
+        local seat = gs.localSeat or 1
+        local call, pick = gs.unoWindow, gs.pendingColorPick
+        if call and call.playerIndex == seat then text = L("lbl_last_card")
+        elseif pick and pick.playerIndex == seat then text = L("lbl_pick_color")
+        elseif gs.currentPlayer == seat then text = L("lbl_your_turn")
+        else text = string.format(L("lbl_wait_turn"), gs.players[gs.currentPlayer].name) end
+    end
+    self.head:SetText(text)
+end
+
+function R:_SetEvent(text)
+    self._event = text
+    self._eventNo = (self._eventNo or 0) + 1
+    local no = self._eventNo
+    guard:After(CFG.motion.event, function()
+        if R._eventNo ~= no then return end
+        R._event = nil
+        R:_ShowHead()
+    end)
+end
+
+-- ── Neuer Stand ───────────────────────────────────────────────
+local function Remember(gs, keys)
+    local counts = {}
+    for i, p in ipairs(gs.players) do counts[i] = HandCount(p) end
+    return { counts = counts, keys = keys, direction = gs.direction, color = ArcadiaNexus.TC_Rules:GetActiveColor(gs),
+        current = gs.currentPlayer, call = gs.unoWindow and gs.unoWindow.playerIndex, round = gs.roundNumber, count = gs.playerCount,
+        seat = gs.localSeat or 1, pick = gs.pendingColorPick and gs.pendingColorPick.playerIndex }
+end
+
+--- Was ist seit dem letzten Stand geschehen? who: wer gelegt hat, drew[Sitz]: gezogene Karten.
+local function Compare(old, gs, keys)
+    local seen = { drew = {}, played = WasPlayed(old.keys, keys) }
+    if seen.played then
+        if (old.counts[old.current] or 0) > HandCount(gs.players[old.current]) then seen.who = old.current end
+        for seat, p in ipairs(gs.players) do
+            if not seen.who and (old.counts[seat] or 0) > HandCount(p) then seen.who = seat end
+        end
+        seen.who = seen.who or old.current
+    end
+    for seat, p in ipairs(gs.players) do
+        local n = HandCount(p) - (old.counts[seat] or 0)
+        if n > 0 then seen.drew[seat] = n end
+    end
+    return seen
+end
+
+--- Ereigniszeile, ausgesetzte und bestrafte Gäste.
+function R:_Report(gs, old, seen, places)
+    local seat, text = gs.localSeat or 1, nil
+    local function Name(who) return gs.players[who].name end
+    if seen.played then
+        local card = gs.discardPile[#gs.discardPile]
+        if seen.who ~= seat and card.type ~= "NUMBER" and card.type ~= "WILD" then text = string.format(L("ev_" .. card.type), Name(seen.who)) end
+        if card.type == "SKIP" or card.type == "REVERSE" and gs.playerCount == 2 then
+            local skipped = ArcadiaNexus.TC_Rules:NextPlayerIndex({ playerCount = gs.playerCount, currentPlayer = seen.who, direction = gs.direction })
+            self:_React(places[skipped], "skipped")
+        end
+    end
+    local color = ArcadiaNexus.TC_Rules:GetActiveColor(gs)
+    local top = gs.discardPile[#gs.discardPile]
+    if color ~= old.color and SIGN[color] and top and ArcadiaNexus.TC_Rules:IsWildType(top) and not gs.pendingColorPick then
+        local who = old.pick or seen.who
+        if who and who ~= seat and top.type == "WILD" then text = string.format(L("ev_color"), Name(who), L("color_" .. color)) end
+    end
+    for who, n in pairs(seen.drew) do
+        if n > 1 then
+            self:_React(places[who], "shake")
+            text = who == seat and string.format(L("ev_draw_self"), n) or text or string.format(L("ev_draw"), Name(who), n)
+        end
+    end
+    if old.call and old.call ~= seat and not gs.unoWindow and HandCount(gs.players[old.call]) == 1 and self._eventAt ~= GetTime() then
+        text = string.format(L("ev_call"), Name(old.call))
+    end
+    if text then self._eventAt = GetTime(); self:_SetEvent(text) end
+end
+
+function R:_React(place, kind)
+    local s = self.seats[place]
+    s[kind] = 0
+    if kind == "skipped" then s.guest:SetDesaturated(true) end
+end
+
+function R:UpdateBoard(gs)
+    if not gs or not self.board or not gs.players then return end
+    local E, seat = Engine(), gs.localSeat or 1
+    if not gs.players[seat] then return end
+    local keys, old = PileKeys(gs), self._seen
+    if old and (old.round ~= gs.roundNumber or old.count ~= gs.playerCount or old.seat ~= seat or #old.keys == 0) then
+        old = nil                                        -- neue Runde: nichts vergleichen
+    end
+    local dealing = not old and self._live and E.state == "DEALING"
+    if not old then self:_ClearCards() end
+    local live, seen = self._live and old ~= nil, nil
+    self._gs, self._seen = gs, Remember(gs, keys)
+    local places = R.Places(gs.playerCount, seat)
+    if live then
+        seen = Compare(old, gs, keys)
+        if seen.played or next(seen.drew) then self:_FinishMotion() end
+    end
+
+    self._live = live or dealing                         -- in einer neuen Runde kommt die Hand vom Stapel
+    local gone = self:_ShowHand(gs, seat)
+    local from
+    if live and seen.played then
+        if seen.who == seat then
+            local f = gone[1]
+            from = f and { x = f._x, y = f._y, w = f._w, h = f._h } or { x = CFG.hand.x, y = CFG.hand.y, w = CFG.card_w, h = CFG.card_h }
+        else
+            local at = CFG.seats[places[seen.who]].cards
+            from = { x = at.x, y = at.y, w = CFG.small.w, h = CFG.small.h, back = true }
+        end
+    end
+    for _, f in ipairs(gone) do self.handPool:Release(f) end
+    self:_ShowPile(gs, keys, from)
+    if live then
+        for who, n in pairs(seen.drew) do if who ~= seat then self:_FlyToGuest(gs, places[who], n) end end
+    end
+
+    local left = #gs.drawPile
+    for i, tex in ipairs(self.stock.layers) do
+        tex:SetShown(left > (3 - i) * 12)
+        tex:SetTexture(ArcadiaNexus.TC_Cards:GetCardBackTexture(gs.theme))
+    end
+    self.stockLabel:SetText(string.format(L("lbl_stock"), left))
+
+    local color = ArcadiaNexus.TC_Rules:GetActiveColor(gs)
+    self.colorSign:SetShown(SIGN[color] ~= nil)
+    if SIGN[color] then SetArt(self.colorSign, SIGN[color]) end
+    if live and color ~= old.color then self._pop = 0 elseif not self._pop then self:_PlaceSign(1) end
+    self.penaltyPlate:SetShown((gs.pendingDraw or 0) > 0)
+    self.penaltyPlate.lines[1]:SetText("+" .. (gs.pendingDraw or 0))
+    local direction = (gs.direction or 1) >= 0 and 1 or -1
+    if live and direction ~= old.direction then
+        self._turn, self._newDirection = 0, direction
+    elseif not live then
+        self._turn = nil
+        self:_SetDirection(direction); self:_ArrowHeight(1)
+    end
+
+    self:_ShowSeats(gs, places)
+    if live then self:_Report(gs, old, seen, places) end
+    self.roundPlate:SetShown(gs.gameMode == "multi")
+    if gs.gameMode == "multi" then
+        self.roundPlate.lines[1]:SetText(L("lbl_round") .. " " .. gs.roundNumber .. " · " .. L("lbl_target") .. " " .. gs.pointTarget)
+        self.roundPlate.lines[2]:SetText(string.format(L("lbl_own_points"), gs.players[seat].score))
+    end
+    self:_ShowButtons(gs, seat)
+    self:_ShowHead()
+    -- Bewegt wird erst ab dem zweiten Stand: Beim Fortsetzen liegt alles sofort am Platz.
+    self._live = E.state == "PLAYING" or E.state == "DEALING"
+end
+
+--- Räumt alle Karten und offenen Bewegungen ab.
+function R:_ClearCards()
+    for _, f in ipairs(self.hand) do self.handPool:Release(f) end
+    for _, f in ipairs(self.pile) do self:_ReleaseCard(f) end
+    local flying = {}
+    for f in pairs(self.flyers) do flying[#flying + 1] = f end
+    for _, f in ipairs(flying) do self:_ReleaseCard(f) end
+    self.hand, self.pile, self.flyers = {}, {}, {}
+    self._turn, self._pop, self._spark, self._callEnd = nil, nil, nil, nil
+    self.spark:Hide()
+    for _, place in ipairs(PLACES) do
+        local s = self.seats[place]
+        s.hop, s.shake, s.skipped = nil, nil, nil
+        s.guest:SetDesaturated(false)
+    end
+end
+
+--- Vergisst den gezeigten Stand: Der nächste erscheint ohne Bewegung.
+function R:_ResetBoard()
+    guard:Cancel()
+    self._seen, self._gs, self._live, self._event, self._eventAt = nil, nil, false, nil, nil
+    self:_ClearCards()
+end
+
+-- ── Ablauf ────────────────────────────────────────────────────
+function R:_UpdateControlsBar()
+    if not self._startBtn then return end
+    local E = Engine()
+    local mp, playing = E.mode ~= "hotseat", E.state ~= "IDLE"
+    for _, dd in ipairs({ self._diffDD, self._aiDD, self._modeDD }) do dd:SetEnabled(not playing); dd:RefreshDisplay() end
+    self._ddPair:SetShown(not mp)
+    self._ddMode:SetShown(not mp)
+    self._startBtn:SetLabel(L((playing or self._menuOpen) and "btn_exit" or "btn_start"))
+    local gs = E.gameState
+    self.buttons.forfeit:SetShown(not mp and gs ~= nil and gs.phase ~= "FINISHED" and gs.phase ~= "RESULT_PENDING")
+    self:RefreshDisplayOptions()
+end
+
 function R:EnterSlotMenu()
-    if ArcadiaNexus.TC_Engine.gameState then return end
-    self._menuOpen=true; self._logo:Hide(); self._playfield:Hide(); self._slotMenu:Show()
-    local db=ArcadiaNexus.Persistence:GetGameSettings("TAVERNCARDS")
-    self._legacySaveFS:SetText(L("legacy_save_preserved")); self._legacySaveFS:SetShown(db.pausedState~=nil)
-    self._startBtn:SetLabel(L("btn_exit"))
-    self._startBtn:SetScript("OnClick",function() if R._menuOpen then R:EnterIdleState() else local E=ArcadiaNexus.TC_Engine; if E.state~="IDLE" then E:StopGame() else R:EnterSlotMenu() end end end)
+    if Engine().gameState then return end
+    self._menuOpen = true
+    self.logo:Hide(); self.board:Hide()
+    self._slotMenu:Show()
+    self:_UpdateControlsBar()
 end
 
 function R:EnterIdleState()
-    self._menuOpen=false; if self._slotMenu then self._slotMenu:Hide() end
-    self:CancelModelRefresh()
-    if self._playfield and ArcadiaNexus.UI then
-        ArcadiaNexus.UI.HideResultDialog(self._playfield)
-    end
-    self.state = "IDLE"
-    self._startActive = false
-    if self._playfield then self._playfield:Hide() end
-    if self._borderFrame then self._borderFrame:Show() end
-    if self._logo then self._logo:Show() end
-    self:_ClearCardFrames()
-    self:_ClearDiscardFrames()
+    self._menuOpen, self.state = false, "IDLE"
+    if not self._slotMenu then return end                -- Fenster noch nicht aufgebaut
+    self._slotMenu:Hide()
+    ArcadiaNexus.UI.HideChoicePopup(self.field)          -- „Aufgeben?“ gilt nur der laufenden Partie (N-080)
+    ArcadiaNexus.UI.HideResultDialog(self.field)
+    ArcadiaNexus.GameLoop.StopAnimation(self.board)
+    self:_ResetBoard()
+    self.head:SetText("")
+    self.board:Hide()
+    self.logo:Show()
     self:_UpdateControlsBar()
 end
 
 function R:OnGameStopped() self:EnterIdleState() end
+
 function R:OnStateChanged(state)
     self.state = state
     self:_UpdateControlsBar()
+    if not self.board then return end
+    if state == "DEALING" then                           -- neue Runde: Die Hand kommt vom Stapel
+        self._seen, self._live = nil, true
+        self:UpdateBoard(Engine().gameState)
+    end
+    self:_ShowHead()
+end
+
+function R:_ShowBoard()
+    self._menuOpen = false
+    self._slotMenu:Hide()
+    self.logo:Hide()
+    if self.board:IsShown() then return end
+    self.board:Show()
+    ArcadiaNexus.GameLoop.Animate(self.board, function(dt) R:_Tick(dt) end)
 end
 
 function R:OnGameStarted(gs)
-    self._menuOpen=false; if self._slotMenu then self._slotMenu:Hide() end
-    self._startActive = true
-    if self._logo then self._logo:Hide() end
-    if self._borderFrame then self._borderFrame:Show() end
-    if self._playfield then self._playfield:Show() end
+    if not self.board then return end
+    self:_ResetBoard()
+    ArcadiaNexus.UI.HideChoicePopup(self.field)
+    ArcadiaNexus.UI.HideResultDialog(self.field)
+    self:_ShowBoard()
     self:_UpdateControlsBar()
     self:UpdateBoard(gs)
-    self:_RefreshModels(gs)
 end
 
 function R:Render()
-    local E = ArcadiaNexus.TC_Engine
+    local E = Engine()
     if not E or E.mode == "hotseat" then return end
     local v = E:GetView()
-    if not v then return end
-    if v.state == "IDLE" or v.state == "ABORTED" then
-        self:EnterIdleState()
-        return
-    end
+    if v.state == "IDLE" or v.state == "ABORTED" then self:EnterIdleState(); return end
+    if not self.board then return end
     self:_UpdateControlsBar()
     if v.state == "LOBBY" then
         self.state = "LOBBY"
-        if self._playfield then self._playfield:Hide() end
-        if self._logo then self._logo:Show() end
-        if self._borderFrame then self._borderFrame:Show() end
-        return
-    end
-    if v.state == "PLAYING" or v.state == "FINISHED" then
+        self:_ResetBoard()
+        self.head:SetText("")
+        self.board:Hide()
+        self.logo:Show()
+    elseif v.state == "PLAYING" or v.state == "FINISHED" then
         local board = E:GetBoardState()
         if not board then return end
-        if self._logo then self._logo:Hide() end
-        if self._borderFrame then self._borderFrame:Show() end
-        if self._playfield then self._playfield:Show() end
+        self.state = v.state
+        self:_ShowBoard()
         self:UpdateBoard(board)
-        self:_ApplyCharModels(board, false)
-        if v.state == "FINISHED" then
-            self.state = "FINISHED"
-        else
-            self.state = "PLAYING"
-        end
     end
+end
+
+--- Der Sieger hüpft und Funken sprühen; danach öffnet sich der Dialog. Ohne Bewegung (Fortsetzen) sofort.
+function R:_Finish(gs, winner, open)
+    local live = self._live
+    ArcadiaNexus.UI.HideResultDialog(self.field)         -- „Ergebnis ausstehend“ nach einer geglückten Wiederholung
+    self:UpdateBoard(gs)
+    self._event = nil
+    self:_ShowHead()
+    local E = Engine()
+    if not live or gs.forfeited then open(); return end
+    local place = R.Places(gs.playerCount, gs.localSeat or 1)[winner]
+    self:_React(place, "hop")
+    self._spark, self._sparkAt = 0, CFG.seats[place].plate
+    local sid = E._sessionId
+    guard:AfterHold(CFG.motion.result, function() return E:DialogOpen() end, function()
+        if ArcadiaNexus.GameSession:IsSession(E, sid) and E.gameState == gs then open() end
+    end)
+end
+
+function R:ShowRoundResult(gs, winner, points)
+    if not self.board then return end
+    local UI, parent = ArcadiaNexus.UI, self.field
+    self:_Finish(gs, winner, function()
+        UI.ShowResultDialog({
+            parent = parent, title = L("result_round"),
+            subtitle = gs.players[winner].name .. " +" .. points,
+            gameId = "TAVERNCARDS", difficulty = gs.difficulty,
+            result = winner == 1 and "WIN" or "LOSS",
+            buttons = UI.ResultDialogButtons.Round(ArcadiaNexus.GetLocaleTable("TAVERNCARDS"),
+                function() UI.HideResultDialog(parent); Engine():NewRound() end,
+                function() UI.HideResultDialog(parent); Engine():StopGame() end),
+        })
+    end)
+end
+
+function R:ShowGameEnd(gs, winner, points)
+    if not self.board then return end
+    local E, win = Engine(), gs.result == "WIN"
+    self:_Finish(gs, winner, function()
+        ArcadiaNexus.UI.ShowArcadeResult(self.field, {
+            gameId = "TAVERNCARDS", difficulty = "solo_" .. gs.difficulty,
+            xp = E._lastResult and E._lastResult.awardedXP or 0,
+            gold = E._lastResult and E._lastResult.awardedGold or 0,
+            result = win and "WIN" or "LOSS", hideHighscore = true,
+            subtitle = gs.forfeited and L("result_forfeit") or gs.players[winner].name .. " +" .. tostring(points or 0),
+            L = ArcadiaNexus.GetLocaleTable("TAVERNCARDS"),
+            onRetry = function() E:StopGame(); R:EnterSlotMenu() end,
+            onExit = function() E:StopGame() end,
+        })
+    end)
 end
 
 function R:ShowMatchResult(result, state)
+    if not self.board then return end
     self.state = "FINISHED"
-    state = state or {}
-    local E = ArcadiaNexus.TC_Engine
-    self:UpdateBoard(state)
-    if not self._playfield then return end
-    local UI = ArcadiaNexus.UI
-    local loc = ArcadiaNexus.GetLocaleTable("TAVERNCARDS") or {}
-    local uiLoc = ArcadiaNexus.GetLocaleTable("UI") or {}
-    local title, titleColor
-    if result == "WIN" then
-        title = loc.result_mp_win or loc.result_win or "|cffffd700Sieg!|r"
-        titleColor = { 1, 0.84, 0 }
-    else
-        title = loc.result_mp_loss or loc.result_lose or "|cffff4444Niederlage!|r"
-        titleColor = { 1, 0.3, 0.3 }
-        result = "LOSS"
+    self:UpdateBoard(state or {})
+    self._event = nil
+    self:_ShowHead()
+    local loc, ui = ArcadiaNexus.GetLocaleTable("TAVERNCARDS") or {}, ArcadiaNexus.GetLocaleTable("UI") or {}
+    local win = result == "WIN"
+    local function Rematch()
+        local Shell = ArcadiaNexus.MatchShell
+        if Shell and Shell.Rematch then Shell.Rematch("TAVERNCARDS") end
     end
-    UI.ShowArcadeResult(self._playfield, {
-        title = title,
-        titleColor = titleColor,
-        subtitle = loc.result_round or "",
-        gameId = "TAVERNCARDS",
-        difficulty = "normal",
-        result = result,
-        hideHighscore = true,
-        L = loc,
-        onRetry = function()
-            local Shell = ArcadiaNexus.MatchShell
-            if Shell and Shell.Rematch then Shell.Rematch("TAVERNCARDS") end
-        end,
-        onExit = function()
-            if E then E:StopGame() end
-        end,
-        buttons = {
-            {
-                label = uiLoc.btn_new_game or loc.btn_new_game,
-                onClick = function()
-                    local Shell = ArcadiaNexus.MatchShell
-                    if Shell and Shell.Rematch then Shell.Rematch("TAVERNCARDS") end
-                end,
-            },
-            {
-                label = uiLoc.btn_exit or loc.btn_exit or loc.btn_stop,
-                onClick = function()
-                    if E then E:StopGame() end
-                end,
-            },
-        },
-    })
-end
-
-function R:_ApplyCharModels(gs, forceReload)
-    if not gs then return false end
-    local Npc = ArcadiaNexus.TC_NpcData
-    local allOk = true
-    local function applySlot(slot, charDef)
-        if not slot or not charDef then return true end
-        slot.frame:Show()
-        slot.model:Show()
-        local ok = Npc:ApplyModel(slot.model, charDef, slot.view, self:_SlotViewOverride(slot), forceReload)
-        if ok then Npc:PlayAnim(slot.model, "idle") end
-        return ok
-    end
-    local human = gs.players and gs.players[gs.localSeat or 1]
-    if human and human.charDef then
-        if not applySlot(self._charSlots.player, human.charDef) then allOk = false end
-    end
-    local slotI = 1
-    for i = 1, (gs.playerCount or 0) do
-        if i ~= (gs.localSeat or 1) then
-            local slot = self._charSlots.ai[slotI]
-            local p = gs.players[i]
-            if slot and p and p.charDef and not applySlot(slot, p.charDef) then allOk = false end
-            slotI = slotI + 1
-        end
-    end
-    for i = slotI, 3 do
-        local slot = self._charSlots.ai[i]
-        if slot then
-            slot.frame:Hide()
-            slot.model:Hide()
-        end
-    end
-    return allOk
-end
-
-function R:CancelModelRefresh()
-    if self._modelGuard then self._modelGuard:Cancel() end
-    local function cancel(slot)
-        local model = slot and slot.model
-        if model and model._tcRefreshGuard then model._tcRefreshGuard:Cancel() end
-        if model then model._tcAnimLock = nil end
-    end
-    cancel(self._charSlots.player)
-    for _, slot in pairs(self._charSlots.ai) do cancel(slot) end
-end
-
-function R:_RefreshModels(gs)
-    if not gs then return end
-    self:CancelModelRefresh()
-    self._modelGuard = self._modelGuard or ArcadiaNexus.TimerGuard.New()
-    local guard = self._modelGuard
-    local engine = ArcadiaNexus.TC_Engine
-    local sid, node = engine._sessionId, engine.match
-    local attempt = 0
-    local maxAttempts = 6
-    local function step()
-        if not ArcadiaNexus.GameSession:IsSession(engine, sid) or engine.match ~= node then return end
-        if not node and engine.gameState ~= gs then return end
-        if not R._playfield then return end
-        if not R._playfield:IsShown() then
-            if attempt < maxAttempts then
-                attempt = attempt + 1
-                guard:After(0.1, step)
-            end
-            return
-        end
-        attempt = attempt + 1
-        R:_ApplyCharModels(node and engine:GetBoardState() or gs, attempt > 1)
-        if attempt < maxAttempts then
-            guard:After(0.12, step)
-        end
-    end
-    guard:After(0, step)
-end
-
-function R:_ClearCardFrames()
-    if self._handCardPool then
-        for _, cf in ipairs(self._cardFrames.player) do
-            self._handCardPool:Release(cf)
-        end
-    end
-    self._cardFrames.player = {}
-end
-
-function R:_ApplyHandCardHover(cf, anchor, baseLevel)
-    if not cf or not anchor then return end
-    cf._tcBaseLevel = baseLevel
-    cf._tcHoverW = CARD_W * CFG.hand_hover_scale
-    cf._tcHoverH = CARD_H * CFG.hand_hover_scale
-    cf:SetSize(CARD_W, CARD_H)
-    cf:SetScript("OnEnter", function(self)
-        self:SetSize(self._tcHoverW, self._tcHoverH)
-        self:SetFrameLevel(anchor:GetFrameLevel() + CFG.hand_max_rows * CFG.hand_row_layer_step + 10)
-        self:SetPoint("BOTTOM", anchor, "BOTTOM", self._tcPosX, self._tcBaseY + CFG.hand_hover_lift)
-    end)
-    cf:SetScript("OnLeave", function(self)
-        self:SetSize(CARD_W, CARD_H)
-        self:SetFrameLevel(self._tcBaseLevel or baseLevel)
-        self:SetPoint("BOTTOM", anchor, "BOTTOM", self._tcPosX, self._tcBaseY)
+    local function Exit() Engine():StopGame() end
+    local function Open() ArcadiaNexus.UI.ShowArcadeResult(self.field, {
+        title = win and loc.result_mp_win or loc.result_mp_loss,
+        titleColor = win and { 1, 0.84, 0 } or { 1, 0.3, 0.3 },
+        subtitle = loc.result_round, gameId = "TAVERNCARDS", difficulty = "normal",
+        result = win and "WIN" or "LOSS", hideHighscore = true, L = loc,
+        onRetry = Rematch, onExit = Exit,
+        buttons = { { label = ui.btn_new_game or loc.btn_new_game, onClick = Rematch }, { label = ui.btn_exit or loc.btn_exit, onClick = Exit } },
+    }) end
+    local E = Engine()
+    if not E:QuestionOpen() then Open(); return end
+    -- Gebucht ist schon; nur der Dialog wartet, bis die Rückfrage zu ist
+    local sid, match = E._sessionId, E.match
+    guard:AfterHold(0, function() return E:QuestionOpen() end, function()
+        if E._sessionId == sid and E.match == match and self.state == "FINISHED" then Open() end
     end)
 end
 
-function R:_ClearDiscardFrames()
-    if self._discardCardPool then
-        for _, fr in ipairs(self._discardFrames) do
-            self._discardCardPool:Release(fr)
-        end
-    end
-    self._discardFrames = {}
-end
-
-function R:_SetCardTexture(tex, card, theme)
-    local Cards = ArcadiaNexus.TC_Cards
-    if card then tex:SetTexture(Cards:GetCardTexture(card))
-    else tex:SetTexture(Cards:GetCardBackTexture(theme or "neutral")) end
-    tex:SetTexCoord(0, 1, 0, 1)
-end
-
-function R:_ScatterOffset(index)
-    local seed = index * 7919
-    return (seed % (CFG.discard_scatter_x * 2 + 1)) - CFG.discard_scatter_x,
-           ((seed * 3) % (CFG.discard_scatter_y * 2 + 1)) - CFG.discard_scatter_y,
-           (seed % 13) - 6
-end
-
-function R:_UpdateDiscardPile(gs, theme)
-    self:_ClearDiscardFrames()
-    local pf = self._playfield
-    if not pf then return end
-    local pile = gs.discardPile or {}
-    local count = math.min(#pile, CFG.discard_visible)
-    local startIdx = math.max(1, #pile - count + 1)
-    for i = startIdx, #pile do
-        local card = pile[i]
-        local slot = i - startIdx + 1
-        local stackFromTop = count - slot + 1
-        local ox, oy, rot = self:_ScatterOffset(i)
-        local fr = self._discardCardPool:Acquire({})
-        fr:SetParent(pf)
-        fr:ClearAllPoints()
-        fr:SetSize(CARD_W, CARD_H)
-        fr:SetPoint("CENTER", pf, "CENTER", CFG.discard_x + ox, CFG.discard_y + oy + slot * 2)
-        if fr.SetRotation then fr:SetRotation(math.rad(rot)) end
-        fr:SetFrameLevel(pf:GetFrameLevel() + CFG.discard_layer_base + (count - stackFromTop + 1))
-        self:_SetCardTexture(fr._tex, card, theme)
-        fr:Show()
-        self._discardFrames[#self._discardFrames + 1] = fr
-    end
-end
-
-function R:_HandRowStep(cardCount)
-    cardCount = math.max(1, math.min(cardCount, CFG.hand_cards_per_row))
-    if cardCount >= CFG.hand_cards_per_row then
-        return CFG.hand_max_step
-    end
-    return math.min(CFG.hand_max_step, 380 / math.max(cardCount - 1, 1))
-end
-
-function R:_LayoutPlayerHand(hand, gs, theme, isHumanTurn)
-    local Rules = ArcadiaNexus.TC_Rules
-    local anchor = self._playerHandAnchor
-    local rows = {}
-    for i, card in ipairs(hand) do
-        local rowIdx = math.min(
-            math.ceil(i / CFG.hand_cards_per_row),
-            CFG.hand_max_rows
-        )
-        rows[rowIdx] = rows[rowIdx] or {}
-        rows[rowIdx][#rows[rowIdx] + 1] = { idx = i, card = card }
-    end
-    local function placeRow(entries, rowIdx)
-        if #entries == 0 then return end
-        local rowY = CFG.hand_row1_y + (rowIdx - 1) * CFG.hand_row_step
-        local step = R:_HandRowStep(#entries)
-        local startX = -((#entries - 1) * step) / 2
-        local rowLayer = (CFG.hand_max_rows - rowIdx + 1) * CFG.hand_row_layer_step
-        local baseLevel = anchor:GetFrameLevel() + rowLayer
-        for j, entry in ipairs(entries) do
-            local posX = startX + (j - 1) * step
-            local cf = self._handCardPool:Acquire({})
-            cf:SetParent(anchor)
-            cf:SetSize(CARD_W, CARD_H)
-            cf._tcPosX = posX
-            cf._tcBaseY = rowY
-            cf:ClearAllPoints()
-            cf:SetPoint("BOTTOM", anchor, "BOTTOM", posX, rowY)
-            cf:SetFrameLevel(baseLevel + j)
-            self:_SetCardTexture(cf._tex, entry.card, theme)
-            local playable = ArcadiaNexus.TC_Logic:CanPlayIndex(gs,gs.localSeat or 1,entry.idx) and isHumanTurn and ArcadiaNexus.TC_Engine.state=="PLAYING"
-            cf._tex:SetAlpha(playable and 1 or 0.55)
-            local idx = entry.idx
-            cf:SetScript("OnClick", function()
-                if playable then ArcadiaNexus.TC_Engine:PlayerPlayCard(idx, nil) end
-            end)
-            self:_ApplyHandCardHover(cf, anchor, baseLevel + j)
-            local hover=cf:GetScript("OnEnter"); local leave=cf:GetScript("OnLeave")
-            cf:SetScript("OnEnter",function(frame) if hover then hover(frame) end; R:ShowCardTooltip(frame,entry.card,playable) end)
-            cf:SetScript("OnLeave",function(frame) if leave then leave(frame) end; if GameTooltip then GameTooltip:Hide() end end)
-            cf:Show()
-            self._cardFrames.player[#self._cardFrames.player + 1] = cf
-        end
-    end
-    for rowIdx = 1, CFG.hand_max_rows do
-        placeRow(rows[rowIdx] or {}, rowIdx)
-    end
-end
-
-function R:_GetCenterOffset(fromFrame)
-    local pf = self._playfield
-    if not pf then return CFG.fly_center_x, CFG.fly_center_y end
-    if not fromFrame or not fromFrame.GetCenter then
-        return CFG.fly_center_x, CFG.fly_center_y
-    end
-    local fx, fy = fromFrame:GetCenter()
-    local px, py = pf:GetCenter()
-    if fx and px then return fx - px, fy - py end
-    return CFG.fly_center_x, CFG.fly_center_y
-end
-
-function R:_SmoothStep(t)
-    t = math.max(0, math.min(1, t))
-    return t * t * (3 - 2 * t)
-end
-
-function R:ShowCardFly(card, theme, onDone, fromFrame)
-    if not self._flyFrame or not card then if onDone then onDone() end return end
-    local pf = self._playfield
-    if not pf then if onDone then onDone() end return end
-    _flyGuard:Cancel()
-    self:_SetCardTexture(self._flyTex, card, theme)
-    local ff = self._flyFrame
-    local fromX, fromY = self:_GetCenterOffset(fromFrame)
-    local toX, toY = CFG.fly_center_x, CFG.fly_center_y
-    local startSc = CFG.fly_start_scale or 1
-    local endSc = CFG.fly_card_scale
-    local duration = CFG.fly_duration or 0.65
-    local startTime = GetTime()
-    ff:Show()
-    ff:SetSize(CARD_W * startSc, CARD_H * startSc)
-    ff:ClearAllPoints()
-    ff:SetPoint("CENTER", pf, "CENTER", fromX, fromY)
-    _flyGuard:EveryTicker(0.016, function()
-        if not R._flyFrame or not R._playfield then
-            _flyGuard:Cancel()
-            return
-        end
-        local t = (GetTime() - startTime) / duration
-        local e = R:_SmoothStep(t)
-        local x = fromX + (toX - fromX) * e
-        local y = fromY + (toY - fromY) * e
-        local s = startSc + (endSc - startSc) * e
-        ff:ClearAllPoints()
-        ff:SetPoint("CENTER", pf, "CENTER", x, y)
-        ff:SetSize(CARD_W * s, CARD_H * s)
-        if t >= 1 then
-            _flyGuard:Cancel()
-            ff:Hide()
-            if onDone then onDone() end
-        end
-    end)
-end
-
-function R:ShowPlayFeedback(gs, playerIndex, card, onDone)
-    self:UpdateBoard(gs)
-    local Npc = ArcadiaNexus.TC_NpcData
-    local from
-    local localSeat = (gs and gs.localSeat) or 1
-    if playerIndex == localSeat then
-        local slot = self._charSlots.player
-        if slot then Npc:PlayAnim(slot.model, "play"); from = slot.model end
-    else
-        local n = 0
-        for i = 1, (gs.playerCount or 0) do
-            if i ~= localSeat then
-                n = n + 1
-                if i == playerIndex then
-                    local slot = self._charSlots.ai[n]
-                    if slot then Npc:PlayAnim(slot.model, "play"); from = slot.model end
-                    break
-                end
-            end
-        end
-    end
-    self:ShowCardFly(card, gs.theme, onDone, from)
-end
-
-function R:ShowDrawnCard(card, theme, onDone)
-    self:UpdateBoard(ArcadiaNexus.TC_Engine.gameState)
-    self:ShowCardFly(card, theme, onDone, self._drawTex)
-end
-
-function R:UpdateBoard(gs)
-    if not gs or not self._playfield then return end
-    local Cards = ArcadiaNexus.TC_Cards
-    local Rules = ArcadiaNexus.TC_Rules
-    local theme = gs.theme or "neutral"
-    self:_SetCardTexture(self._drawTex, nil, theme)
-    self._drawCountFS:SetText(tostring(#gs.drawPile))
-    self:_UpdateDiscardPile(gs, theme)
-    local ac = Rules:GetActiveColor(gs)
-    if ac and Cards.COLOR_RGB[ac] and #self._discardFrames > 0 then
-        local c = Cards.COLOR_RGB[ac]
-        self._colorRing:SetVertexColor(c[1], c[2], c[3], 0.55)
-        self._colorRing:ClearAllPoints()
-        self._colorRing:SetPoint("CENTER", self._discardFrames[#self._discardFrames], "CENTER")
-        self._colorRing:Show()
-    else self._colorRing:Hide() end
-    local localSeat = gs.localSeat or 1
-    local human = gs.players[localSeat]
-    if not human then return end
-    local isHumanTurn = gs.currentPlayer == localSeat and not human.isAI
-    local status = gs.turnNotice or (isHumanTurn and L("lbl_your_turn") or L("lbl_wait_turn"))
-    if gs.currentPlayer ~= localSeat and not gs.turnNotice then
-        local other = gs.players[gs.currentPlayer]
-        status = string.format(L("lbl_wait_turn"), (other and other.name) or "")
-    end
-    local color=ac and L("color_"..ac) or "–"
-    status=status.." · "..L("lbl_active_color")..": "..color
-    if (gs.pendingDraw or 0)>0 then status=status.." · +"..gs.pendingDraw end
-    self._statusFS:SetText(status)
-    if self._pointsFS then
-        local entries={}; for _,p in ipairs(gs.players) do entries[#entries+1]=p.name..": "..p.score end
-        self._pointsFS:SetText(gs.gameMode=="multi" and (L("lbl_round").." "..gs.roundNumber.." · "..L("lbl_target").." "..gs.pointTarget.."\n"..table.concat(entries," · ")) or "")
-    end
-    local pSlot = self._charSlots.player
-    if pSlot and human.charDef then
-        pSlot.nameFS:SetText(human.name)
-        pSlot.frame:Show()
-    end
-    local slotI = 1
-    for i = 1, gs.playerCount do
-        if i ~= localSeat then
-            local slot = self._charSlots.ai[slotI]
-            local p = gs.players[i]
-            if slot and p then
-                slot.frame:Show()
-                slot.nameFS:SetText(p.name)
-                if slot.countFS then
-                    slot.countFS:SetText(L("lbl_cards") .. ": " .. tostring(p.handCount or #p.hand))
-                end
-            end
-            slotI = slotI + 1
-        end
-    end
-    for i = slotI, 3 do
-        local slot = self._charSlots.ai[i]
-        if slot then
-            slot.frame:Hide()
-            slot.model:Hide()
-        end
-    end
-    if self._playfield:IsShown() then
-        self:_ApplyCharModels(gs, false)
-    end
-    self:_ClearCardFrames()
-    self:_LayoutPlayerHand(human.hand, gs, theme, isHumanTurn)
-    local uw = gs.unoWindow
-    local showUno = uw and uw.playerIndex == localSeat and not uw.resolved
-    local showCatch = uw and uw.playerIndex ~= localSeat and not uw.resolved
-    if self._unoBtn then self._unoBtn:SetShown(showUno) end
-    if self._catchBtn then self._catchBtn:SetShown(showCatch) end
-    if self._drawBtn then
-        local canDraw = isHumanTurn and not gs.pendingColorPick and not gs.unoWindow
-            and not gs.hasDrawnThisTurn and not gs.drawnThisTurn and not gs.wild4Challengable and ArcadiaNexus.TC_Engine.state=="PLAYING"
-        self._drawBtn:SetShown(canDraw)
-    end
-    if self._passBtn then
-        self._passBtn:SetShown(isHumanTurn and gs.drawnThisTurn~=nil and not gs.pendingColorPick and not gs.unoWindow)
-    end
-    if self._colorPicker then
-        if gs.pendingColorPick and gs.pendingColorPick.playerIndex == localSeat then self._colorPicker:Show()
-        else self._colorPicker:Hide() end
-    end
-    local showCh = gs.wild4Challengable and gs.currentPlayer == localSeat
-    if self._challengeBtn then self._challengeBtn:SetShown(showCh) end
-    if self._acceptBtn then self._acceptBtn:SetShown(showCh) end
-end
-
-function R:ShowRoundResult(gs, winnerIndex, roundPts)
-    local UI = ArcadiaNexus.UI
-    local loc = ArcadiaNexus.GetLocaleTable("TAVERNCARDS")
-    local parent = self._playfield
-    UI.ShowResultDialog({
-        parent = parent, title = L("result_round"),
-        subtitle = gs.players[winnerIndex].name .. " +" .. roundPts,
-        gameId = "TAVERNCARDS", difficulty = gs.difficulty,
-        result = winnerIndex == 1 and "WIN" or "LOSS",
-        buttons = UI.ResultDialogButtons.Round(loc,
-            function() UI.HideResultDialog(parent); ArcadiaNexus.TC_Engine:NewRound() end,
-            function() UI.HideResultDialog(parent); ArcadiaNexus.TC_Engine:StopGame() end),
-    })
-end
-
-function R:ShowGameEnd(gs, winnerIndex, roundPts, gameWinner)
-    local UI = ArcadiaNexus.UI
-    local parent = self._playfield
-    local win = gs.result=="WIN"
-    UI.ShowArcadeResult(parent, {
-        gameId = "TAVERNCARDS", difficulty = "solo_"..gs.difficulty,
-        xp=ArcadiaNexus.TC_Engine._lastResult and ArcadiaNexus.TC_Engine._lastResult.awardedXP or 0,
-        gold=ArcadiaNexus.TC_Engine._lastResult and ArcadiaNexus.TC_Engine._lastResult.awardedGold or 0,
-        result = win and "WIN" or "LOSS", hideHighscore = true,
-        subtitle = gs.forfeited and L("result_forfeit") or gs.players[winnerIndex].name .. " +" .. tostring(roundPts or 0),
-        L = ArcadiaNexus.GetLocaleTable("TAVERNCARDS"),
-        onRetry = function()
-            ArcadiaNexus.TC_Engine:StopGame()
-            R:EnterSlotMenu()
-        end,
-        onExit = function() ArcadiaNexus.TC_Engine:StopGame() end,
-    })
+function R:ShowResultPending()
+    if not self.board then return end
+    ArcadiaNexus.UI.ShowArcadeResult(self.field, { title = L("result_pending"), hideHighscore = true, buttons = {
+        { label = L("btn_retry"), onClick = function() Engine():RetryResult() end },
+        { label = L("btn_exit"), onClick = function() Engine():SaveAndPause() end },
+    } })
 end
 
 function R:Show()
     if not self.frame then self:Init() end
-    if ArcadiaNexus.TC_NpcData then
-        ArcadiaNexus.TC_NpcData:WarmupCache()
-    end
     if self.frame then
         self.frame:Show()
         self:_UpdateControlsBar()
@@ -1109,38 +1218,42 @@ function R:Hide()
     if self.frame then self.frame:Hide() end
 end
 
+-- ── Hinweise ──────────────────────────────────────────────────
 function R:RefreshDisplayOptions()
-    local S=ArcadiaNexus.TC_Settings
-    if self._rulesBtn then self._rulesBtn:SetShown(S:Get("showHouseRulesButton")~=false) end
-    local owner=GameTooltip and GameTooltip.GetOwner and GameTooltip:GetOwner()
-    if owner and ((S:Get("showCardTooltips")==false and owner==self._cardTooltipOwner)
-        or (S:Get("showHouseRulesButton")==false and owner==self._rulesBtn)) then GameTooltip:Hide() end
+    local S = ArcadiaNexus.TC_Settings
+    if not self.buttons then return end
+    self.buttons.rules:SetShown(S:Get("showHouseRulesButton") ~= false and not self._picking)   -- dort steht dann eine Farbe
+    local owner = GameTooltip and GameTooltip.GetOwner and GameTooltip:GetOwner()
+    if owner and ((S:Get("showCardTooltips") == false and owner == self._cardTooltipOwner)
+        or (S:Get("showHouseRulesButton") == false and owner == self.buttons.rules)) then GameTooltip:Hide() end
 end
-function R:ShowCardTooltip(frame,card,playable)
-    if not GameTooltip or ArcadiaNexus.TC_Settings:Get("showCardTooltips")==false then return end
-    self._cardTooltipOwner=frame
-    GameTooltip:SetOwner(frame,"ANCHOR_RIGHT")
-    GameTooltip:SetText(playable and L("tooltip_playable") or L("tooltip_unavailable"),1,0.82,0)
+
+function R:ShowCardTooltip(frame, card, playable)
+    if not card or not GameTooltip or ArcadiaNexus.TC_Settings:Get("showCardTooltips") == false then return end
+    self._cardTooltipOwner = frame
+    GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
+    GameTooltip:SetText(playable and L("tooltip_playable") or L("tooltip_unavailable"), 1, 0.82, 0)
     GameTooltip:Show()
 end
+
 function R:ShowRulesTooltip(frame)
-    if not GameTooltip or ArcadiaNexus.TC_Settings:Get("showHouseRulesButton")==false then return end
-    local gs=ArcadiaNexus.TC_Engine:GetBoardState(); if not gs then return end
-    GameTooltip:SetOwner(frame,"ANCHOR_RIGHT"); GameTooltip:SetText(L("box_rules"))
-    local labels={stackDraw2="rule_stack2",stackDraw4="rule_stack4",playDrawn="rule_play_drawn",unoCallRule="rule_uno",challengeDraw4="rule_challenge"}
-    for _,key in ipairs({"stackDraw2","stackDraw4","playDrawn","unoCallRule","challengeDraw4"}) do GameTooltip:AddLine(L(labels[key])..": "..L(gs.rules[key] and "rule_on" or "rule_off"),1,1,1,true) end
-    GameTooltip:AddLine(L("guide_stack_challenge"),1,1,1,true); GameTooltip:Show()
+    if not GameTooltip or ArcadiaNexus.TC_Settings:Get("showHouseRulesButton") == false then return end
+    local gs = Engine():GetBoardState()
+    if not gs then return end
+    GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L("box_rules"))
+    for _, rule in ipairs({ { "stackDraw2", "rule_stack2" }, { "stackDraw4", "rule_stack4" }, { "playDrawn", "rule_play_drawn" },
+        { "unoCallRule", "rule_uno" }, { "challengeDraw4", "rule_challenge" } }) do
+        GameTooltip:AddLine(L(rule[2]) .. ": " .. L(gs.rules[rule[1]] and "rule_on" or "rule_off"), 1, 1, 1, true)
+    end
+    GameTooltip:AddLine(L("guide_stack_challenge"), 1, 1, 1, true)
+    GameTooltip:Show()
 end
-function R:ConfirmForfeit(sid,runId)
-    local UI=ArcadiaNexus.UI
-    UI.ShowChoicePopup({parent=self._playfield,title=L("confirm_forfeit"),body=L("confirm_forfeit_body"),buttons={
-        {label=L("btn_forfeit"),onClick=function() UI.HideChoicePopup(R._playfield); ArcadiaNexus.TC_Engine:ConfirmForfeit(sid,runId) end},
-        {label=L("btn_cancel"),onClick=function() UI.HideChoicePopup(R._playfield) end},
-    }})
-end
-function R:ShowResultPending()
-    ArcadiaNexus.UI.ShowArcadeResult(self._playfield,{title=L("result_pending"),hideHighscore=true,buttons={
-        {label=L("btn_retry"),onClick=function() ArcadiaNexus.TC_Engine:RetryResult() end},
-        {label=L("btn_exit"),onClick=function() ArcadiaNexus.TC_Engine:SaveAndPause() end},
-    }})
+
+function R:ConfirmForfeit(sid, runId)
+    local UI = ArcadiaNexus.UI
+    UI.ShowChoicePopup({ parent = self.field, title = L("confirm_forfeit"), body = L("confirm_forfeit_body"), buttons = {
+        { label = L("btn_forfeit"), onClick = function() UI.HideChoicePopup(R.field); Engine():ConfirmForfeit(sid, runId) end },
+        { label = L("btn_cancel"), onClick = function() UI.HideChoicePopup(R.field) end },
+    } })
 end

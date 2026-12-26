@@ -1,14 +1,16 @@
 -- Engine-owned actions, deadlines and terminal receipts; presentation is optional.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local E={_running=false,AI_DELAY=1.2,AI_MOVE_DELAY=.8,state="IDLE"}
 A.LOA_Engine=E
 local L=A.LOA_Logic
 local guard=A.TimerGuard.New(); E._timerGuard=guard
 local function DB() return A.Persistence:GetGameSettings("LOA") end
+-- event: roll oder das Ergebnis aus L:ApplyMove. 856 ist derselbe Setzklang wie in Tic Tac Toe und Arcadia Rows.
 local function Sound(event)
     local S=A.LOA_Settings
-    local key=({roll="soundOnRoll",move="soundOnMove",captured="soundOnCapture",finished="soundOnHome",win="soundOnWin"})[event]
-    local ids={roll=774,move=847,captured=847,finished=888,win=888}
+    local key=({roll="soundOnRoll",moved="soundOnMove",entered="soundOnMove",captured="soundOnCapture",finished="soundOnHome",win="soundOnWin"})[event]
+    local ids={roll=774,moved=856,entered=856,captured=847,finished=888,win=888}
     if key and S:Get("soundEnabled") and S:Get(key) and PlaySound then pcall(PlaySound,ids[event],"SFX") end
 end
 local function Present(method,...)
@@ -21,33 +23,21 @@ end
 local function Emit(event,...) A.Engine:Emit(event,...) end
 function E:IsLive(g) return self._running and self.activeGame==g and A.GameSession:IsSession(self,self._sessionId) end
 function E:IsAITurn(g) return g and g.current~=g.humanID end
-function E:MigrateLegacy()
-    local db=DB()
-    if not db.saveState or db.legacyImported then return end
-    local g=L:Deserialize(db.saveState)
-    if not g then return end
-    db.slots=db.slots or {}
-    -- Never overwrite or consume the original until a successful continuation.
-    for _,s in pairs(db.slots) do if s.legacySource then return end end
-    for i=1,3 do if not db.slots[i] then
-        db.slots[i]=L:Copy(db.saveState); db.slots[i].legacySource=true; db.legacyImported=true; return
-    end end
-end
-function E:LoadSlot(slot) self:MigrateLegacy(); return (DB().slots or {})[slot] end
+-- Altformat saveState (1.2.x) wird nicht mehr in einen Slot übernommen (Altformate Stufe A).
+function E:LoadSlot(slot) return (DB().slots or {})[slot] end
 function E:SaveSlot(slot,data)
     if type(slot)~="number" or slot%1~=0 or slot<1 or slot>3 then return false end
     DB().slots=DB().slots or {}; DB().slots[slot]=data and L:Copy(data); return true
 end
-function E:HasSave() self:MigrateLegacy(); return next(DB().slots or {})~=nil end
+function E:HasSave() return next(DB().slots or {})~=nil end
 function E:ClearSave() if self.slot then self:SaveSlot(self.slot,nil) end end
 function E:CanContinue(data)
     local g=L:Deserialize(data)
-    if not g then return false end
-    if g.version==2 then
-        local LR=A.LocalResults
-        if not LR:GetSerial("LOA",g.runId) or not LR:GetJournal().issued[g.runId]
-            or LR:GetReceipt(g.runId) or (DB().pendingResults or {})[g.runId] then return false end
-    end
+    -- Nur aktuelle Stände (version 2) sind fortsetzbar; Altstände ohne Lauf-ID nicht mehr (Altformate Stufe A).
+    if not g or g.version~=2 then return false end
+    local LR=A.LocalResults
+    if not LR:GetSerial("LOA",g.runId) or not LR:GetJournal().issued[g.runId]
+        or LR:GetReceipt(g.runId) or (DB().pendingResults or {})[g.runId] then return false end
     return true
 end
 function E:SaveGame()
@@ -106,17 +96,6 @@ function E:StartGame(config)
         saved=self:LoadSlot(slot)
         if not self:CanContinue(saved) then Present("OnInvalidSave"); return false end
         g=L:Deserialize(saved)
-        if g.legacyChoice and config.legacyChoice~="open" and config.legacyChoice~="consumed" then
-            Present("AskLegacyPhase",slot); return false
-        end
-        if g.legacy then
-            if g.phase=="move" and (config.legacyChoice=="consumed" or not g.legacyChoice) then
-                g.phase,g.rolled="TURN_PENDING",false
-                g.pending={kind="TURN",remaining=.15}
-            end
-            g.version,g.ruleVersion,g.layoutVersion,g.action=2,2,2,0
-            g.runId=nil; g.legacy,g.legacyChoice=nil,nil
-        end
     else
         local color=config.humanColor or A.LOA_Settings:Get("playerColor")
         local count=config.aiCount or A.LOA_Settings:Get("aiCount")
@@ -130,8 +109,6 @@ function E:StartGame(config)
     if not self._sessionId then self._sessionId=previous; return false end
     self.slot,self.activeGame,self._running,self.state=slot,g,true,"PLAYING"
     g.runId=g.runId or A.LocalResults:NewRun("LOA")
-    if saved and saved.legacySource then DB().legacyArchive=L:Copy(DB().saveState); DB().saveState=nil end
-    g.legacySource=nil
     local p=g.pending; g.pending=nil
     if p then self:_Arm(g,p.kind,p.remaining,p.outcome) else self:SaveGame() end
     Present("OnGameStarted",g); Emit("LOA_GAME_STARTED",g)
@@ -139,7 +116,7 @@ function E:StartGame(config)
     if not p then self:_Drive(g) end
     return true
 end
-function E:ResumeGame(slot,choice) return self:StartGame({slot=slot or self.slot or 1,resume=true,legacyChoice=choice}) end
+function E:ResumeGame(slot) return self:StartGame({slot=slot or self.slot or 1,resume=true}) end
 function E:StartTurn(g)
     if not self:IsLive(g) then return end
     Present("OnTurnStart",g); Emit("LOA_TURN_CHANGED",g)
@@ -187,7 +164,8 @@ function E:DoMove(g,index)
         g.phase="MOVE_RESOLVING"; self:_Arm(g,"MOVE",motion.duration)
     end
     if self.activeGame~=g then return true end
-    if result~="captured" then Sound(result) end
+    -- Schlagen klingt erst bei der Ankunft; gewinnt die KI, bleibt es beim gewöhnlichen Zugklang
+    if result=="win" and g.winner~=g.humanID then Sound("moved") elseif result~="captured" then Sound(result) end
     Present("OnPieceMoved",g,g.current,index,result); Emit("LOA_PIECE_MOVED",g,g.current,index,result)
     if self.activeGame~=g then return true end
     if result=="win" then Present("OnGameWon",g,g.winner); Emit("LOA_GAME_WON",g,g.winner) end

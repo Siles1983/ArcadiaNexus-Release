@@ -1,6 +1,7 @@
 -- BlockBreaker – FX-Hilfen ohne UI.
 -- Trail-Länge, Shard-/Popup-TTL. Renderer zeichnet.
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.BB_Fx = {}
 local Fx = ArcadiaNexus.BB_Fx
 
@@ -16,25 +17,17 @@ Fx.EDGE_FLASH_TTL  = 0.28
 Fx.ENDGAME_BLOCKS  = 5
 Fx.CLEAR_BURST     = 16
 
-Fx.THEME_RGB = {
-    blue    = { 0.35, 0.62, 1.00 },
-    green   = { 0.30, 0.90, 0.42 },
-    red     = { 1.00, 0.32, 0.26 },
-    violett = { 0.78, 0.40, 1.00 },
-    yellow  = { 1.00, 0.86, 0.28 },
-}
+Fx.SPRITE_TTL      = 0.38
+Fx.LAMP            = { 1.00, 0.80, 0.42 }     -- Licht der Grubenlampe: Ballspur, Bandentreffer, Abschluss
 
-Fx.TILE_RGB = {
-    red         = { 0.95, 0.28, 0.22 },
-    blue        = { 0.28, 0.52, 0.95 },
-    green       = { 0.28, 0.82, 0.38 },
-    yellow      = { 0.95, 0.82, 0.22 },
-    violett     = { 0.72, 0.38, 0.92 },
-    orange      = { 1.00, 0.55, 0.18 },
-    light_blue  = { 0.45, 0.78, 1.00 },
-    light_green = { 0.55, 0.95, 0.50 },
-    brown       = { 0.62, 0.42, 0.22 },
-    grey        = { 0.62, 0.62, 0.65 },
+-- Kristallfarben der Reihen von oben, danach von vorn (rot, orange, gelb, grün, blau, violett)
+Fx.ROW_RGB = {
+    { 0.98, 0.32, 0.33 },
+    { 1.00, 0.61, 0.21 },
+    { 1.00, 0.86, 0.26 },
+    { 0.38, 0.81, 0.33 },
+    { 0.28, 0.65, 0.97 },
+    { 0.61, 0.42, 0.91 },
 }
 
 Fx.PU_RGB = {
@@ -49,18 +42,13 @@ Fx.PU_RGB = {
     strength  = { 1.00, 0.85, 0.10 },
 }
 
-function Fx.ThemeRGB(color)
-    local c = Fx.THEME_RGB[color] or Fx.THEME_RGB.blue
-    return c[1], c[2], c[3]
-end
-
 function Fx.PURGB(puType)
-    local c = Fx.PU_RGB[puType] or Fx.THEME_RGB.yellow
+    local c = Fx.PU_RGB[puType] or Fx.LAMP
     return c[1], c[2], c[3]
 end
 
-function Fx.TileRGB(tileName)
-    local c = Fx.TILE_RGB[tileName] or Fx.TILE_RGB.blue
+function Fx.RowRGB(row)
+    local c = Fx.ROW_RGB[(row - 1) % #Fx.ROW_RGB + 1]
     return c[1], c[2], c[3]
 end
 
@@ -116,17 +104,12 @@ function Fx.Shard(x, y, r, g, b)
         vy = math.sin(ang) * spd,
         r = r, g = g, b = b,
         t = Fx.SHARD_TTL,
-        w = 4 + math.random(4),
-        h = 3 + math.random(3),
+        size = 9 + math.random(6),
+        rot = ang, spin = (math.random() - 0.5) * 14,
     }
 end
 
-function Fx.Burst(x, y, r, g, b, n)
-    local out = {}
-    n = n or 6
-    for i = 1, n do
-        out[i] = Fx.Shard(x, y, r, g, b)
-        out[i].t = Fx.SHARD_TTL * 0.7
-    end
-    return out
+--- t läuft ab; solange t über SPRITE_TTL liegt, wartet das Bild noch (Welle einer Sprengung).
+function Fx.Sprite(art, x, y, size, r, g, b, wait)
+    return { art = art, x = x, y = y, size = size, r = r, g = g, b = b, t = Fx.SPRITE_TTL + (wait or 0) }
 end

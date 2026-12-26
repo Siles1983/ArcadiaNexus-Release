@@ -15,15 +15,12 @@ end
 
 local function iterPets(db)
     local gs = getGS(db)
-    if gs and type(gs.pets) == "table" and #gs.pets > 0 then
-        return gs.pets
-    end
+    -- Altfelder activePet/stall (1.2.x) werden nicht mehr gelesen (Altformate Stufe B).
+    local pets = gs and type(gs.pets) == "table" and gs.pets or {}
+    -- Per Dev-Sprung hochgestufte Tiere (devTouched) zählen für keinen Erfolg (PLAN_DEVMODE Schritt 7).
     local out = {}
-    if gs and gs.activePet then out[#out + 1] = gs.activePet end
-    if gs and type(gs.stall) == "table" then
-        for _, e in ipairs(gs.stall) do
-            out[#out + 1] = e
-        end
+    for _, p in ipairs(pets) do
+        if not p.devTouched then out[#out + 1] = p end
     end
     return out
 end
@@ -38,10 +35,6 @@ local function retiredCount(db)
         if p.status == "retired" or (not p.status and p.retiredAt) then
             n = n + 1
         end
-    end
-    local gs = getGS(db)
-    if gs and type(gs.stall) == "table" then
-        n = math.max(n, #gs.stall)
     end
     return n
 end
@@ -85,8 +78,11 @@ local function hasBalancedAdult(db)
     local gs = getGS(db)
     if not gs then return 0 end
     if gs.stats and gs.stats.balancedAdult then return 1 end
+    -- Ersatzweg nur für erwachsene bzw. in Ruhestand gegangene Tiere: ein Baby hat mit Zählern 0 auch BALANCED
+    -- (Logic:_RecalcPersonality), der Erfolg kam sonst schon bei der ersten Adoption (PLAN_AUDIT_2026-11-22, G-20).
     for _, p in ipairs(iterPets(db)) do
-        if p.traits then
+        local adult = p.stage == "ADULT" or p.status == "retired" or (not p.status and p.retiredAt)
+        if adult and p.traits then
             for _, t in ipairs(p.traits) do
                 if t == "BALANCED" then return 1 end
             end
@@ -100,6 +96,7 @@ ArcadiaNexus.RegisterAchievements({
     {
         id       = "ATG_FIRST_ADOPT",
         gameId   = GAME_ID,
+        onProgress = true, -- geprüft über AM:HandleProgress (PLAN_AUDIT_2026-11-22, G-15)
         category = "IDLE",
         title_de = "Erste Adoption",
         title_en = "First Adoption",
@@ -119,6 +116,7 @@ ArcadiaNexus.RegisterAchievements({
     {
         id       = "ATG_FIRST_ADULT",
         gameId   = GAME_ID,
+        onProgress = true, -- geprüft über AM:HandleProgress (PLAN_AUDIT_2026-11-22, G-15)
         category = "IDLE",
         title_de = "Erwachsen geworden",
         title_en = "All Grown Up",
@@ -138,6 +136,7 @@ ArcadiaNexus.RegisterAchievements({
     {
         id       = "ATG_FIRST_RETIRE",
         gameId   = GAME_ID,
+        onProgress = true, -- geprüft über AM:HandleProgress (PLAN_AUDIT_2026-11-22, G-15)
         category = "IDLE",
         title_de = "In den Stall",
         title_en = "To the Barn",
@@ -157,6 +156,7 @@ ArcadiaNexus.RegisterAchievements({
     {
         id       = "ATG_COLLECTOR_6",
         gameId   = GAME_ID,
+        onProgress = true, -- geprüft über AM:HandleProgress (PLAN_AUDIT_2026-11-22, G-15)
         category = "IDLE",
         title_de = "Sammler",
         title_en = "Collector",
@@ -176,6 +176,7 @@ ArcadiaNexus.RegisterAchievements({
     {
         id       = "ATG_BALANCED",
         gameId   = GAME_ID,
+        onProgress = true, -- geprüft über AM:HandleProgress (PLAN_AUDIT_2026-11-22, G-15)
         category = "IDLE",
         title_de = "Ausgewogen",
         title_en = "Balanced Soul",
@@ -195,6 +196,7 @@ ArcadiaNexus.RegisterAchievements({
     {
         id       = "ATG_STALL_10",
         gameId   = GAME_ID,
+        onProgress = true, -- geprüft über AM:HandleProgress (PLAN_AUDIT_2026-11-22, G-15)
         category = "IDLE",
         title_de = "Tierhalter",
         title_en = "Keeper",

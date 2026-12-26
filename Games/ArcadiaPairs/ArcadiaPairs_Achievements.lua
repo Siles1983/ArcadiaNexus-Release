@@ -36,7 +36,7 @@ ArcadiaNexus.RegisterAchievements({
             local moves = data.stats and data.stats.moves or 999
             local pairs = data.stats and data.stats.pairs or 1
             local ratio = moves / math.max(pairs, 1)
-            if ratio <= 1.2 then return 3 end
+            if ratio <= 1.4 then return 3 end -- Siles, 2026-12-19: 1,2 war auch mit perfektem Gedächtnis kaum zu schaffen
             if ratio <= 1.5 then return 2 end
             if ratio <= 2.0 then return 1 end
             return 0
@@ -44,7 +44,7 @@ ArcadiaNexus.RegisterAchievements({
         tiers = {
             { id="AP_EFFICIENT_BRONZE", tierName="Bronze", target=1, xp=20, desc_de="Max. 2x Versuche.",   desc_en="At most 2x attempts."   },
             { id="AP_EFFICIENT_SILBER", tierName="Silber", target=2, xp=40, desc_de="Max. 1,5x Versuche.", desc_en="At most 1.5x attempts." },
-            { id="AP_EFFICIENT_GOLD",   tierName="Gold",   target=3, xp=65, desc_de="Max. 1,2x Versuche!", desc_en="At most 1.2x attempts!" },
+            { id="AP_EFFICIENT_GOLD",   tierName="Gold",   target=3, xp=65, desc_de="Max. 1,4x Versuche!", desc_en="At most 1.4x attempts!" },
         },
     },
 })

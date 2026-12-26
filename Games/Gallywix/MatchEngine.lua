@@ -1,4 +1,5 @@
 -- Optional MATCH consumer. Solo methods retain their existing timelines.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local E=A.GWX_Engine
 E.mode="hotseat"

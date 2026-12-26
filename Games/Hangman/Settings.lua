@@ -1,13 +1,16 @@
 -- Nether Bound: settings and durable local rounds. Historical fields stay intact.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local S={}; A.HGM_Settings=S
 local defaults={category='all',difficulty='normal',soundEnabled=true,petChoice='random',reducedMotion=false,wins=0,losses=0}
 local aliases={alle='all',characters='chars',charaktere='chars',orte='places',waffen='weapons',instances='raids',instanzen='raids',schlachtzuege='raids',klassen='classes',voelker='races',peoples='races',bosse='bosses',fraktionen='factions',kreaturen='creatures',berufe='professions',['völker']='races',['schlachtzüge']='raids'}
 local function L() return A.HGM_Logic end
+-- Feste Schlüsselliste als Upvalue: Data() läuft in jedem Frame der Portal-Animation (PLAN_AUDIT_2026-11-22, G-09).
+-- Die Umstellung sound -> soundEnabled (Rest der Altformate Stufe A) entfällt.
+local TABLE_KEYS={'pendingResults','wordHistory'}
 local function Data()
  local db=A.Persistence:GetGameSettings('HANGMAN')
- if db.soundEnabled==nil and db.sound~=nil then db.soundEnabled=db.sound end
- for _,key in ipairs({'pendingResults','wordHistory'}) do
+ for _,key in ipairs(TABLE_KEYS) do
   if type(db[key])~='table' then
    if db[key]~=nil then db.legacyData=db.legacyData or {}; db.legacyData[#db.legacyData+1]={key=key,value=db[key]} end
    db[key]={}
@@ -41,7 +44,6 @@ function S:Set(key,value)
  if key=='petChoice' and A.HGM_Pets and not A.HGM_Pets:IsChoice(value) then return false end
  A.Persistence:SetGameSetting('HANGMAN',key,value); return true
 end
-function S:GetMaxErrors() return L().ERRORS[self:Get('difficulty')] end
 function S:Reset()
  local db=Data(); db.soundEnabled=true; db.petChoice='random'; db.reducedMotion=false
 end
@@ -85,7 +87,7 @@ function S:ApplyResult(d)
  st[key]=st[key]+1; db[key]=(tonumber(db[key]) or 0)+1
  if d.result=='WIN' and d.board.errors==0 then
   st.perfectWins=st.perfectWins+1
-  local entry=A.ScoreManager:_EnsureEntry('HANGMAN',d.difficulty); entry.perfectWins=(entry.perfectWins or 0)+1
+  A.ScoreManager:IncrementStat('HANGMAN',d.difficulty,'perfectWins',1) -- öffentliche API statt _EnsureEntry (G-08)
  end
  -- Existing slot snapshots are historical data; direct rounds never overwrite them.
  db.pendingResults[d.runId]=nil

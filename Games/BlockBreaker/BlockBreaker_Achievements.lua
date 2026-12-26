@@ -11,6 +11,7 @@ ArcadiaNexus.RegisterAchievements({
 
     {
         id       = "BB_LEVEL",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
         gameId   = "BLOCKBREAKER",
         category = "ARCADE",
         title_de = "Unaufhaltsam",
@@ -32,6 +33,7 @@ ArcadiaNexus.RegisterAchievements({
 
     {
         id       = "BB_COMBO",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
         gameId   = "BLOCKBREAKER",
         category = "ARCADE",
         title_de = "Kettenreaktion",

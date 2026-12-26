@@ -1,308 +1,132 @@
--- ============================================================
---  ArcadiaNexus
---  Games/Snake/Renderer.lua
---  Version: 3.0.0  (Blueprint v2 + Tile-Segment-System)
---
---  Layout-Strategie:
---    - self.frame bleibt der panelgroße Lifecycle-Container
---    - Alle Layout-Elemente sitzen auf einem zentrierten 600x498-Canvas
---    - CENTER-Ankern für Spielfeld, Border, Logo
---    - HUD: Score links, Highscore rechts (über Spielfeld)
---    - Controls-Leiste am BOTTOM: Dropdown Schwierigkeit + Start/Beenden
---    - Border als eigener Frame (FrameLevel +10 über _fieldFrame)
---    - Logo via UI.CreateGameLogo (IDLE-Zustand)
---    - Overlay auf _fieldFrame
---
---  Tile-System:
---    GetSegmentTexture(prevDir, nextDir, isHead, isTail)
---    wählt anhand der Bewegungsrichtungen die korrekte Tile-Textur.
---    Alle 14 Tiles werden genutzt, keine Rotation per Code.
--- ============================================================
+--[[
+    ArcadiaNexus
+    Games/Snake/Renderer.lua
+    Version: 4.1.0 (Schlangentempel von Zul'Gurub, docs/GDD/Snake/01_GDD.md)
+
+    Aufbau von hinten nach vorn: Tempel (snk_temple) mit Schildern und Trollpriester, Grube mit gekacheltem Boden, Beute, Schwanz, Körper,
+    Beulen, Kopf, Effekte, Rahmen (snk_frame) mit der Kopfzeile. Die Grube ist nur während einer Partie sichtbar und schneidet ab, was übersteht.
+
+    Die Schlange besteht aus vier Bildern, die das Spiel in 90°-Schritten dreht. Richtungen: 0 oben, 1 rechts, 2 unten, 3 links.
+    Kopf und Schwanz gleiten von Feld zu Feld, der Körper dazwischen liegt still. Der Renderer hat keine eigene Uhr: Der Fortschritt
+    kommt aus board.tickRemainder, darum steht die Bewegung in der Pause und geht danach an derselben Stelle weiter.
+]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.SNK_Renderer = {}
 local R = ArcadiaNexus.SNK_Renderer
 
--- ============================================================
--- CFG – alle Layout-Konstanten zentral (Upvalue-Limit: max 60)
--- ============================================================
 local CFG = {
-    field_size   = 425,
-    field_ofs_x  = 0,
-    field_ofs_y  = 5,
-    bg_w         = 750,
-    bg_h         = 500,
-    bg_ofs_x     = 0,
-    bg_ofs_y     = 0,
-    bg_alpha     = 1,
-    border_w     = 795,
-    border_h     = 550,
-    border_ofs_x = 0,
-    border_ofs_y = 10,
-    logo_w       = 409,
-    logo_h       = 314,
-    logo_ofs_x   = 0,
-    logo_ofs_y   = 0,
-    hud_y        = 230,
-    hud_l_x      =  -132,
-    hud_r_x      =  132,
-    hud_score_w  = 160,
-    hud_score_h  = 28,
-    hud_score_alpha = 0.75,
-    hud_best_w   = 160,
-    hud_best_h   = 28,
-    hud_best_alpha = 0.75,
-    controls_y   = 0,   -- HUD Score/Best am Canvas-Boden
-    dd_w         = 120,
-    btn_w        = 144,
-    btn_h        = 32,
+    -- Öffnung des Fensters auf der Leinwand, alle Lagen darunter gelten in der Öffnung
+    field_x    = 20,
+    field_y    = 36,
+    field_w    = 560,
+    field_h    = 436,
+    pit        = 420,            -- Grube, quadratisch
+    pit_x      = 220,            -- Mitte der Grube
+    pit_y      = 218,
+    sign_x     = 498,            -- Schilder: Mitte
+    length_y   = 46,
+    best_y     = 114,
+    sign_label = 11,             -- Beschriftung über, Wert unter der Mitte des Schilds
+    sign_value = -7,
+    head_y     = 235,            -- Mitte der Kopfzeile, ab Mitte der Leinwand
+    logo       = 360,
+    frame_w    = 620,            -- Rahmen um das ganze Fenster
+    frame_h    = 514,
+    priest_y   = 226,            -- Trollpriester in der Nische, x wie die Schilder
+    priest     = 108,
+    cheer_time = 1.2,
+    cheer_each = 5,              -- Jubel nach jeder fünften Beute
+    shock_time = 0.5,            -- Mindestdauer, sonst flackert sein Gesicht auf „Schwer“
+    loss_delay = 0.8,            -- so lange ist das Ende zu sehen, bevor der Dialog kommt
+    win_delay  = 1.2,
+    mouth      = 2,              -- Beute so viele Felder voraus: Maul offen
+    bulge_last = 10,             -- bis zu diesem Glied ist die gefressene Beute als Beule zu sehen
+    prey       = 1.15,           -- Größe der Beute in Feldern
+    bite       = 0.45,           -- so weit ist der Kopf unterwegs, wenn er die Beute erreicht
+    dd_w       = 120,
+    btn_w      = 144,
+    btn_h      = 32,
 }
 
--- ============================================================
--- ASSET-PFADE
--- ============================================================
-local SNK_ASSETS = {
-    bg     = "Interface\\AddOns\\ArcadiaNexus\\Games\\Snake\\assets\\background\\background_snake",
-    logo   = "Interface\\AddOns\\ArcadiaNexus\\Games\\Snake\\assets\\logo\\logo_snake",
-    border = "Interface\\AddOns\\ArcadiaNexus\\Games\\Snake\\assets\\border\\border_snake",
-}
+-- Maße der Bilder in Feldern, siehe 02_CODEX_Auftrag_Stilprobe.md
+local PART      = 128 / 112      -- Körper, Kurve, Schwanz
+local HEAD      = 256 / 160
+local HALF      = PART / 2       -- Feldmitte bis Bildrand
+local COVER     = 0.36           -- halbe Körperbreite; bis hier verdeckt der Kopf den Hals auch am Anfang eines Schritts
+local SKULL     = 0.3            -- Feldmitte bis Hinterkopf
+local LAP       = 0.07           -- so weit liegen zwei Bilder mindestens übereinander
+local CURVE     = 0.146          -- so weit liegt die Mitte des Körpers in einer Kurve neben der Feldmitte, in beide Richtungen
+local TAIL_TURN = 0.3            -- ab hier liegt der Schwanz nach einer Kurve schon in der neuen Richtung
 
-local TILE_PATH = "Interface\\AddOns\\ArcadiaNexus\\Games\\Snake\\assets\\tiles\\"
+local DX = { [0] = 0, 1, 0, -1 }
+local DY = { [0] = -1, 0, 1, 0 }
 
-local TILES = {
-    head_up              = TILE_PATH .. "head_up",
-    head_down            = TILE_PATH .. "head_down",
-    head_left            = TILE_PATH .. "head_left",
-    head_right           = TILE_PATH .. "head_right",
-    middle               = TILE_PATH .. "middle",
-    middle_horizontal    = TILE_PATH .. "middle_horizontal",
-    tail_end_up          = TILE_PATH .. "tail_end_up",
-    tail_end_down        = TILE_PATH .. "tail_end_down",
-    tail_end_left        = TILE_PATH .. "tail_end_left",
-    tail_end_right       = TILE_PATH .. "tail_end_right",
-    turn_left_up         = TILE_PATH .. "turn_left_up",
-    turn_left_down       = TILE_PATH .. "turn_left_down",
-    turn_right_up        = TILE_PATH .. "turn_right_up",
-    turn_right_down      = TILE_PATH .. "turn_right_down",
-}
+local ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Snake\\assets\\"
+local LOGO = ASSET .. "snk_logo"
 
--- ============================================================
--- LAYOUT-KONSTANTEN
--- ============================================================
+R.state = "IDLE"
+R._timers = ArcadiaNexus.TimerGuard.New()
+R._time, R._cheerLeft, R._shockLeft = 0, 0, 0
 
-
-
--- HUD – relativ zum Canvas-CENTER
-
--- ============================================================
--- TILE-LOGIK
--- ============================================================
--- Richtungs-Konventionen (wie sie in board.snake gespeichert sind):
---   "UP"    = Zeile nimmt ab  (r-1)
---   "DOWN"  = Zeile nimmt zu  (r+1)
---   "LEFT"  = Spalte nimmt ab (c-1)
---   "RIGHT" = Spalte nimmt zu (c+1)
---
--- prevDir = Richtung aus der das Segment kommt (Richtung vom vorherigen Segment)
--- nextDir = Richtung in die das Segment geht   (Richtung zum nächsten Segment)
---
--- Für Kopf (isHead=true):  nur nextDir relevant (Bewegungsrichtung)
--- Für Schwanz (isTail=true): nur prevDir relevant (aus welcher Richtung der Körper kommt)
-
-local function GetSegmentTexture(prevDir, nextDir, isHead, isTail)
-    if isHead then
-        -- Original asset filenames describe the neck side; the mouth faces away.
-        if nextDir == "UP"    then return TILES.head_down    end
-        if nextDir == "DOWN"  then return TILES.head_up  end
-        if nextDir == "LEFT"  then return TILES.head_right  end
-        if nextDir == "RIGHT" then return TILES.head_left end
-        return TILES.head_up
-
-    elseif isTail then
-        -- Schwanzspitze zeigt weg vom Körper (prevDir ist woher der Körper kommt)
-        if prevDir == "UP"    then return TILES.tail_end_down  end  -- Körper kommt von oben → Spitze zeigt unten
-        if prevDir == "DOWN"  then return TILES.tail_end_up    end
-        if prevDir == "LEFT"  then return TILES.tail_end_right end
-        if prevDir == "RIGHT" then return TILES.tail_end_left  end
-        return TILES.tail_end_up
-
-    else
-        -- Mittelsegment: gerade oder Kurve
-        -- Gerade vertikal
-        if (prevDir == "UP"   and nextDir == "UP")   or
-           (prevDir == "DOWN" and nextDir == "DOWN")  or
-           (prevDir == "UP"   and nextDir == "DOWN")  or
-           (prevDir == "DOWN" and nextDir == "UP")    then
-            return TILES.middle
-        end
-        -- Gerade horizontal
-        if (prevDir == "LEFT"  and nextDir == "LEFT")  or
-           (prevDir == "RIGHT" and nextDir == "RIGHT") or
-           (prevDir == "LEFT"  and nextDir == "RIGHT") or
-           (prevDir == "RIGHT" and nextDir == "LEFT")  then
-            return TILES.middle_horizontal
-        end
-        -- Kurven
-        -- turn_left_up:    Körper kommt von links und geht nach oben ODER kommt von unten und geht nach rechts
-        if (prevDir == "LEFT"  and nextDir == "UP")   or
-           (prevDir == "DOWN"  and nextDir == "RIGHT") then
-            return TILES.turn_left_up
-        end
-        -- turn_left_down:  Körper kommt von links und geht nach unten ODER kommt von oben und geht nach rechts
-        if (prevDir == "LEFT"  and nextDir == "DOWN") or
-           (prevDir == "UP"    and nextDir == "RIGHT") then
-            return TILES.turn_left_down
-        end
-        -- turn_right_up:   Körper kommt von rechts und geht nach oben ODER kommt von unten und geht nach links
-        if (prevDir == "RIGHT" and nextDir == "UP")   or
-           (prevDir == "DOWN"  and nextDir == "LEFT")  then
-            return TILES.turn_right_up
-        end
-        -- turn_right_down: Körper kommt von rechts und geht nach unten ODER kommt von oben und geht nach links
-        if (prevDir == "RIGHT" and nextDir == "DOWN") or
-           (prevDir == "UP"    and nextDir == "LEFT")  then
-            return TILES.turn_right_down
-        end
-        -- Fallback
-        return TILES.middle
-    end
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    if name then tex:SetTexture(ASSET .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+    tex:SetSnapToPixelGrid(false)   -- sonst ruckelt das Gleiten auf ganze Bildpunkte
+    tex:SetTexelSnappingBias(0)
+    return tex
 end
 
--- Richtung von Segment A nach Segment B berechnen
-local function GetDir(from,to,g)
-    local dr,dc=(to.r-from.r)%g,(to.c-from.c)%g
-    if dr==1 then return "DOWN" elseif dr==g-1 then return "UP"
-    elseif dc==1 then return "RIGHT" elseif dc==g-1 then return "LEFT" end
+local function SetArt(tex, name)
+    if tex._name == name then return end
+    tex._name = name
+    tex:SetTexture(ASSET .. name, "CLAMP", "CLAMP", "TRILINEAR")
 end
 
--- Alle Segment-Tiles für eine Schlange berechnen
--- Gibt table[i] = texturpfad zurück (index entspricht board.snake[i])
-local function CalcAllSegmentTiles(board)
-    local snake,g=board.snake,board.gridSize
-    local n    = #snake
-    local tiles = {}
-    for i = 1, n do
-        local seg     = snake[i]
-        local isHead  = (i == 1)
-        local isTail  = (i == n)
-        local prevDir = nil
-        local nextDir = nil
-
-        if not isHead then
-            -- prevDir: Richtung vom Vorgänger zu diesem Segment
-            prevDir = GetDir(snake[i - 1], seg,g)
-        end
-        if not isTail then
-            -- nextDir: Richtung von diesem Segment zum Nachfolger
-            nextDir = GetDir(seg, snake[i + 1],g)
-        end
-
-        if isHead then
-            local d=board.dir
-            nextDir=d.dr==-1 and "UP" or d.dr==1 and "DOWN" or d.dc==-1 and "LEFT" or "RIGHT"
-        end
-        -- Kopf aus Bewegungsrichtung; Verbindungen toroidal.
-        -- Für Schwanz: prevDir = Richtung vom vorletzten zum letzten
-        tiles[i] = GetSegmentTexture(prevDir, nextDir, isHead, isTail)
-    end
-    return tiles
+--- Richtung vom Feld a zum Nachbarfeld b, auch über den Rand.
+local function DirTo(a, b, g)
+    local dr, dc = (b.r - a.r) % g, (b.c - a.c) % g
+    if dr == 1 then return 2 elseif dr == g - 1 then return 0 end
+    return dc == 1 and 1 or 3
 end
 
--- ============================================================
--- ZELL-HILFSFUNKTIONEN
--- ============================================================
-local function SetCellTile(cell, tilePath)
-    if not cell or not cell.tex then return end
-    cell.tex:SetTexture(tilePath)
-    cell.tex:SetTexCoord(0, 1, 0, 1)
-    cell.tex:SetVertexColor(1, 1, 1, 1)
-    cell.tex:Show()
-    if cell.bg then cell.bg:SetVertexColor(0, 0, 0, 0) end
+--- Punkt im Bild, der nach `turns` Vierteldrehungen im Uhrzeigersinn bei (x, y) zu sehen ist.
+local function Unturn(turns, x, y)
+    x, y = x - 0.5, y - 0.5
+    for _ = 1, turns do x, y = y, -x end
+    return x + 0.5, y + 0.5
 end
 
-local function ClearCell(cell)
-    if not cell then return end
-    if cell.tex then cell.tex:Hide() end
-    if cell.bg  then cell.bg:SetVertexColor(0.08, 0.08, 0.10, 1) end
+--- Zeichnet ein gedrehtes Bild mit der Mitte (x, y). In Richtung dir bleibt nur der Anteil von lo bis hi sichtbar.
+local function Draw(tex, parent, x, y, size, turns, dir, lo, hi)
+    lo, hi = math.max(0, lo or 0), math.min(1, hi or 1)
+    if hi <= lo then tex:Hide(); return end
+    local x0, x1, y0, y1 = 0, 1, 0, 1
+    if dir == 0 then y0, y1 = 1 - hi, 1 - lo
+    elseif dir == 1 then x0, x1 = lo, hi
+    elseif dir == 2 then y0, y1 = lo, hi
+    elseif dir == 3 then x0, x1 = 1 - hi, 1 - lo end
+    tex:SetSize(size * (x1 - x0), size * (y1 - y0))
+    tex:SetPoint("CENTER", parent, "TOPLEFT", x + ((x0 + x1) / 2 - 0.5) * size, -(y + ((y0 + y1) / 2 - 0.5) * size))
+    local ulx, uly = Unturn(turns, x0, y0)
+    local llx, lly = Unturn(turns, x0, y1)
+    local urx, ury = Unturn(turns, x1, y0)
+    local lrx, lry = Unturn(turns, x1, y1)
+    tex:SetTexCoord(ulx, uly, llx, lly, urx, ury, lrx, lry)
+    tex:Show()
 end
-
-local function CreateCellPool()
-    local poolParentRef = nil
-    return ArcadiaNexus.UI.FramePool.New({
-        name = "Snake.Cells",
-        create = function(poolParent)
-            poolParentRef = poolParent
-            local cell = CreateFrame("Frame", nil, poolParent)
-            local bg = cell:CreateTexture(nil, "BACKGROUND")
-            bg:SetAllPoints()
-            bg:SetTexture("Interface\\Buttons\\WHITE8X8")
-            cell.bg = bg
-            local tex = cell:CreateTexture(nil, "ARTWORK")
-            tex:SetAllPoints()
-            tex:Hide()
-            cell.tex = tex
-            return cell
-        end,
-        onRelease = function(cell)
-            cell:Hide()
-            cell:ClearAllPoints()
-            if cell.tex then
-                cell.tex:Hide()
-                cell.tex:SetTexture(nil)
-                cell.tex:SetTexCoord(0, 1, 0, 1)
-                cell.tex:SetVertexColor(1, 1, 1, 1)
-            end
-            if cell.bg then cell.bg:SetVertexColor(0.08, 0.08, 0.10, 1) end
-            if poolParentRef then cell:SetParent(poolParentRef) end
-        end,
-    })
-end
-
--- ============================================================
--- STATE
--- ============================================================
-R.frame         = nil
-R._canvas       = nil
-R._controlsFrame = nil
-R._fieldFrame   = nil
-R._bgTex        = nil
-R._borderFrame  = nil
-R._borderTex    = nil
-R._logoTex      = nil
-R.state         = "IDLE"
-
-R.gridHolder    = nil
-R.cells         = {}
-R._cellPool     = nil
-R._lastTail     = nil
-R._lastBoard    = nil
-
-R.keyFrame      = nil
-
-R._scoreLbl     = nil
-R._scoreFS      = nil
-R._hsLbl        = nil
-R._hsFS         = nil
-R._hintFS       = nil
-
-R._startBtn     = nil
-R._lastDiff     = nil
 
 -- ============================================================
 -- INIT
 -- ============================================================
 function R:Init()
     self:_CreateMainFrame()
-    self:_CreateFieldFrame()
-    self:_CreateBackground()
-    self:_CreateBorderFrame()
-    self:_CreateLogo()
-    self:_CreateHUD()
+    self:_CreatePlayfield()
+    self:_CreateSigns()
     self:_CreateControls()
     self:_CreateSlotMenu()
     self:_CreateKeyFrame()
     self:EnterIdleState()
-
 end
 
 -- ============================================================
@@ -310,8 +134,8 @@ end
 -- ============================================================
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
 
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
@@ -331,66 +155,114 @@ function R:_CreateMainFrame()
                 E:SaveAndPause()
             end
         end)
-        if ArcadiaNexus.SNK_Engine.state=="IDLE" then R:EnterIdleState() end
+        if ArcadiaNexus.SNK_Engine.state == "IDLE" then R:EnterIdleState() end
     end)
 end
 
-function R:_CreateFieldFrame()
+function R:_CreatePlayfield()
     if self._fieldFrame then return end
-    local canvas = self._canvas
-    local ff = CreateFrame("Frame", nil, canvas, "BackdropTemplate")
-    ff:SetSize(CFG.field_size, CFG.field_size)
-    ff:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    ff:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-    ff:SetBackdropColor(0.10, 0.10, 0.14, 0)
-    ff:SetBackdropBorderColor(0, 0, 0, 0)
-    self._fieldFrame = ff
-end
+    local field = CreateFrame("Frame", nil, self._canvas)
+    field:SetSize(CFG.field_w, CFG.field_h)
+    field:SetPoint("TOPLEFT", self._canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    Art(field, "BACKGROUND", "snk_temple"):SetAllPoints(field)
+    self._fieldFrame = field
 
-function R:_CreateBackground()
-    local ff  = self._fieldFrame
-    local tex = ff:CreateTexture(nil, "BACKGROUND", nil, -1)
-    tex:SetTexture(SNK_ASSETS.bg)
-    tex:SetSize(CFG.bg_w, CFG.bg_h)
-    tex:SetPoint("CENTER", ff, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    tex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = tex
-end
+    self._logoTex = ArcadiaNexus.UI.CreateGameLogo(field, LOGO,
+        { w = CFG.logo, h = CFG.logo, x = CFG.pit_x - CFG.field_w / 2 })
 
-function R:_CreateBorderFrame()
-    local ff          = self._fieldFrame
-    local borderFrame = CreateFrame("Frame", nil, self._canvas)
-    borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    borderFrame:SetPoint("CENTER", ff, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    borderFrame:SetFrameLevel(ff:GetFrameLevel() + 10)
+    local pit = CreateFrame("Frame", nil, field)
+    pit:SetPoint("CENTER", field, "TOPLEFT", CFG.pit_x, -CFG.pit_y)
+    pit:SetFrameLevel(field:GetFrameLevel() + 2)
+    pit:SetClipsChildren(true)
+    pit:Hide()
+    self._pit = pit
 
-    local tex = borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetTexture(SNK_ASSETS.border)
-    tex:SetAllPoints(borderFrame)
+    -- Ein gekacheltes Bild statt bis zu 400 Texturen: keine Haarlinien zwischen den Feldern bei krummer Skalierung
+    self._floor = pit:CreateTexture(nil, "BACKGROUND")
+    self._floor:SetTexture(ASSET .. "snk_floor", "REPEAT", "REPEAT", "TRILINEAR")
+    self._floor:SetAllPoints(pit)
 
-    self._borderFrame = borderFrame
-    self._borderTex   = tex
-
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateGoldGridFrame then
-        self._goldGrid = UI.CreateGoldGridFrame(self._canvas, ff)
+    -- Beschnitten werden nur Kind-Rahmen, darum liegt die Schlange auf einem eigenen
+    local snake = CreateFrame("Frame", nil, pit)
+    snake:SetAllPoints(pit)
+    self._snake = snake
+    self._prey = Art(snake, "BORDER")
+    self._eaten = Art(snake, "BORDER")              -- gefressene Beute, bis der Kopf sie erreicht
+    self._parts = {}                                -- Körper, Nummer wie in board.snake
+    -- Je zwei Bilder: Am Rand ist eins auf jeder Seite der Grube zu sehen
+    self._tail = { Art(snake, "ARTWORK", "snk_tail", 0), Art(snake, "ARTWORK", "snk_tail", 0) }
+    self._head = { Art(snake, "OVERLAY"), Art(snake, "OVERLAY") }
+    self._bulges, self._bulgeTex = {}, {}
+    -- Jeder Effekt ist höchstens einmal zu sehen; ein neuer Auslöser startet ihn neu
+    local function Fx(name, layer, sub, life, from, to, r, g, b)
+        local tex = Art(snake, layer, name, sub)
+        tex:SetVertexColor(r, g, b)
+        if name == "snk_fx_glow" then tex:SetBlendMode("ADD") end   -- Licht statt Farbe
+        tex:Hide()
+        return { tex = tex, life = life, from = from, to = to }
     end
+    self._fx = {
+        spawn = Fx("snk_fx_glow", "BORDER", -1, 0.6, 1.2, 3, 1, 0.85, 0.44),
+        dust  = Fx("snk_fx_dust", "OVERLAY", 1, 0.35, 1, 1.9, 1, 1, 1),
+        win   = Fx("snk_fx_glow", "OVERLAY", 2, 1.6, 0.6, 1.5, 1, 0.85, 0.44),
+    }
+
+    local overlay = CreateFrame("Frame", nil, field)
+    overlay:SetSize(CFG.pit, CFG.pit)
+    overlay:SetPoint("CENTER", field, "TOPLEFT", CFG.pit_x, -CFG.pit_y)
+    overlay:SetFrameLevel(field:GetFrameLevel() + 20)
+    local shade = overlay:CreateTexture(nil, "BACKGROUND")
+    shade:SetAllPoints(overlay)
+    shade:SetColorTexture(0, 0, 0, 0.72)
+    self._pauseFS = overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    self._pauseFS:SetWidth(380)
+    self._pauseFS:SetPoint("CENTER")
+    overlay:Hide()
+    self._pauseOverlay = overlay
+
+    local border = CreateFrame("Frame", nil, self._canvas)
+    border:SetSize(CFG.frame_w, CFG.frame_h)
+    border:SetPoint("CENTER", self._canvas, "CENTER", 0, 0)
+    border:SetFrameLevel(field:GetFrameLevel() + 40)
+    Art(border, "ARTWORK", "snk_frame"):SetAllPoints(border)
 end
 
-function R:_CreateLogo()
-    local UI = ArcadiaNexus.UI
-    self._logoTex = UI.CreateGameLogo(
-        self._fieldFrame,
-        SNK_ASSETS.logo,
-        { w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_ofs_x, y = CFG.logo_ofs_y }
-    )
+--- Schilder und Priester an der Tempelwand; Kopfzeile auf dem Rahmen: Punkte in der Partie, sonst der Hinweis zum Start.
+function R:_CreateSigns()
+    local L = ArcadiaNexus.GetLocaleTable("SNAKE")
+    local field = self._fieldFrame
+    local function Sign(y, text)
+        local label = field:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        label:SetPoint("CENTER", field, "TOPLEFT", CFG.sign_x, -y + CFG.sign_label)
+        label:SetText(text)
+        local value = field:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+        value:SetPoint("CENTER", field, "TOPLEFT", CFG.sign_x, -y + CFG.sign_value)
+        return value
+    end
+    self._lengthFS = Sign(CFG.length_y, L.lbl_length)
+    self._hsFS = Sign(CFG.best_y, L.lbl_highscore)
+
+    self._priest = Art(field, "ARTWORK")
+    self._priest:SetSize(CFG.priest, CFG.priest)
+
+    local head = CreateFrame("Frame", nil, self._canvas)
+    head:SetAllPoints(self._canvas)
+    head:SetFrameLevel(field:GetFrameLevel() + 41)
+    local function Head(font)
+        local fs = head:CreateFontString(nil, "OVERLAY", font)
+        fs:SetPoint("CENTER", self._canvas, "CENTER", 0, CFG.head_y)
+        return fs
+    end
+    self._scoreFS = Head("GameFontNormalLarge")
+    self._hintFS = Head("GameFontNormal")
+    self._hintFS:SetText(L.hint_start)
 end
 
 function R:_CreateKeyFrame()
     if self.keyFrame then return end
     local kf = CreateFrame("Frame", nil, self._canvas)
     kf:SetAllPoints(self._canvas)
-    kf:SetPropagateKeyboardInput(false)
+    ArcadiaNexus.UI.SetKeyPropagation(kf, false)
     kf:EnableKeyboard(false)
     kf:SetScript("OnKeyDown", function(_, key)
         local mapped = {
@@ -399,60 +271,12 @@ function R:_CreateKeyFrame()
             UP="UP", DOWN="DOWN", LEFT="LEFT", RIGHT="RIGHT", P="P", p="P", ESCAPE="ESCAPE",
         }
         local k = mapped[key]
-        kf:SetPropagateKeyboardInput(not k or GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()~=nil)
+        ArcadiaNexus.UI.SetKeyPropagation(kf, not k or GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()~=nil
+            or ArcadiaNexus.SNK_Engine:DialogOpen())
         if k then ArcadiaNexus.SNK_Engine:HandleKeyDown(k) end
     end)
     kf:SetScript("OnKeyUp",function(_,key) ArcadiaNexus.SNK_Engine:HandleKeyUp(string.upper(key)) end)
     self.keyFrame = kf
-end
-
--- ============================================================
--- HUD
--- ============================================================
-function R:_CreateHUD()
-    local canvas = self._canvas
-    local L = ArcadiaNexus.GetLocaleTable("SNAKE")
-    local UI = ArcadiaNexus.UI
-    if not canvas or not UI or not UI.CreateHudStatBox then return end
-
-    self._scoreBox, self._scoreFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_score_w, h = CFG.hud_score_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_l_x, y = CFG.hud_y,
-        alpha = CFG.hud_score_alpha,
-        text = (L["lbl_score"] or "Score") .. ": 0",
-        shown = false,
-    })
-    self._bestBox, self._hsFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_best_w, h = CFG.hud_best_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_r_x, y = CFG.hud_y,
-        alpha = CFG.hud_best_alpha,
-        text = (L["lbl_highscore"] or "Highscore") .. ": 0",
-        shown = false,
-    })
-    self._lengthBox,self._lengthFS=UI.CreateHudStatBox(canvas,{w=100,h=28,point="CENTER",relativePoint="CENTER",x=0,y=CFG.hud_y,shown=false})
-    self._scoreLbl, self._hsLbl = nil, nil
-
-    local hintFS = canvas:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hintFS:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    hintFS:SetTextColor(0.80, 0.80, 0.70)
-    hintFS:SetJustifyH("CENTER")
-    hintFS:SetText("")
-    self._hintFS = hintFS
-end
-
-function R:UpdateScore(board)
-    local L = ArcadiaNexus.GetLocaleTable("SNAKE")
-    if self._lengthFS then self._lengthFS:SetText(string.format("%s: %d/%d",L.lbl_length,#board.snake,board.gridSize^2)) end
-    if self._scoreFS then
-        self._scoreFS:SetText((L["lbl_score"] or "Score") .. ": " .. tostring(board.score or 0))
-    end
-    if self._hsFS then
-        local SM = ArcadiaNexus.ScoreManager
-        local hs = SM and SM:GetBestScore("SNAKE", board.difficulty) or 0
-        self._hsFS:SetText((L["lbl_highscore"] or "Highscore") .. ": " .. tostring(hs))
-    end
 end
 
 -- ============================================================
@@ -461,67 +285,73 @@ end
 function R:_CreateControls()
     local L  = ArcadiaNexus.GetLocaleTable("SNAKE")
     local UI = ArcadiaNexus.UI
+    local S  = ArcadiaNexus.SNK_Settings
 
     local bar = UI.CreateGameControlsBar(self.frame, "narrow")
     local cf = bar.frame
     self._controlsFrame = cf
 
-    local S = ArcadiaNexus.SNK_Settings
-
     local ddAnchor = CreateFrame("Frame", nil, cf)
     ddAnchor:SetSize(CFG.dd_w, CFG.btn_h)
     ddAnchor:SetPoint("CENTER", cf, "CENTER", bar.segX[1], bar.y.dropdownOfs)
-
-    self._diffDropdown=UI.CreateSimpleDropdown(
+    self._diffDropdown = UI.CreateSimpleDropdown(
         ddAnchor, 0, 0, CFG.dd_w, "",
         {
             { key = "easy",   label = L["diff_easy"]   },
-            { key = "normal", label = L["diff_normal"]  },
-            { key = "hard",   label = L["diff_hard"]    },
+            { key = "normal", label = L["diff_normal"] },
+            { key = "hard",   label = L["diff_hard"]   },
         },
-        function() return (S and S:Get("difficulty")) or "easy" end,
+        function() return S:Get("difficulty") end,
         function(key)
-            if S and S:Set("difficulty",key) then R._lastDiff=key end
+            if S:Set("difficulty", key) and R.state == "IDLE" then R:UpdateScore() end
         end
     )
 
     local startBtn = UI.CreateArcadiaButton(cf, L["btn_start"], CFG.btn_w, CFG.btn_h)
     startBtn:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[2], bar.y.button)
-    startBtn:SetScript("OnClick",function()
-        local E=ArcadiaNexus.SNK_Engine
-        if E.state=="PLAYING" or E.state=="PAUSED" then E:StopGame()
-        elseif R.state=="MENU" then R:EnterIdleState() else R:EnterSlotMenu() end
+    startBtn:SetScript("OnClick", function()
+        local E = ArcadiaNexus.SNK_Engine
+        if E.state == "PLAYING" or E.state == "PAUSED" then E:StopGame()
+        elseif R.state == "MENU" then R:EnterIdleState()
+        else R:EnterSlotMenu() end
     end)
-    self._startBtn=startBtn
-    self._pauseBtn=UI.CreateArcadiaButton(cf,L.btn_pause,CFG.btn_w,CFG.btn_h)
-    self._pauseBtn:SetPoint("BOTTOM",cf,"BOTTOM",bar.segX[3],bar.y.button)
-    self._pauseBtn:SetScript("OnClick",function() ArcadiaNexus.SNK_Engine:TogglePause() end)
-    self._pauseBtn:Hide()
-    local overlay=CreateFrame("Frame",nil,self._fieldFrame)
-    overlay:SetAllPoints(self._fieldFrame); overlay:SetFrameLevel(self._fieldFrame:GetFrameLevel()+20)
-    local bg=overlay:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(overlay); bg:SetColorTexture(0,0,0,.75)
-    self._pauseFS=overlay:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-    self._pauseFS:SetWidth(380); self._pauseFS:SetPoint("CENTER"); overlay:Hide(); self._pauseOverlay=overlay
+    self._startBtn = startBtn
+
+    local pauseBtn = UI.CreateArcadiaButton(cf, L.btn_pause, CFG.btn_w, CFG.btn_h)
+    pauseBtn:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[3], bar.y.button)
+    pauseBtn:SetScript("OnClick", function() ArcadiaNexus.SNK_Engine:TogglePause() end)
+    pauseBtn:Hide()
+    self._pauseBtn = pauseBtn
 end
+
 function R:_SyncControls(locked)
-    if self._diffDropdown then self._diffDropdown:SetEnabled(not locked); self._diffDropdown:RefreshDisplay() end
-    if self._pauseBtn then if locked then self._pauseBtn:Show() else self._pauseBtn:Hide() end end
+    self._diffDropdown:SetEnabled(not locked)
+    self._diffDropdown:RefreshDisplay()
+    self._pauseBtn:SetShown(locked)
 end
+
 function R:ShowPause(reason)
-    local L=ArcadiaNexus.GetLocaleTable("SNAKE"); self.state="PAUSED"
+    local L = ArcadiaNexus.GetLocaleTable("SNAKE")
+    self.state = "PAUSED"
     self._pauseFS:SetText(reason=="STALL" and L.pause_stall or reason=="FOCUS" and L.pause_focus or L.pause_hint)
-    self._pauseOverlay:Show(); self._pauseBtn:SetLabel(L.btn_resume); self:_SyncControls(true)
+    self._pauseOverlay:Show()
+    self._pauseBtn:SetLabel(L.btn_resume)
+    self:_SyncControls(true)
+    self:_UpdatePriest(0)
 end
+
 function R:HidePause()
-    if self._pauseOverlay then self._pauseOverlay:Hide() end
-    if self._pauseBtn then self._pauseBtn:SetLabel(ArcadiaNexus.GetLocaleTable("SNAKE").btn_pause) end
-    self.state=ArcadiaNexus.SNK_Engine.state
+    self._pauseOverlay:Hide()
+    self._pauseBtn:SetLabel(ArcadiaNexus.GetLocaleTable("SNAKE").btn_pause)
+    self.state = ArcadiaNexus.SNK_Engine.state
 end
+
 function R:ShowInvalidSave()
     local L=ArcadiaNexus.GetLocaleTable("SNAKE")
     ArcadiaNexus.UI.ShowChoicePopup({parent=self._fieldFrame,title=L.invalid_save_title,body=L.invalid_save_body,
         buttons={{label=L.btn_exit,onClick=function() ArcadiaNexus.UI.HideChoicePopup(self._fieldFrame) end}}})
 end
+
 function R:_CreateSlotMenu()
     local S,UI,L=ArcadiaNexus.SNK_Settings,ArcadiaNexus.UI,ArcadiaNexus.GetLocaleTable("SNAKE")
     self._slotMenu=UI.CreateSaveSlotMenu({parent=self._fieldFrame,confirmParent=self._fieldFrame,maxSlots=3,L=L,title=L.menu_title,
@@ -531,23 +361,355 @@ function R:_CreateSlotMenu()
         onNewGame=function(slot) ArcadiaNexus.SNK_Engine:StartGame({mode="new",slot=slot,difficulty=S:Get("difficulty")}) end,
         onContinue=function(slot) ArcadiaNexus.SNK_Engine:StartGame({mode="continue",slot=slot}) end})
 end
-function R:EnterSlotMenu()
-    self.state="MENU"; ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._logoTex then self._logoTex:Hide() end
-    if self._hintFS then self._hintFS:Hide() end
-    self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("SNAKE").btn_exit)
-    self._slotMenu:Show()
+
+-- ============================================================
+-- ZEICHNEN
+-- ============================================================
+--- Länge, Highscore und Punkte. Ohne Brett (Startansicht) gilt die gewählte Schwierigkeit.
+function R:UpdateScore(board)
+    local L = ArcadiaNexus.GetLocaleTable("SNAKE")
+    local Score = ArcadiaNexus.Format.Score
+    local difficulty = board and board.difficulty or ArcadiaNexus.SNK_Settings:Get("difficulty")
+    self._lengthFS:SetText(board and string.format("%d/%d", #board.snake, board.gridSize ^ 2) or "–")
+    local best = ArcadiaNexus.ScoreManager:GetBestScore("SNAKE", difficulty) or 0
+    self._hsFS:SetText(Score(math.max(best, board and board.score or 0)))
+    self._scoreFS:SetText(L.lbl_score .. "  |cffffffff" .. Score(board and board.score or 0) .. "|r")
 end
+
+function R:BuildGrid(board)
+    local g = board.gridSize
+    self._board = board
+    self._cell = math.floor(CFG.pit / g)
+    self._tickRate = ArcadiaNexus.SNK_Themes:GetDiff(board.difficulty).tickRate
+    self._oldTail, self._eatenAt, self._time, self._endTime = nil, nil, 0, nil
+    self._cheerLeft, self._shockLeft = 0, 0
+    -- Jubel, sobald dieser Wert übertroffen ist. Beim ersten Spiel gibt es nichts zu übertreffen.
+    local best = ArcadiaNexus.ScoreManager:GetBestScore("SNAKE", board.difficulty) or 0
+    self._record = best > 0 and board.score <= best and best or nil
+    for i = #self._bulges, 1, -1 do self._bulges[i] = nil end
+    for _, fx in pairs(self._fx) do fx.t = nil; fx.tex:Hide() end
+    self:_ShadeBody(1)
+    self._pit:SetSize(g * self._cell, g * self._cell)
+    self._floor:SetTexCoord(0, g, 0, g)
+    self:_DrawBody()
+    self:_DrawMotion()
+    self._pit:Show()
+    ArcadiaNexus.GameLoop.Animate(self._snake, function(dt)
+        self._time = self._time + dt
+        self:_DrawMotion()
+        self:_DrawFx(dt)
+        self:_UpdatePriest(dt)
+    end, { stateCheck = function() return self.state ~= "PAUSED" end })
+end
+
+function R:ClearGrid()
+    ArcadiaNexus.GameLoop.StopAnimation(self._snake)
+    self._pit:Hide()
+    self._board = nil
+end
+
+--- Körperstück i, offen zu den Richtungen ahead und back. dir, lo und hi beschneiden es wie in Draw.
+function R:_DrawPart(i, ahead, back, dir, lo, hi)
+    local tex = self._parts[i]
+    if not tex then
+        tex = Art(self._snake, "ARTWORK", nil, 1)
+        self._parts[i] = tex
+    end
+    local turns
+    if (ahead - back) % 2 == 0 then
+        SetArt(tex, "snk_body")
+        turns = ahead % 2
+    else
+        -- Ungedreht verbindet die Kurve rechts (1) und unten (2)
+        SetArt(tex, "snk_turn")
+        turns = ((back - ahead) % 4 == 1 and ahead or back) - 1
+    end
+    local seg, cell = self._board.snake[i], self._cell
+    Draw(tex, self._snake, (seg.c - 0.5) * cell, (seg.r - 0.5) * cell, cell * PART, turns % 4, dir, lo, hi)
+end
+
+--- Alle Körperstücke, die im laufenden Takt still liegen. Hals (2) und letztes Glied zeichnet _DrawMotion.
+function R:_DrawBody()
+    local snake, g = self._board.snake, self._board.gridSize
+    for i = 3, #snake - 1 do
+        self:_DrawPart(i, DirTo(snake[i], snake[i - 1], g), DirTo(snake[i], snake[i + 1], g))
+    end
+    for i = #snake, #self._parts do
+        if self._parts[i] then self._parts[i]:Hide() end
+    end
+    self:_DrawBulges()
+end
+
+--- Beulen: ein rundes Bild je Beute, dunkel und größer unter dem Körper als Kontur und in normaler Größe darüber.
+--- Sie schrumpfen auf dem Weg nach hinten, damit die letzte nicht plötzlich verschwindet.
+function R:_DrawBulges()
+    local snake, g, cell = self._board.snake, self._board.gridSize, self._cell
+    local shown = 0
+    for _, i in ipairs(self._bulges) do
+        if i > 1 and i < #snake then
+            shown = shown + 1
+            local pair = self._bulgeTex[shown]
+            if not pair then
+                pair = { Art(self._snake, "ARTWORK", "snk_bulge", -1), Art(self._snake, "ARTWORK", "snk_bulge", 2) }
+                pair[1]:SetVertexColor(0.28, 0.30, 0.55)
+                self._bulgeTex[shown] = pair
+            end
+            local seg = snake[i]
+            local ahead, back = DirTo(seg, snake[i - 1], g), DirTo(seg, snake[i + 1], g)
+            local x = (seg.c - 0.5 + CURVE * (DX[ahead] + DX[back])) * cell
+            local y = (seg.r - 0.5 + CURVE * (DY[ahead] + DY[back])) * cell
+            local size = cell * PART * (1 - 0.03 * (i - 2))
+            Draw(pair[1], self._snake, x, y, size * 1.15, 0)
+            Draw(pair[2], self._snake, x, y, size, 0)
+        end
+    end
+    for k = shown + 1, #self._bulgeTex do
+        self._bulgeTex[k][1]:Hide()
+        self._bulgeTex[k][2]:Hide()
+    end
+end
+
+--- Nach einer Niederlage wird alles außer dem Kopf dunkler. Über Deckkraft ginge das nicht: Überlappungen wären zu sehen.
+function R:_ShadeBody(v)
+    for _, tex in pairs(self._parts) do tex:SetVertexColor(v, v, v) end
+    for _, tex in ipairs(self._tail) do tex:SetVertexColor(v, v, v) end
+    for _, pair in ipairs(self._bulgeTex) do pair[2]:SetVertexColor(v, v, v) end
+end
+
+--- Effekt am Feld at (Mitte in Feldern), Größen in Feldern mal scale.
+function R:_PlayFx(name, at, scale)
+    local fx = self._fx[name]
+    fx.t, fx.x, fx.y, fx.cell = 0, (at.c - 0.5) * self._cell, (at.r - 0.5) * self._cell, self._cell * (scale or 1)
+end
+
+function R:_DrawFx(dt)
+    for _, fx in pairs(self._fx) do
+        if fx.t then
+            fx.t = fx.t + dt
+            local p = fx.t / fx.life
+            if p >= 1 then
+                fx.t = nil
+                fx.tex:Hide()
+            else
+                local size = fx.cell * (fx.from + (fx.to - fx.from) * p)
+                fx.tex:SetSize(size, size)
+                fx.tex:SetPoint("CENTER", self._snake, "TOPLEFT", fx.x, -fx.y)
+                fx.tex:SetAlpha(math.sin(math.pi * math.sqrt(p)))
+                fx.tex:Show()
+            end
+        end
+    end
+end
+
+--- Der Kopf erreicht die gefressene Beute.
+function R:_Bite()
+    self:_PlayFx("dust", self._eatenAt)
+    self._eatenAt = nil
+end
+
+--- Maul offen, wenn Beute kurz voraus liegt oder gerade geschnappt wird; benommen nach dem Biss in den eigenen Körper.
+function R:_HeadArt(ahead)
+    local board = self._board
+    if self.state == "LOST" then return "snk_head_dizzy" end
+    if self._eatenAt then return "snk_head_open" end
+    local head, food, g = board.snake[1], board.food, board.gridSize
+    for d = 1, food and CFG.mouth or 0 do
+        if (head.r + DY[ahead] * d - food.r) % g == 0 and (head.c + DX[ahead] * d - food.c) % g == 0 then
+            return "snk_head_open"
+        end
+    end
+    return "snk_head"
+end
+
+--- Liegt direkt vor dem Kopf der eigene Körper? Das letzte Glied zählt nicht, es rückt im nächsten Takt weg.
+function R:_InDanger(board)
+    local head, g = board.snake[1], board.gridSize
+    local dir = board.dirQueue[1] or board.dir
+    for i = 3, #board.snake - 1 do
+        local seg = board.snake[i]
+        if (head.r + dir.dr - seg.r) % g == 0 and (head.c + dir.dc - seg.c) % g == 0 then return true end
+    end
+    return false
+end
+
+--- Stimmung des Priesters: erschrocken vor jubelnd vor ruhig. In Pause, Menü und Startansicht ist er ruhig.
+function R:_UpdatePriest(dt)
+    local state, mood = self.state, "calm"
+    if state == "PLAYING" then
+        self._cheerLeft, self._shockLeft = self._cheerLeft - dt, self._shockLeft - dt
+        mood = self._shockLeft > 0 and "shock" or self._cheerLeft > 0 and "cheer" or "calm"
+    elseif state == "LOST" then mood = "shock"
+    elseif state == "WON" then mood = "cheer" end
+    SetArt(self._priest, "snk_priest_" .. mood)
+    local x, y = 0, 0
+    if mood == "cheer" then y = 4 * math.abs(math.sin(self._time * 9))
+    elseif mood == "shock" then x = math.sin(self._time * 40) end
+    self._priest:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", CFG.sign_x + x, -CFG.priest_y + y)
+end
+
+--- Kopf oder Schwanz um `shift` Felder in Richtung dir neben dem Feld seg, am Rand auf beiden Seiten der Grube.
+function R:_DrawEnd(pair, seg, dir, shift, size, turns, lo, hi)
+    local cell, width = self._cell, self._board.gridSize * self._cell
+    local x, y = (seg.c - 0.5 + DX[dir] * shift) * cell, (seg.r - 0.5 + DY[dir] * shift) * cell
+    Draw(pair[1], self._snake, x, y, size * cell, turns, dir, lo, hi)
+    local pos = dir % 2 == 1 and x or y
+    local side = pos < HEAD / 2 * cell and 1 or pos > width - HEAD / 2 * cell and -1
+    if side then
+        local ox, oy = dir % 2 == 1 and side * width or 0, dir % 2 == 0 and side * width or 0
+        Draw(pair[2], self._snake, x + ox, y + oy, size * cell, turns, dir, lo, hi)
+    else
+        pair[2]:Hide()
+    end
+end
+
+--- Alles, was sich zwischen zwei Takten bewegt: Kopf mit Hals, Schwanz mit letztem Glied, Beute.
+function R:_DrawMotion()
+    local board = self._board
+    if not board then return end
+    local snake, g, n = board.snake, board.gridSize, #board.snake
+    local p = 1
+    if board.alive and ArcadiaNexus.SNK_Settings:Get("glide") then p = math.min(1, board.tickRemainder / self._tickRate) end
+    if self._eatenAt and p >= CFG.bite then self:_Bite() end
+    if self.state == "LOST" then
+        -- Der Kopf prallt kurz zurück
+        local t = self._time - self._endTime
+        p = 1 - 0.25 * math.exp(-5 * t) * math.abs(math.sin(12 * t))
+    end
+
+    -- Kopf: gleitet vom zweiten Glied zum ersten. Der Hals ist nur bis unter den Kopf zu sehen.
+    local ahead, back = DirTo(snake[2], snake[1], g), DirTo(snake[2], snake[3], g)
+    local reach = math.min(HALF, math.max(COVER, p))
+    self:_DrawPart(2, ahead, back, ahead, 0, 0.5 + reach / PART)
+    -- Der Halsansatz am Kopf reicht nur so weit zurück wie nötig, sonst läge er in einer Kurve gerade über der Biegung
+    local neck = math.max(SKULL, p - reach + LAP)
+    local art = self:_HeadArt(ahead)
+    SetArt(self._head[1], art)
+    SetArt(self._head[2], art)
+    self:_DrawEnd(self._head, snake[2], ahead, p, HEAD, ahead, 0.5 - neck / HEAD)
+
+    -- Schwanz: gleitet auf geraden Stücken, in einer Kurve schaltet er früh um
+    local body = DirTo(snake[n], snake[n - 1], g)
+    local move = self._oldTail and DirTo(self._oldTail, snake[n], g)
+    if move and p < (move == body and 1 or TAIL_TURN) then
+        local straight = move == body
+        self:_DrawPart(n, body, (move + 2) % 4, move, straight and 0.5 + (p - 0.5) / PART or 0)
+        -- Vor einer Kurve endet der Schwanz dort, wo die Biegung beginnt
+        self:_DrawEnd(self._tail, snake[n], move, p - 1, PART, (move + 2) % 4, 0, not straight and 0.5 + (1 - HALF + LAP - p) / PART)
+    else
+        if self._parts[n] then self._parts[n]:Hide() end
+        self:_DrawEnd(self._tail, snake[n], body, 0, PART, (body + 2) % 4)
+    end
+
+    self:_DrawPrey(self._prey, board.food, board.fruitsEaten)
+    self:_DrawPrey(self._eaten, self._eatenAt, board.fruitsEaten - 1)
+end
+
+function R:_DrawPrey(tex, at, number)
+    tex:SetShown(at and true or false)
+    if not at then return end
+    SetArt(tex, ArcadiaNexus.SNK_Themes:GetPrey(number))
+    local cell = self._cell
+    local size = cell * CFG.prey * (1 + 0.05 * math.sin(self._time * 5))
+    tex:SetSize(size, size)
+    tex:SetPoint("CENTER", self._snake, "TOPLEFT", (at.c - 0.5) * cell, -(at.r - 0.5) * cell)
+end
+
+--- Von der Engine nach jedem Takt. oldTail ist das Feld, das der Schwanz verlassen hat.
+function R:OnTick(board, result, oldTail)
+    if self._board ~= board then return end
+    if self._eatenAt then self:_Bite() end      -- bei wenigen Bildern je Sekunde kam der Biss noch nicht dran
+    self._oldTail = result == "moved" and oldTail or nil
+    if result == "moved" or result == "ate" then
+        -- Beulen liegen fest auf ihrem Feld, ihre Nummer im Körper steigt mit jedem Schritt
+        for i = #self._bulges, 1, -1 do
+            self._bulges[i] = self._bulges[i] + 1
+            if self._bulges[i] > CFG.bulge_last then table.remove(self._bulges, i) end
+        end
+        if self:_InDanger(board) then self._shockLeft = CFG.shock_time end
+    end
+    if result == "ate" then
+        self._eatenAt = board.snake[1]
+        self._bulges[#self._bulges + 1] = 1
+        self:_PlayFx("spawn", board.food)
+        local record = self._record and board.score > self._record
+        if record then self._record = nil end
+        if record or board.fruitsEaten % CFG.cheer_each == 0 then self._cheerLeft = CFG.cheer_time end
+    end
+    self:_DrawBody()
+    self:_DrawMotion()
+    if result ~= "moved" then self:UpdateScore(board) end
+end
+
+-- ============================================================
+-- ZUSTÄNDE
+-- ============================================================
+--- Gemeinsam für Startansicht, Speichermenü und Partie: Was der Zustand nicht zeigt, ist aus.
+function R:_SetView(state)
+    local L = ArcadiaNexus.GetLocaleTable("SNAKE")
+    local playing = state == "PLAYING"
+    self._timers:Cancel()
+    self:HidePause()
+    self.state = state
+    self:_SyncControls(playing)
+    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
+    if not playing then self:ClearGrid() end
+    if state == "MENU" then self._slotMenu:Show() else self._slotMenu:Hide() end
+    self._logoTex:SetShown(state == "IDLE")
+    self._hintFS:SetShown(state == "IDLE")
+    self._scoreFS:SetShown(playing)
+    self._startBtn:SetLabel(state == "IDLE" and L.btn_start or L.btn_exit)
+    self.keyFrame:EnableKeyboard(playing)
+    self.keyFrame:SetShown(playing)
+    self:_UpdatePriest(0)
+end
+
+function R:EnterIdleState()
+    self:_SetView("IDLE")
+    self:UpdateScore()
+end
+
+function R:EnterSlotMenu()
+    self:_SetView("MENU")
+end
+
+function R:OnGameStarted(board)
+    self:_SetView("PLAYING")
+    self:BuildGrid(board)
+    self:UpdateScore(board)
+end
+
+function R:_OnGameOver(board, won, isNewHighscore)
+    self.state = won and "WON" or "LOST"
+    self:_SyncControls(false)
+    self.keyFrame:EnableKeyboard(false)
+    self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("SNAKE").btn_start)
+    self._endTime = self._time
+    if won then
+        local middle = (board.gridSize + 1) / 2
+        self:_PlayFx("win", { r = middle, c = middle }, board.gridSize)
+    else
+        self:_ShadeBody(0.5)
+    end
+    -- Gebucht ist schon. Wer vorher geht oder neu startet, bekommt keinen Dialog mehr.
+    -- Eine offene Rückfrage geht vor: Das Ergebnis läge sonst über ihr.
+    local function ShowResult()
+        if ArcadiaNexus.SNK_Engine:DialogOpen() then self._timers:After(0.2, ShowResult); return end
+        self:ShowOverlay(won, board, isNewHighscore)
+    end
+    self._timers:After(won and CFG.win_delay or CFG.loss_delay, ShowResult)
+end
+
+function R:OnGameLost(board, isNewHighscore) self:_OnGameOver(board, false, isNewHighscore) end
+function R:OnGameWon(board, isNewHighscore) self:_OnGameOver(board, true, isNewHighscore) end
+
 function R:_StartNewGame(board)
     local E,S=ArcadiaNexus.SNK_Engine,ArcadiaNexus.SNK_Settings
     E:StartGame({mode="new",slot=E.activeSlot or S:GetActiveSlot(),difficulty=board and board.difficulty or S:Get("difficulty")})
 end
 
 function R:ShowOverlay(won, board, isNewHighscore)
-    local L  = ArcadiaNexus.GetLocaleTable("SNAKE")
-    local UI = ArcadiaNexus.UI
-
-    UI.ShowArcadeResult(self._fieldFrame, {
+    local L = ArcadiaNexus.GetLocaleTable("SNAKE")
+    ArcadiaNexus.UI.ShowArcadeResult(self._fieldFrame, {
         gameId       = "SNAKE",
         difficulty   = board.difficulty,
         result       = won and "WIN" or "LOSS",
@@ -574,249 +736,30 @@ function R:ShowOverlay(won, board, isNewHighscore)
 end
 
 -- ============================================================
--- GRID
--- ============================================================
-function R:_EnsureCellPool()
-    if not self._cellPool then self._cellPool = CreateCellPool() end
-end
-
-function R:BuildGrid(board)
-    self:ClearGrid()
-
-    local T    = ArcadiaNexus.SNK_Themes
-    local diff = T:GetDiff(board.difficulty)
-    local g    = diff.gridSize
-    local gap  = 1
-    local cs   = math.floor((CFG.field_size - (g - 1) * gap) / g)
-    local totalPx = g * cs + (g - 1) * gap
-
-    local holder = self.gridHolder
-    if not holder then
-        holder = CreateFrame("Frame", nil, self._fieldFrame, "BackdropTemplate")
-        self.gridHolder = holder
-    end
-    holder:SetParent(self._fieldFrame)
-    holder:SetSize(totalPx, totalPx)
-    holder:SetPoint("CENTER", self._fieldFrame, "CENTER", 0, 0)
-    holder:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = false, edgeSize = 2,
-        insets = { left = 2, right = 2, top = 2, bottom = 2 },
-    })
-    holder:SetBackdropColor(0.05, 0.06, 0.05, 1)
-    holder:SetBackdropBorderColor(0.25, 0.35, 0.20, 1)
-    holder:Show()
-
-    self:_EnsureCellPool()
-    self.cells = {}
-    for row = 1, g do
-        self.cells[row] = {}
-        for col = 1, g do
-            local cx = (col - 1) * (cs + gap)
-            local cy = (row - 1) * (cs + gap)
-
-            local cell = self._cellPool:Acquire({})
-            cell:SetParent(holder)
-            cell:SetSize(cs, cs)
-            cell:SetPoint("TOPLEFT", holder, "TOPLEFT", cx, -cy)
-            cell.bg:SetVertexColor(0.08, 0.08, 0.10, 1)
-            cell.tex:Hide()
-            cell:Show()
-
-            self.cells[row][col] = cell
-        end
-    end
-
-    self:RenderFull(board)
-end
-
-function R:RenderFull(board)
-    local g = board.gridSize
-
-    -- Alle Zellen leeren
-    for r = 1, g do
-        for c = 1, g do
-            ClearCell(self.cells[r] and self.cells[r][c])
-        end
-    end
-
-    -- Schlange mit Tile-System zeichnen
-    local tilePaths = CalcAllSegmentTiles(board)
-    for i, seg in ipairs(board.snake) do
-        local cell = self.cells[seg.r] and self.cells[seg.r][seg.c]
-        if cell then
-            SetCellTile(cell, tilePaths[i])
-        end
-    end
-
-    -- Futter (weiterhin Icon-basiert aus Theme)
-    local T     = ArcadiaNexus.SNK_Themes
-    local theme = T:GetTheme(board.theme)
-    if board.food then
-        local fc = self.cells[board.food.r] and self.cells[board.food.r][board.food.c]
-        if fc then
-            local f = theme.food
-            fc.tex:SetTexture(f.icon)
-            fc.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-            fc.tex:SetVertexColor(f.color[1], f.color[2], f.color[3])
-            fc.tex:Show()
-            if fc.bg then fc.bg:SetVertexColor(f.color[1]*0.2, f.color[2]*0.2, f.color[3]*0.2, 1) end
-        end
-    end
-end
-
-function R:OnTick(board, result,oldTail)
-    self._lastTail=oldTail
-    -- Vollständiges Neuzeichnen der Schlange bei jedem Tick
-    -- nötig weil Segment-Tiles sich durch Richtungsänderungen überall ändern können
-    local g = board.gridSize
-
-    -- Nur Schlangenzellen neu zeichnen (Futter bleibt)
-    local tilePaths = CalcAllSegmentTiles(board)
-    for i, seg in ipairs(board.snake) do
-        local cell = self.cells[seg.r] and self.cells[seg.r][seg.c]
-        if cell then
-            SetCellTile(cell, tilePaths[i])
-        end
-    end
-
-    -- Altes Schwanzende leeren
-    if result == "moved" and self._lastTail then
-        local lt     = self._lastTail
-        local ltCell = self.cells[lt.r] and self.cells[lt.r][lt.c]
-        if ltCell then
-            local isSnake = false
-            for _, seg in ipairs(board.snake) do
-                if seg.r == lt.r and seg.c == lt.c then isSnake = true; break end
-            end
-            local isFood = board.food and board.food.r == lt.r and board.food.c == lt.c
-            if not isSnake and not isFood then
-                ClearCell(ltCell)
-            end
-        end
-    end
-
-    -- Neues Futter zeichnen
-    if result == "ate" and board.food then
-        local T     = ArcadiaNexus.SNK_Themes
-        local theme = T:GetTheme(board.theme)
-        local fc    = self.cells[board.food.r] and self.cells[board.food.r][board.food.c]
-        if fc then
-            local f = theme.food
-            fc.tex:SetTexture(f.icon)
-            fc.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-            fc.tex:SetVertexColor(f.color[1], f.color[2], f.color[3])
-            fc.tex:Show()
-            if fc.bg then fc.bg:SetVertexColor(f.color[1]*0.2, f.color[2]*0.2, f.color[3]*0.2, 1) end
-        end
-    end
-
-    self:UpdateScore(board)
-end
-
-function R:ClearGrid()
-    if self._cellPool then self._cellPool:ReleaseAll() end
-    self.cells      = {}
-    self._lastBoard = nil
-    self._lastTail  = nil
-    if self.gridHolder then self.gridHolder:Hide() end
-end
-
--- ============================================================
--- EVENT-HANDLER
--- ============================================================
-function R:OnGameStarted(board)
-    self:HidePause(); self:_SyncControls(true)
-    if self._slotMenu then self._slotMenu:Hide() end
-    if self._lengthBox then self._lengthBox:Show() end
-    self.state     = "PLAYING"
-    self._lastDiff = board.difficulty
-
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._hintFS      then self._hintFS:Hide()      end
-    if self._logoTex     then self._logoTex:Hide()     end
-    if self._borderFrame then self._borderFrame:Show() end
-
-    if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("SNAKE")["btn_exit"])
-    end
-
-    if self._scoreBox then self._scoreBox:Show() end
-    if self._bestBox  then self._bestBox:Show()  end
-    if self._goldGrid then self._goldGrid:Show() end
-
-    if self.keyFrame then
-        self.keyFrame:EnableKeyboard(true)
-        self.keyFrame:Show()
-    end
-
-    self:BuildGrid(board)
-    self:UpdateScore(board)
-end
-
-function R:OnGameLost(board, isNewHighscore)
-    self.state = "LOST"; self:_SyncControls(false)
-    if self.keyFrame then self.keyFrame:EnableKeyboard(false) end
-    if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("SNAKE")["btn_start"])
-    end
-    self:ShowOverlay(false, board, isNewHighscore)
-end
-
-function R:OnGameWon(board, isNewHighscore)
-    self.state = "WON"; self:_SyncControls(false)
-    if self.keyFrame then self.keyFrame:EnableKeyboard(false) end
-    if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("SNAKE")["btn_start"])
-    end
-    self:ShowOverlay(true, board, isNewHighscore)
-end
-
--- ============================================================
--- IDLE STATE
--- ============================================================
-function R:EnterIdleState()
-    self:HidePause(); self:_SyncControls(false)
-    if self._slotMenu then self._slotMenu:Hide() end
-    if self._lengthBox then self._lengthBox:Hide() end
-    self.state = "IDLE"
-    self:ClearGrid()
-
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._scoreBox    then self._scoreBox:Hide()    end
-    if self._bestBox     then self._bestBox:Hide()     end
-    if self._goldGrid    then self._goldGrid:Hide()    end
-    if self._logoTex     then self._logoTex:Show()     end
-    if self._borderFrame then self._borderFrame:Show() end
-
-    if self.keyFrame then
-        self.keyFrame:EnableKeyboard(false)
-        self.keyFrame:Hide()
-    end
-
-    if self._startBtn then
-        self._startBtn:SetLabel(ArcadiaNexus.GetLocaleTable("SNAKE")["btn_start"])
-        self._startBtn:Show()
-    end
-
-    if self._hintFS then
-        self._hintFS:SetText(ArcadiaNexus.GetLocaleTable("SNAKE")["hint_start"] or "")
-        self._hintFS:Show()
-    end
-end
-
--- ============================================================
 -- REGISTRIERUNG (Datei-Ebene)
 -- ============================================================
 -- [GAMEHUB_REGISTERED]
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 3 },
     id        = "SNAKE",
     label     = "Snake",
     renderer  = "SNK_Renderer",
     engine    = "SNK_Engine",
     container = "_snkContainer",
     category  = "ARCADE",
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\Snake\\assets\\logo\\logo_snake",
+    logo      = LOGO,
     xp        = 10,
+    -- Gamepad (Roadmap 1.5, Schritt 6): Aktionen lösen denselben Weg aus wie die Tastatur.
+    input = {
+        actions = {
+            { id = "UP",    key = "UP",    pad = "PADDUP",     hold = true, labelKey = "pad_action_up" },
+            { id = "DOWN",  key = "DOWN",  pad = "PADDDOWN",   hold = true, labelKey = "pad_action_down" },
+            { id = "LEFT",  key = "LEFT",  pad = "PADDLEFT",   hold = true, labelKey = "pad_action_left" },
+            { id = "RIGHT", key = "RIGHT", pad = "PADDRIGHT",  hold = true, labelKey = "pad_action_right" },
+            { id = "PAUSE", key = "P",     pad = "PADFORWARD", labelKey = "pad_action_pause" },
+        },
+        send = function(key, down)
+            local E = ArcadiaNexus.SNK_Engine
+            if down then E:HandleKeyDown(key, "PAD:" .. key) else E:HandleKeyUp(key, "PAD:" .. key) end
+        end,
+    },
 })

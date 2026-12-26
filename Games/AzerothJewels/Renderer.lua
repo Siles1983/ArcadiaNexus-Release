@@ -1,141 +1,85 @@
 -- ============================================================
 --  Azeroth Jewels – Renderer.lua
---  UI, Input, Animationen, Slot-Menü, PowerUp-Leiste, Dialoge.
---  KEINE Spielregeln (Logic), KEIN Lifecycle (Engine).
+--  Juwelierstube in Boralus (docs/GDD/AzerothJewels/01_GDD.md).
+--  UI, Input, Animationen, Slot-Menü, Leiste der Kräfte, Dialoge. KEINE Spielregeln (Logic), KEIN Lifecycle (Engine).
 --
---  Layout:
---    - Border als eigener Frame (FrameLevel +10 über _fieldFrame)
---    - Logo via UI.CreateGameLogo (nur IDLE, voll sichtbar)
---    - Gemeinsame Controls-Leiste am BOTTOM:
---      Dropdown Schwierigkeit + Spiel starten / Beenden + Zeitmodus-Checkbox
---    - Alle Positionen/Größen in der CFG-Tabelle justierbar
+--  Aufbau von hinten nach vorn: Werkstatt mit Kästchen, Zielleiste und Schildern (aj_workshop), Mulden mit Klickfläche,
+--  Juwelen, Hindernisse und Markierungen, Wirkungen, fliegende Punkte, Rahmen mit Kopfzeile. Dialoge liegen darüber.
+--  Feld und Stein sind getrennt: Der Knopf mit der Mulde bleibt liegen, nur das Bild des Steins bewegt sich um seine Mitte.
 --
---  Gem-Grafik: AUSSCHLIESSLICH Custom-TGAs aus assets/gems/
---  (Phase-0-Pipeline). KEINE WoW-Icon-Fallbacks für Board-Gems.
+--  Zeit: Die Engine wartet auf den Rückruf jedes Schritts und nimmt so lange keine Eingabe an, im Zeitmodus läuft die Uhr
+--  dabei weiter. Schritte laufen darum über StartStep und dürfen nicht länger werden. Alles andere (Splitter, Wirkung der
+--  Kräfte, Nachfedern) läuft daneben und bekommt nie einen Rückruf der Engine. _ClearBoard räumt alles ab.
 -- ============================================================
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.AJ_Renderer = {}
 local R = ArcadiaNexus.AJ_Renderer
 
--- ============================================================
--- ASSET-PFADE
--- ============================================================
 local ASSETS = "Interface\\AddOns\\ArcadiaNexus\\Games\\AzerothJewels\\assets\\"
-
--- Gem-Texturen (Pflicht, kein Fallback – GDD §5)
-local AJ_GEM_TEXTURES = {
-    [1] = ASSETS .. "gems\\gem_red",
-    [2] = ASSETS .. "gems\\gem_green",
-    [3] = ASSETS .. "gems\\gem_blue",
-    [4] = ASSETS .. "gems\\gem_yellow",
-    [5] = ASSETS .. "gems\\gem_purple",
-    [6] = ASSETS .. "gems\\gem_white",
-    [7] = ASSETS .. "gems\\gem_cyan",
-}
-
-local AJ_OB_TEXTURES = {
-    ICE    = ASSETS .. "obstacles\\ice",
-    STONE  = ASSETS .. "obstacles\\stone",
-    LOCKED = ASSETS .. "obstacles\\locked",
-}
-
--- PowerUp-Leisten-Icons (UI-Elemente, keine Board-Gems)
-local POWERUP_ICONS = {
-    fire  = "Interface\\Icons\\Spell_Fire_SealOfFire",
-    frost = "Interface\\Icons\\Spell_Frost_FrostNova",
-    chain = "Interface\\Icons\\Spell_Nature_ChainLightning",
-    bomb  = "Interface\\Icons\\INV_Misc_Bomb_02",
-    holy  = "Interface\\Icons\\Spell_Holy_HolyBolt",
-}
+local LOGO   = ASSETS .. "aj_logo"
+local WHITE  = "Interface\\Buttons\\WHITE8X8"
+local FONT   = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
 -- ============================================================
--- CFG – Layout-Konstanten (händisch nachjustierbar)
--- Alle x/y-Werte sind Offsets relativ zur Panel-Mitte (CENTER),
--- sofern nicht anders kommentiert.
+-- CFG – alle Maße in Spiel-px. Lagen im Fenster gelten ab der Ecke oben links der Öffnung (560 × 436).
 -- ============================================================
 local CFG = {
-    -- Spielfeld
-    board_size    = 320,
-    field_ofs_x   = 0,
-    field_ofs_y   = 30,
-    cell_min      = 24,
+    canvas_w = 600, canvas_h = 498,
+    field_x  = 20,  field_y  = 36, field_w = 560, field_h = 436,
+    frame_w  = 620, frame_h  = 514,
+    head_y   = 243, hint_y   = 226,      -- Kopfzeile, ab Mitte der Leinwand
 
-    -- Border (aj_border.tga, 512x512) – eigener Frame (FrameLevel +10),
-    -- liegt als OVERLAY über dem Spielfeld. Größe/Position hier justieren.
-    border_w      = 798,--795
-    border_h      = 550,--550
-    border_ofs_x  = 0,      -- relativ zum Spielfeld-CENTER
-    border_ofs_y  = -15,
+    board_x  = 8,   board_y  = 36, board = 392,
+    gem      = 0.92,                     -- Anteil des Felds
+    logo     = 340,
 
-    -- Hintergrund (relativ zu _fieldFrame CENTER)
-    bg_w          = 740,
-    bg_h          = 500,
-    bg_ofs_x      = 0,
-    bg_ofs_y      = -5,
-    bg_alpha      = 1.0,
+    goal_x   = 8,   goal_y   = 3,  goal_w = 392, goal_h = 25,
+    goal_icon = 20, goal_item = 78,      -- breitestes Sammelziel; sieben Ziele bekommen je 56 px
 
-    -- Logo (aj_logo.tga, 512x512) – nur im IDLE-Screen sichtbar.
-    -- Offsets relativ zum Spielfeld-CENTER, alpha für Deckkraft.
-    logo_w        = 312,
-    logo_h        = 312,
-    logo_ofs_x    = 0,
-    logo_ofs_y    = -15,
-    logo_alpha    = 1.00,
+    sign_x   = 485,                      -- Schilder, Kombo: Mitte
+    moves_lbl_y = 15, moves_y = 38, score_y = 79, time_y = 115, combo_y = 272,
 
-    -- HUD über dem Board (eigene Boxen, unabhängig)
-    hud_level_w      = 140,
-    hud_level_h      = 28,
-    hud_level_x      = -260,
-    hud_level_y      = -75,
-    hud_level_alpha  = 0.75,
-    hud_score_w      = 150,
-    hud_score_h      = 28,
-    hud_score_x      = -94,
-    hud_score_y      = 210,
-    hud_score_alpha  = 0.75,
-    hud_moves_w      = 140,
-    hud_moves_h      = 28,
-    hud_moves_x      = -260,
-    hud_moves_y      = -100,
-    hud_moves_alpha  = 0.75,
-    hud_time_w       = 140,
-    hud_time_h       = 28,
-    hud_time_x       = -260,
-    hud_time_y       = -125,
-    hud_time_alpha   = 0.75,
-    hud_best_w       = 150,
-    hud_best_h       = 28,
-    hud_best_x       = 94,
-    hud_best_y       = 210,
-    hud_best_alpha   = 0.75,
+    power    = 44, power_glow = 64,
+    powers   = { { 414, 142 }, { 463, 142 }, { 512, 142 }, { 438, 192 }, { 487, 192 } },
 
-    -- Ziel-Zeile (Punkte-/Sammelziel) unter dem Board
-    goal_y        = -150,
-    hint_ofs_y    = -30,    -- Hint-Text, relativ zu goal_y
-    collect_item_w = 64,
-    collect_bar_h  = 3,
+    figure_x = 425, figure_y = 312, figure = 120,
 
-    -- PowerUp-Leiste (unter der Ziel-Zeile)
-    pu_bar_y      = -182,
-    pu_icon       = 32,
-    pu_gap        = 14,
-    -- Ein Goldrahmen um Ziel-Zeile + PowerUp-Leiste (Position wie bisher)
-    goal_pu_w     = 336,
-    goal_pu_h     = 70,
-    goal_pu_x     = 0,
-    goal_pu_y     = -170,
-    goal_pu_alpha = 0.75,
+    -- Zeiten der Schritte, auf die die Engine wartet (Konzept §6)
+    swap_t   = 0.20, invalid_t = 0.18, fade_t = 0.18, wild_t = 0.50, fall_t = 0.22,
+    -- Zeiten daneben
+    shard_t  = 0.45, power_t = 0.50, bounce_t = 0.14, gather_t = 0.75, spread_t = 0.25,
+    cheer_t  = 1.5,  result_t = 0.8,
 
-    -- Combo-Anzeige (über dem Board)
-    combo_y       = 190,
-
-    -- Controls-Widgets
-    dd_w          = 120,
-    chk_size      = 26,
-    btn_w         = 144,
-    btn_h         = 32,
+    dd_w = 120, chk_size = 26, btn_w = 144, btn_h = 32,
 }
+
+local GEM_ART = { "aj_gem_red", "aj_gem_green", "aj_gem_blue", "aj_gem_yellow", "aj_gem_purple", "aj_gem_white", "aj_gem_cyan" }
+local OB_ART  = { ICE = "aj_ice", STONE = "aj_stone", LOCKED = "aj_cage" }
+
+-- Splitter tragen die Farbe ihres Steins
+local SHARD_COLOR = {
+    { 0.95, 0.22, 0.25 }, { 0.25, 0.80, 0.38 }, { 0.30, 0.48, 1.00 }, { 1.00, 0.80, 0.22 },
+    { 0.70, 0.35, 0.92 }, { 1.00, 0.95, 0.90 }, { 0.20, 0.72, 0.74 },
+    WILD = { 1.00, 0.88, 0.55 }, ICE = { 0.80, 0.95, 1.00 }, STONE = { 0.50, 0.53, 0.60 },
+}
+-- Eckwinkel beim Zielen
+local TARGET_COLOR = {
+    fire = { 1.00, 0.55, 0.24 }, frost = { 0.47, 0.82, 1.00 }, chain = { 1.00, 0.92, 0.43 }, bomb = { 1.00, 0.75, 0.35 },
+}
+local DRAG_COLOR = { 0.45, 1.00, 0.55 }
+
+-- Wirkungen: Bild, Überblendung, höchstens so viele zugleich
+local FX = {
+    shard = { "aj_fx_shard", "BLEND", 36 },
+    fire  = { "aj_fx_fire",  "ADD",   5 },
+    frost = { "aj_fx_frost", "ADD",   1 },
+    bolt  = { "aj_fx_bolt",  "ADD",   12 },
+    blast = { "aj_fx_blast", "BLEND", 1 },
+    beam  = { "aj_fx_beam",  "ADD",   3 },
+}
+local PRELOAD = { "aj_jeweler_happy", "aj_jeweler_shocked", "aj_ice", "aj_ice_cracked", "aj_stone", "aj_cage", "aj_gem_wild",
+    "aj_select", "aj_target", "aj_sparkle" }
 
 -- ============================================================
 -- STATE
@@ -144,9 +88,6 @@ R.frame          = nil
 R._canvas        = nil
 R._fieldFrame    = nil
 R._controlsFrame = nil
-R._bgTex         = nil
-R._borderFrame   = nil
-R._borderTex     = nil
 R._logoTex       = nil
 R._timerCheckbox = nil
 R._startBtn      = nil
@@ -154,35 +95,32 @@ R._exitBtn       = nil
 R.state          = "IDLE"
 
 R._board         = nil
-R._cells         = {}
-R._pool          = {}
-R._cellSize      = 40
+R._slots         = {}     -- fester Vorrat, höchstens 64 Felder
+R._cells         = {}     -- [Zeile][Spalte] → Eintrag aus _slots
+R._cellSize      = 49
 R._cols          = 0
 R._rows          = 0
 R._selected      = nil
 R._drag          = nil
 R._gsRef         = nil
 
-R._targeting     = nil    -- PowerUp-ID im Targeting-Modus
-R._highlighted   = {}     -- aktuell hervorgehobene Zellen
-R._hintCells     = {}     -- Idle-Hilfe: funkelnde Match-Zellen
+R._targeting     = nil    -- gewählte Kraft beim Zielen
+R._aim           = nil    -- Kraft, Feld und Achse, nur während der Engine-Aufruf läuft
+R._highlighted   = {}
+R._hintCells     = {}     -- Zug-Hilfe: funkelnde Felder
 
 R._puButtons     = {}
 R._slotMenu      = nil
+R._fxPool        = {}
+R._fxLive        = {}
 
-local _fxGuard = ArcadiaNexus.TimerGuard.New()
-local _animLoop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AJ_Renderer_AnimLoop")
-local _hintLoop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AJ_Renderer_HintLoop")
-local _dragLoop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AJ_Renderer_DragLoop")
-
-local function StartAnimLoop(tickFn)
-    _animLoop:Stop()
-    _animLoop:Start(tickFn, { maxDt = 0.1 })
-end
-
-local function StopAnimLoop()
-    _animLoop:Stop()
-end
+local _fxGuard     = ArcadiaNexus.TimerGuard.New()
+local _resultGuard = ArcadiaNexus.TimerGuard.New()
+local _moodGuard   = ArcadiaNexus.TimerGuard.New()
+local _stepLoop    = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AJ_Renderer_AnimLoop")
+local _settleLoop  = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AJ_Renderer_SettleLoop")
+local _hintLoop    = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AJ_Renderer_HintLoop")
+local _dragLoop    = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AJ_Renderer_DragLoop")
 
 local function Loc()
     return ArcadiaNexus.GetLocaleTable("AZEROTHJEWELS")
@@ -191,6 +129,31 @@ end
 local function Logic()
     return ArcadiaNexus.AJ_Logic
 end
+
+local function SetArt(tex, name) tex:SetTexture(ASSETS .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    if name then SetArt(tex, name) end
+    return tex
+end
+
+local function Label(parent, size, flags)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetFont(FONT, size, flags or "")
+    return fs
+end
+
+local function GemArt(gemType)
+    return gemType == Logic().WILD and "aj_gem_wild" or GEM_ART[gemType]
+end
+
+local function ParseKey(key)
+    local r, c = key:match("(%d+),(%d+)")
+    return tonumber(r), tonumber(c)
+end
+
+function R:_CellAt(r, c) return self._cells[r] and self._cells[r][c] end
 
 function R:_ReducedMotion()
     local S = ArcadiaNexus.AJ_Settings
@@ -203,23 +166,26 @@ function R:_ImpactFxEnabled()
     return not S or S:Get("impactFx") ~= false
 end
 
-function R:_RestoreBoardPoint()
-    local board = self._board
-    if not board or not self._fieldFrame then return end
-    board:ClearAllPoints()
-    board:SetPoint("CENTER", self._fieldFrame, "CENTER", 0, 0)
+-- ============================================================
+-- FLIEGENDE PUNKTE UND BILDRUCK
+-- ============================================================
+function R:_PlaceArea(ox, oy)
+    local area = self._boardArea
+    if not area then return end
+    area:ClearAllPoints()
+    area:SetPoint("TOPLEFT", self._fieldFrame, "TOPLEFT", CFG.board_x + (ox or 0), -CFG.board_y + (oy or 0))
 end
 
 function R:_StopImpactFx()
     self._shakeT = 0
     self._shakeAmp = 0
-    self:_RestoreBoardPoint()
+    self:_PlaceArea()
     for _, fs in ipairs(self._floatPool or {}) do
         fs:Hide()
         fs._live = false
     end
     if self._impactWatch then
-        self._impactWatch:SetScript("OnUpdate", nil)
+        ArcadiaNexus.GameLoop.StopAnimation(self._impactWatch)
     end
 end
 
@@ -231,9 +197,10 @@ function R:_EnsureImpactWatch()
     else
         self._impactWatch:SetParent(board)
     end
-    self._impactWatch:SetScript("OnUpdate", function(_, dt)
+    -- Takt über GameLoop.Animate (PLAN_AUDIT_2026-11-22, G-06); _TickImpact stoppt ihn, wenn nichts mehr läuft.
+    ArcadiaNexus.GameLoop.Animate(self._impactWatch, function(dt)
         R:_TickImpact(dt or 0.016)
-    end)
+    end, { maxDt = 0.25 })
 end
 
 function R:_TickImpact(dt)
@@ -244,17 +211,13 @@ function R:_TickImpact(dt)
         if self._shakeT <= 0 then
             self._shakeT = 0
             self._shakeAmp = 0
-            self:_RestoreBoardPoint()
+            self:_PlaceArea()
         else
             local t = self._shakeT
             local amp = (self._shakeAmp or 0) * (t / 0.16)
             local ox = math.sin(t * 62) * amp
             local oy = math.cos(t * 51) * amp * 0.55
-            local board = self._board
-            if board and self._fieldFrame then
-                board:ClearAllPoints()
-                board:SetPoint("CENTER", self._fieldFrame, "CENTER", ox, oy)
-            end
+            self:_PlaceArea(ox, oy)
         end
     end
     for _, fs in ipairs(self._floatPool or {}) do
@@ -274,8 +237,8 @@ function R:_TickImpact(dt)
         end
     end
     if not active and self._impactWatch then
-        self._impactWatch:SetScript("OnUpdate", nil)
-        self:_RestoreBoardPoint()
+        ArcadiaNexus.GameLoop.StopAnimation(self._impactWatch)
+        self:_PlaceArea()
     end
 end
 
@@ -283,19 +246,14 @@ function R:_MatchCentroid(keys)
     local n, sr, sc = 0, 0, 0
     if keys then
         for key in pairs(keys) do
-            local r, c = key:match("(%d+),(%d+)")
-            r, c = tonumber(r), tonumber(c)
+            local r, c = ParseKey(key)
             if r and c then
                 sr, sc, n = sr + r, sc + c, n + 1
             end
         end
     end
-    local cs = self._cellSize or 32
-    if n == 0 then
-        local bw = (self._board and self._board:GetWidth()) or 160
-        return bw * 0.5, -bw * 0.5
-    end
-    return (sc / n - 0.5) * cs, -(sr / n - 0.5) * cs
+    if n == 0 then return self._board:GetWidth() / 2, -self._board:GetHeight() / 2 end
+    return self:_CellCenter(sr / n, sc / n)
 end
 
 function R:_SpawnFloatScore(gained, combo, keys)
@@ -312,14 +270,13 @@ function R:_SpawnFloatScore(gained, combo, keys)
         if #self._floatPool >= 8 then
             fs = self._floatPool[1]
         else
-            fs = self._board:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+            fs = self._textFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
             self._floatPool[#self._floatPool + 1] = fs
         end
     end
     local Format = ArcadiaNexus.Format
     local x, y = self:_MatchCentroid(keys)
     fs._live, fs._t, fs._x, fs._y = true, 0, x, y
-    fs:SetParent(self._board)
     fs:SetText("+" .. (Format and Format.Score(gained) or tostring(gained)))
     if (combo or 1) >= 3 then
         fs:SetTextColor(1, 0.55, 0.15)
@@ -349,112 +306,308 @@ function R:ShowImpactFx(gained, combo, keys)
 end
 
 -- ============================================================
--- GEM-VISUAL – nur Custom-TGAs
+-- WIRKUNGEN – laufen neben den Schritten, sperren nichts
 -- ============================================================
-local function ApplyGemVisual(tex, gemType)
-    tex:SetTexture(nil)
-    tex:SetTexCoord(0, 1, 0, 1)
-    tex:SetVertexColor(1, 1, 1, 1)
-    local L = Logic()
-    if gemType == L.WILD then
-        -- Wildcard: weißer Kristall mit goldenem Schimmer
-        tex:SetTexture(AJ_GEM_TEXTURES[6])
-        tex:SetVertexColor(1, 0.82, 0.25, 1)
-    elseif AJ_GEM_TEXTURES[gemType] then
-        tex:SetTexture(AJ_GEM_TEXTURES[gemType])
+--- Legt ein Bild aus dem Vorrat an und zeichnet es über draw(tex, u) mit u von 0 bis 1. Ist der Vorrat leer, entfällt es.
+function R:_StartFx(kind, delay, dur, draw)
+    local def, pool = FX[kind], self._fxPool[kind] or {}
+    self._fxPool[kind] = pool
+    local tex
+    for _, t in ipairs(pool) do
+        if not t._live then tex = t; break end
+    end
+    if not tex then
+        if #pool >= def[3] then return false end
+        if kind == "bolt" then
+            tex = self._fxFrame:CreateLine(nil, "ARTWORK")
+            SetArt(tex, def[1])
+        else
+            tex = Art(self._fxFrame, "ARTWORK", def[1])
+        end
+        tex:SetBlendMode(def[2])
+        pool[#pool + 1] = tex
+    end
+    tex._live = true
+    tex:Hide()
+    self._fxLive[#self._fxLive + 1] = { tex = tex, t = -delay, dur = dur, draw = draw }
+    if #self._fxLive == 1 then
+        ArcadiaNexus.GameLoop.Animate(self._fxFrame, function(dt) return R:_TickFx(dt) end)
+    end
+    return true
+end
+
+function R:_TickFx(dt)
+    local live = self._fxLive
+    for i = #live, 1, -1 do
+        local fx = live[i]
+        fx.t = fx.t + dt
+        if fx.t >= fx.dur then
+            fx.tex:Hide()
+            fx.tex._live = false
+            table.remove(live, i)
+        elseif fx.t >= 0 then
+            fx.draw(fx.tex, fx.t / fx.dur)
+            fx.tex:Show()
+        end
+    end
+    return #live > 0
+end
+
+function R:_StopFx()
+    for _, fx in ipairs(self._fxLive) do
+        fx.tex:Hide()
+        fx.tex._live = false
+    end
+    self._fxLive = {}
+    if self._fxFrame then ArcadiaNexus.GameLoop.StopAnimation(self._fxFrame) end
+end
+
+--- Mitte eines Felds, ab der Ecke oben links des Bretts
+function R:_CellCenter(r, c)
+    local cs = self._cellSize
+    return (c - 0.5) * cs, -(r - 0.5) * cs
+end
+
+--- Drei Splitter in der Farbe des Steins. Sind schon zu viele unterwegs, springt er ohne Splitter.
+function R:_SpawnShards(cell, color)
+    local free = FX.shard[3]
+    for _, tex in ipairs(self._fxPool.shard or {}) do
+        if tex._live then free = free - 1 end
+    end
+    if free < 3 or not color then return end
+    local board, cs = self._board, self._cellSize
+    local x, y = self:_CellCenter(cell._row, cell._col)
+    self._shardTurn = ((self._shardTurn or 0) + 1.7) % (2 * math.pi)
+    for i = 1, 3 do
+        local a = self._shardTurn + i * 2 * math.pi / 3
+        local speed = cs * (1.7 + 0.35 * i)
+        local vx, vy, size = math.cos(a) * speed, math.sin(a) * speed + cs, cs * (0.30 + 0.05 * i)
+        self:_StartFx("shard", 0, CFG.shard_t, function(tex, u)
+            local t = u * CFG.shard_t
+            tex:SetSize(size, size)
+            tex:SetVertexColor(color[1], color[2], color[3])
+            tex:SetRotation(a + 6 * t)
+            tex:SetAlpha(1 - u * u)
+            tex:SetPoint("CENTER", board, "TOPLEFT", x + vx * t, y + vy * t - 9 * cs * t * t)
+        end)
     end
 end
 
--- ============================================================
--- CELL-FRAME / POOL
--- ============================================================
-local function MakeCell(parent, size)
-    local f = CreateFrame("Button", nil, parent, "BackdropTemplate")
-    f:SetSize(size, size)
-    f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    f:RegisterForDrag("LeftButton")
-    f:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Buttons\\WHITE8X8",
-        tile = false, edgeSize = 1,
-        insets = { left=1, right=1, top=1, bottom=1 },
-    })
-    f:SetBackdropColor(0.10, 0.10, 0.14, 0.35)
-    f:SetBackdropBorderColor(0.22, 0.22, 0.28, 1)
-
-    local tex = f:CreateTexture(nil, "ARTWORK")
-    tex:SetPoint("TOPLEFT",     f, "TOPLEFT",     2, -2)
-    tex:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2,  2)
-    f._tex = tex
-
-    -- Eis-Überzug
-    local ice = f:CreateTexture(nil, "OVERLAY", nil, 1)
-    ice:SetAllPoints(f)
-    ice:SetTexture(AJ_OB_TEXTURES.ICE)
-    ice:SetVertexColor(1, 1, 1, 0)
-    f._ice = ice
-
-    -- Auswahl-/Highlight-Glow
-    local glow = f:CreateTexture(nil, "OVERLAY", nil, 2)
-    glow:SetAllPoints(f)
-    glow:SetTexture("Interface\\Buttons\\WHITE8X8")
-    glow:SetVertexColor(1, 0.9, 0.1, 0)
-    glow:SetBlendMode("ADD")
-    f._glow = glow
-
-    f:Hide()
-    return f
+--- Ein Bild, das an einer Stelle aufgeht und verblasst
+function R:_Burst(kind, x, y, size, delay)
+    self:_StartFx(kind, delay, CFG.power_t - delay, function(tex, u)
+        local px = size * (0.55 + 0.45 * u * (2 - u))
+        tex:SetSize(px, px)
+        tex:SetAlpha(u < 0.35 and 1 or (1 - u) / 0.65)
+        tex:SetPoint("CENTER", self._board, "TOPLEFT", x, y)
+    end)
 end
 
-local function AcquireCell(parent, size)
-    local f
-    if #R._pool > 0 then
-        f = table.remove(R._pool)
-        f:SetParent(parent)
-        f:SetSize(size, size)
-    else
-        f = MakeCell(parent, size)
+local POWER_FX = {}
+
+function POWER_FX.fire(self, aim)
+    for i, d in ipairs({ { 0, 0 }, { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }) do
+        if self:_CellAt(aim.row + d[1], aim.col + d[2]) then
+            local x, y = self:_CellCenter(aim.row + d[1], aim.col + d[2])
+            self:_Burst("fire", x, y, self._cellSize * 1.4, i == 1 and 0 or 0.05)
+        end
     end
-    f._tex:SetVertexColor(1, 1, 1, 1)
-    f._tex:SetAlpha(1)
-    f._ice:SetTexture(AJ_OB_TEXTURES.ICE)
-    f._ice:SetVertexColor(1, 1, 1, 0)
-    f._glow:SetVertexColor(1, 0.9, 0.1, 0)
-    f:SetAlpha(1)
-    f:SetScale(1)
-    f:SetScript("OnClick", nil)
-    f:SetScript("OnMouseDown", nil)
-    f:SetScript("OnMouseUp", nil)
-    f:SetScript("OnDragStart", nil)
-    f:SetScript("OnDragStop", nil)
-    f:SetScript("OnEnter", nil)
-    f:SetScript("OnLeave", nil)
-    if f.animTick then f.animTick:SetScript("OnUpdate", nil); f.animTick = nil end
-    f:Show()
-    return f
 end
 
-local function ReleaseCell(f)
-    f:Hide()
-    local poolRoot = ArcadiaNexus.UI and ArcadiaNexus.UI.FramePool and ArcadiaNexus.UI.FramePool.GetRoot
-        and ArcadiaNexus.UI.FramePool.GetRoot()
-    if poolRoot then
-        f:SetParent(poolRoot)
+function POWER_FX.bomb(self, aim)
+    local x, y = self:_CellCenter(aim.row, aim.col)
+    self:_Burst("blast", x, y, self._cellSize * 4, 0)
+end
+
+-- Der Reifstreifen läuft von links nach rechts (bei Spalten von oben nach unten) auf und verblasst dann.
+function POWER_FX.frost(self, aim)
+    local cs, board = self._cellSize, self._board
+    local column = aim.axis == "col"
+    local long, wide = cs * (column and self._rows or self._cols), cs * 1.6
+    local x, y = self:_CellCenter(aim.row, aim.col)
+    self:_StartFx("frost", 0, CFG.power_t, function(tex, u)
+        local run = math.min(1, math.max(0.05, u / 0.4))
+        if column then
+            tex:SetTexCoord(0, 1, run, 1, 0, 0, run, 0)          -- Bild um 90 Grad gedreht: links liegt oben
+            tex:SetSize(wide, long * run)
+            tex:SetPoint("TOPLEFT", board, "TOPLEFT", x - wide / 2, 0)
+        else
+            tex:SetTexCoord(0, run, 0, 1)
+            tex:SetSize(long * run, wide)
+            tex:SetPoint("TOPLEFT", board, "TOPLEFT", 0, y + wide / 2)
+        end
+        tex:SetAlpha(u < 0.45 and 1 or (1 - u) / 0.55)
+    end)
+end
+
+-- Der Blitz springt vom gewählten Stein immer zum nächstgelegenen, der noch fehlt.
+function POWER_FX.chain(self, aim, keys)
+    local open = {}
+    for key in pairs(keys) do
+        local r, c = ParseKey(key)
+        if not (r == aim.row and c == aim.col) then open[#open + 1] = { r, c } end
     end
-    f:SetScale(1)
-    f:SetAlpha(1)
-    f:SetScript("OnClick", nil)
-    f:SetScript("OnMouseDown", nil)
-    f:SetScript("OnMouseUp", nil)
-    f:SetScript("OnDragStart", nil)
-    f:SetScript("OnDragStop", nil)
-    f:SetScript("OnEnter", nil)
-    f:SetScript("OnLeave", nil)
-    if f._tex  then f._tex:SetTexture(nil); f._tex:SetAlpha(1); f._tex:SetVertexColor(1,1,1,1) end
-    if f._ice  then f._ice:SetTexture(AJ_OB_TEXTURES.ICE); f._ice:SetVertexColor(1, 1, 1, 0) end
-    if f._glow then f._glow:SetVertexColor(1, 0.9, 0.1, 0) end
-    if f.animTick then f.animTick:SetScript("OnUpdate", nil); f.animTick = nil end
-    table.insert(R._pool, f)
+    table.sort(open, function(a, b)
+        if a[1] ~= b[1] then return a[1] < b[1] end
+        return a[2] < b[2]
+    end)
+    local hops, r, c = math.min(#open, FX.bolt[3]), aim.row, aim.col
+    for i = 1, hops do
+        local best, dist
+        for k, rc in ipairs(open) do
+            local d = (rc[1] - r) ^ 2 + (rc[2] - c) ^ 2
+            if not dist or d < dist then best, dist = k, d end
+        end
+        local nextCell = table.remove(open, best)
+        local x1, y1 = self:_CellCenter(r, c)
+        local x2, y2 = self:_CellCenter(nextCell[1], nextCell[2])
+        local delay = 0.2 * (i - 1) / hops
+        self:_StartFx("bolt", delay, CFG.power_t - delay, function(line, u)
+            line:SetThickness(self._cellSize * 0.9)
+            line:SetStartPoint("TOPLEFT", self._board, x1, y1)
+            line:SetEndPoint("TOPLEFT", self._board, x2, y2)
+            line:SetAlpha(1 - u * u)
+        end)
+        r, c = nextCell[1], nextCell[2]
+    end
+end
+
+--- Lichtstrahl vom oberen Rand der Öffnung bis zum Feld
+function R:_Beam(r, c)
+    local cs, x, y = self._cellSize, self:_CellCenter(r, c)
+    local top, bottom = CFG.board_y, y - cs / 2
+    self:_StartFx("beam", 0, CFG.power_t, function(tex, u)
+        tex:SetSize(cs * 1.3 * (0.4 + 0.6 * math.sin(math.min(1, u * 2.5) * math.pi / 2)), top - bottom)
+        tex:SetPoint("TOP", self._board, "TOPLEFT", x, top)
+        tex:SetAlpha(u < 0.5 and 1 or (1 - u) * 2)
+    end)
+end
+
+-- ============================================================
+-- FELDER
+-- ============================================================
+--- Stein im Feld: Versatz ab der Mulde und Größe um die eigene Mitte
+function R:_PlaceGem(cell, dx, dy, scale)
+    local x, y = self:_CellCenter(cell._row, cell._col)
+    local size = self._cellSize * CFG.gem * (scale or 1)
+    cell._gem:SetSize(size, size)
+    cell._gem:SetPoint("CENTER", self._board, "TOPLEFT", x + (dx or 0), y + (dy or 0))
+end
+
+local function SetGem(cell, gemType)
+    cell._type = gemType
+    if not gemType then
+        cell._gem:Hide()
+        cell._flash:Hide()
+        return
+    end
+    local art = GemArt(gemType)
+    if cell._art ~= art then
+        cell._art = art
+        SetArt(cell._gem, art)
+        SetArt(cell._flash, art)
+    end
+    cell._gem:SetAlpha(1)
+    cell._gem:Show()
+end
+
+local function SetCover(cell, ob)
+    cell._ob = ob
+    if ob then
+        SetArt(cell._cover, OB_ART[ob])
+        cell._cover:SetAlpha(1)
+    end
+    cell._cover:SetShown(ob ~= nil)
+    cell._gem:SetDrawLayer("ARTWORK", ob == "ICE" and 1 or 0)     -- fallende Steine gleiten hinter dem eingefrorenen durch
+end
+
+--- Alle Steine genau in ihre Mulde, auch wenn ein Wackeln oder Nachfedern mittendrin endet
+function R:_SettleGems()
+    for r = 1, self._rows do
+        for c = 1, self._cols do
+            local cell = self:_CellAt(r, c)
+            if cell then
+                self:_PlaceGem(cell)
+                cell._gem:SetAlpha(1)
+                cell._gem:SetDrawLayer("ARTWORK", cell._ob == "ICE" and 1 or 0)
+                cell._flash:Hide()
+            end
+        end
+    end
+end
+
+--- Ein Schritt, auf den die Engine wartet. Ein laufender wird vorher sauber beendet.
+local function StartStep(tickFn)
+    _stepLoop:Stop()
+    _settleLoop:Stop()
+    R:_SettleGems()
+    _stepLoop:Start(tickFn, { maxDt = 0.1 })
+end
+
+function R:_MakeSlot()
+    local board = self._board
+    local cell = CreateFrame("Button", nil, board)
+    cell:SetFrameLevel(board:GetFrameLevel() + 1)
+    cell:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    cell:RegisterForDrag("LeftButton")
+    Art(cell, "BACKGROUND", "aj_cell"):SetAllPoints(cell)
+
+    cell._gem = Art(self._gemLayer, "ARTWORK")
+    cell._flash = Art(self._gemLayer, "OVERLAY")
+    cell._flash:SetAllPoints(cell._gem)
+    cell._flash:SetBlendMode("ADD")
+    cell._cover = Art(self._markLayer, "ARTWORK", nil, 0)
+    cell._select = Art(self._markLayer, "ARTWORK", "aj_select", 1)
+    cell._target = Art(self._markLayer, "ARTWORK", "aj_target", 2)
+    cell._target:SetBlendMode("ADD")
+    for _, tex in ipairs({ cell._cover, cell._select, cell._target }) do tex:SetAllPoints(cell) end
+    cell._spark = Art(self._markLayer, "OVERLAY", "aj_sparkle")
+    cell._spark:SetBlendMode("ADD")
+
+    cell:SetScript("OnMouseDown", function(_, mouseButton)
+        if mouseButton == "LeftButton" then R._skipClick = false end
+    end)
+    cell:SetScript("OnDragStart", function(btn)
+        if R._targeting then return end
+        R:_BeginGemDrag(btn._row, btn._col)
+    end)
+    cell:SetScript("OnDragStop", function() R:_FinishGemDrag() end)
+    cell:SetScript("OnClick", function(btn, mouseButton)
+        if R._skipClick then
+            R._skipClick = false
+            return
+        end
+        if R._drag then return end
+        local E = ArcadiaNexus.AJ_Engine
+        if not E then return end
+        local shift = IsShiftKeyDown()
+        -- Die Engine nennt beim Entfernen die Kraft nicht. Sie ruft AnimatePowerUpRemoval noch in diesem Aufruf auf.
+        if R._targeting and mouseButton ~= "RightButton" then
+            R._aim = { id = R._targeting, row = btn._row, col = btn._col, axis = shift and "col" or "row" }
+        end
+        E:OnCellClick(btn._row, btn._col, mouseButton, shift)
+        R._aim = nil
+    end)
+    cell:SetScript("OnEnter", function(btn)
+        if R._drag then
+            R:_ShowDragHover(btn._row, btn._col)
+            return
+        end
+        R:_ShowTargetPreview(btn._row, btn._col)
+    end)
+    cell:SetScript("OnLeave", function()
+        if R._targeting then R:_ClearHighlights() end
+    end)
+    return cell
+end
+
+local function HideSlot(cell)
+    cell:Hide()
+    SetGem(cell, nil)
+    SetCover(cell, nil)
+    cell._select:Hide()
+    cell._target:Hide()
+    cell._spark:Hide()
 end
 
 -- ============================================================
@@ -464,12 +617,11 @@ function R:Init()
     self:_CreateMainFrame()
     if not self.frame then return end
     self:_CreateFieldFrame()
-    self:_CreateBackground()
-    self:_CreateBorder()
-    self:_CreateLogo()
     self:_CreateBoard()
+    self:_CreateBorder()
     self:_CreateHUD()
     self:_CreatePowerUpBar()
+    self:_CreateFigure()
     self:_CreateSlotMenu()
     self:_CreateLevelMap()
     self:_CreateControls()
@@ -479,14 +631,14 @@ end
 
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
 
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
         outerName = "ArcadiaNexus_AJ_Container",
-        designW   = 600,
-        designH   = 498,
+        designW   = CFG.canvas_w,
+        designH   = CFG.canvas_h,
     })
     local f = viewport.outer
     f:Hide()
@@ -503,78 +655,90 @@ function R:_CreateMainFrame()
         if R.state == "MENU" or R.state == "MAP" then
             R:EnterIdleState()
         end
+        if R.state == "IDLE" then R:_ResetMood() end
     end)
 end
 
 function R:_CreateFieldFrame()
     if self._fieldFrame then return end
-    local ff = CreateFrame("Frame", nil, self._canvas, "BackdropTemplate")
-    ff:SetSize(CFG.board_size + 16, CFG.board_size + 16)
-    ff:SetPoint("CENTER", self._canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    ff:SetBackdrop({
-        bgFile   = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = false, edgeSize = 2,
-        insets = { left = 2, right = 2, top = 2, bottom = 2 },
-    })
-    ff:SetBackdropColor(0.07, 0.07, 0.10, 0)
-    ff:SetBackdropBorderColor(0.55, 0.45, 0.18, 0)
-    self._fieldFrame = ff
-end
+    local field = CreateFrame("Frame", nil, self._canvas)
+    field:SetSize(CFG.field_w, CFG.field_h)
+    field:SetPoint("TOPLEFT", self._canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    self._fieldFrame = field
 
-function R:_CreateBackground()
-    local ff  = self._fieldFrame
-    local tex = ff:CreateTexture(nil, "BACKGROUND", nil, -1)
-    tex:SetTexture(ASSETS .. "background\\background_aj")
-    tex:SetSize(CFG.bg_w, CFG.bg_h)
-    tex:SetPoint("CENTER", ff, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    tex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = tex
-end
-
--- Border-Frame: eigener Frame eine Ebene über _fieldFrame (Muster GoblinBlast).
--- Da OVERLAY-Texturen am FrameLevel des Frames hängen, braucht der Border
--- einen eigenen Frame mit explizit höherem FrameLevel.
-function R:_CreateBorder()
-    local ff = self._fieldFrame
-    local borderFrame = CreateFrame("Frame", nil, self._canvas)
-    borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    borderFrame:SetPoint("CENTER", ff, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    borderFrame:SetFrameLevel(ff:GetFrameLevel() + 10)
-
-    local tex = borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetTexture(ASSETS .. "border\\aj_border")
-    tex:SetAllPoints(borderFrame)
-
-    self._borderFrame = borderFrame
-    self._borderTex   = tex
-
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateGoldGridFrame then
-        self._goldGrid = UI.CreateGoldGridFrame(self._canvas, ff)
+    -- Vorab laden: Die Bilder liegen einmal verdeckt hinter der deckenden Werkstatt, so wartet kein Wechsel auf eine Datei.
+    local names = {}
+    for _, name in ipairs(PRELOAD) do names[#names + 1] = name end
+    for _, name in ipairs(GEM_ART) do names[#names + 1] = name end
+    for _, def in pairs(FX) do names[#names + 1] = def[1] end
+    for _, name in ipairs(names) do
+        local tex = Art(field, "BACKGROUND", name, -8)
+        tex:SetSize(64, 64)
+        tex:SetPoint("CENTER", field, "CENTER", 0, 0)
     end
+    Art(field, "BACKGROUND", "aj_workshop", 0):SetAllPoints(field)
+
+    self._logoTex = ArcadiaNexus.UI.CreateGameLogo(field, LOGO, {
+        w = CFG.logo, h = CFG.logo, x = CFG.board_x + CFG.board / 2 - CFG.field_w / 2,
+        y = CFG.field_h / 2 - CFG.board_y - CFG.board / 2,
+    })
 end
 
-function R:_CreateLogo()
-    local UI = ArcadiaNexus.UI
-    self._logoTex = UI.CreateGameLogo(
-        self._fieldFrame,
-        ASSETS .. "logo\\aj_logo",
-        {
-            w     = CFG.logo_w,
-            h     = CFG.logo_h,
-            x     = CFG.logo_ofs_x,
-            y     = CFG.logo_ofs_y,
-            alpha = CFG.logo_alpha,
-        }
-    )
-end
-
+--- Das Kästchen schneidet am Rand ab, neue Steine kommen darum unter der Kante hervor. Beschnitten werden nur Kind-Rahmen.
 function R:_CreateBoard()
-    local board = CreateFrame("Frame", nil, self._fieldFrame)
-    board:SetSize(CFG.board_size, CFG.board_size)
-    board:SetPoint("CENTER", self._fieldFrame, "CENTER", 0, 0)
+    if self._board then return end
+    local field = self._fieldFrame
+    local level = field:GetFrameLevel()
+    local function Layer(parent, lift)
+        local f = CreateFrame("Frame", nil, parent)
+        f:SetFrameLevel(level + lift)
+        return f
+    end
+
+    local area = Layer(field, 1)
+    area:SetSize(CFG.board, CFG.board)
+    self._boardArea = area
+    self:_PlaceArea()
+
+    local clip = Layer(area, 1)
+    clip:SetAllPoints(area)
+    clip:SetClipsChildren(true)
+
+    local board = Layer(clip, 2)
+    board:SetSize(CFG.board, CFG.board)
+    board:SetPoint("CENTER", area, "CENTER", 0, 0)
     self._board = board
+    self._gemLayer = Layer(board, 4)
+    self._gemLayer:SetAllPoints(board)
+    self._markLayer = Layer(board, 5)
+    self._markLayer:SetAllPoints(board)
+
+    -- Wirkungen und fliegende Punkte dürfen über das Kästchen hinaus
+    self._fxFrame = Layer(field, 8)
+    self._fxFrame:SetAllPoints(field)
+    self._textFrame = Layer(field, 9)
+    self._textFrame:SetAllPoints(field)
+end
+
+--- Gemalter Rahmen um das ganze Fenster. Die zweizeilige Kopfzeile steht auf dem dunklen Feld im oberen Band.
+function R:_CreateBorder()
+    if self._borderFrame then return end
+    local canvas = self._canvas
+    local bf = CreateFrame("Frame", nil, canvas)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+    bf:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 12)
+    self._borderFrame = bf
+
+    Art(bf, "ARTWORK", "aj_frame"):SetAllPoints(bf)
+
+    self._headFS = Label(bf, 13)
+    self._headFS:SetPoint("CENTER", canvas, "CENTER", 0, CFG.head_y)
+    self._headFS:SetTextColor(0.941, 0.851, 0.627)
+    self._hintFS = Label(bf, 11)
+    self._hintFS:SetPoint("CENTER", canvas, "CENTER", 0, CFG.hint_y)
+    self._hintFS:SetTextColor(0.80, 0.77, 0.68)
+    for _, fs in ipairs({ self._headFS, self._hintFS }) do fs:SetWidth(CFG.field_w) end
 end
 
 -- ESC bricht Targeting ab (nur im Targeting-Modus aktiv)
@@ -582,329 +746,292 @@ function R:_CreateKeyFrame()
     local kf = CreateFrame("Frame", nil, self._canvas)
     kf:SetAllPoints(self._canvas)
     kf:EnableKeyboard(false)
+    ArcadiaNexus.UI.SetKeyPropagation(kf, true)   -- gleich beim Kampfwächter anmelden (N-041)
     kf:SetScript("OnKeyDown", function(frame, key)
+        if ArcadiaNexus.UI.DialogTakesKey(frame, key) then return end
         if key == "ESCAPE" and R._targeting then
-            frame:SetPropagateKeyboardInput(false)
+            ArcadiaNexus.UI.SetKeyPropagation(frame, false)
             local E = ArcadiaNexus.AJ_Engine
             if E then E:CancelTargeting() end
         else
-            frame:SetPropagateKeyboardInput(true)
+            ArcadiaNexus.UI.SetKeyPropagation(frame, true)
         end
     end)
     self._keyFrame = kf
 end
 
 -- ============================================================
--- HUD
+-- JUWELIER
 -- ============================================================
+function R:_CreateFigure()
+    if self._figureFrame then return end
+    local field = self._fieldFrame
+    local f = CreateFrame("Frame", nil, field)
+    f:SetSize(CFG.figure, CFG.figure)
+    f:SetPoint("TOPLEFT", field, "TOPLEFT", CFG.figure_x, -CFG.figure_y)
+    f:SetFrameLevel(field:GetFrameLevel() + 2)
+    self._figureFrame = f
+    self._figure = Art(f, "ARTWORK")
+    self._figure:SetAllPoints(f)
+    self:_UpdateMood()
+end
+
+--- Ausgang des Levels vor Begeisterung über eine Kombo vor knappen Zügen oder knapper Zeit, sonst prüfend.
+function R:_UpdateMood()
+    local mood = self._endMood or self._cheer and "happy" or self._late and "shocked" or "check"
+    if not self._figure or mood == self._mood then return end
+    self._mood = mood
+    SetArt(self._figure, "aj_jeweler_" .. mood)
+end
+
+function R:_ResetMood()
+    _moodGuard:Cancel()
+    self._endMood, self._cheer, self._late = nil, nil, nil
+    self:_UpdateMood()
+end
+
+function R:_Cheer()
+    _moodGuard:Cancel()
+    self._cheer = true
+    self:_UpdateMood()
+    _moodGuard:After(CFG.cheer_t, function()
+        R._cheer = nil
+        R:_UpdateMood()
+    end)
+end
+
+-- ============================================================
+-- KOPFZEILE, SCHILDER, ZIELLEISTE
+-- ============================================================
+local SIGN = { 0.941, 0.851, 0.627 }
+
 function R:_CreateHUD()
-    local f = self._canvas
-    local L = Loc()
-    local UI = ArcadiaNexus.UI
-    if not f or not UI or not UI.CreateHudStatBox then return end
+    local field = self._fieldFrame
+    if self._goalFrame then return end
 
-    self._levelBox, self._levelFS = UI.CreateHudStatBox(f, {
-        w = CFG.hud_level_w, h = CFG.hud_level_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_level_x, y = CFG.hud_level_y,
-        alpha = CFG.hud_level_alpha,
-        text = (L["lbl_level"] or "Level") .. ": --",
-        shown = false,
-    })
-    self._scoreBox, self._scoreFS = UI.CreateHudStatBox(f, {
-        w = CFG.hud_score_w, h = CFG.hud_score_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_score_x, y = CFG.hud_score_y,
-        alpha = CFG.hud_score_alpha,
-        text = (L["lbl_score"] or "Punkte") .. ": --",
-        shown = false,
-    })
-    self._movesBox, self._movesFS = UI.CreateHudStatBox(f, {
-        w = CFG.hud_moves_w, h = CFG.hud_moves_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_moves_x, y = CFG.hud_moves_y,
-        alpha = CFG.hud_moves_alpha,
-        text = (L["lbl_moves"] or "Züge") .. ": --",
-        shown = false,
-    })
-    self._timeBox, self._timeFS = UI.CreateHudStatBox(f, {
-        w = CFG.hud_time_w, h = CFG.hud_time_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_time_x, y = CFG.hud_time_y,
-        alpha = CFG.hud_time_alpha,
-        text = (L["lbl_time"] or "Zeit") .. ": --",
-        shown = false,
-    })
-    self._bestBox, self._subFS = UI.CreateHudStatBox(f, {
-        w = CFG.hud_best_w, h = CFG.hud_best_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_best_x, y = CFG.hud_best_y,
-        alpha = CFG.hud_best_alpha,
-        text = (L["lbl_highscore"] or "Highscore") .. ": --",
-        shown = false,
-    })
-    self._timeLbl = nil
-    self._levelLbl, self._scoreLbl, self._movesLbl = nil, nil, nil
+    -- Schilder und Zielleiste sind in der Werkstatt gemalt, hier kommt nur die Schrift darauf.
+    local function Sign(y, size)
+        local fs = Label(field, size)
+        fs:SetPoint("CENTER", field, "TOPLEFT", CFG.sign_x, -y)
+        fs:SetTextColor(SIGN[1], SIGN[2], SIGN[3])
+        fs:Hide()
+        return fs
+    end
+    self._movesLbl = Sign(CFG.moves_lbl_y, 11)
+    self._movesFS  = Sign(CFG.moves_y, 24)
+    self._scoreFS  = Sign(CFG.score_y, 13)
+    self._timeFS   = Sign(CFG.time_y, 13)
 
-    -- Ziel-Zeile (unter dem Board)
-    local goalFrame = CreateFrame("Frame", nil, f)
-    goalFrame:SetSize(CFG.board_size, 28)
-    goalFrame:SetPoint("CENTER", f, "CENTER", 0, CFG.goal_y)
-    self._goalFrame = goalFrame
+    local goal = CreateFrame("Frame", nil, field)
+    goal:SetSize(CFG.goal_w, CFG.goal_h)
+    goal:SetPoint("TOPLEFT", field, "TOPLEFT", CFG.goal_x, -CFG.goal_y)
+    goal:SetFrameLevel(field:GetFrameLevel() + 1)
+    goal:Hide()
+    self._goalFrame = goal
 
-    local goalFS = goalFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    goalFS:SetPoint("CENTER", goalFrame, "CENTER", 0, 0)
-    goalFS:SetTextColor(0.9, 0.85, 0.6)
-    self._goalFS = goalFS
+    local function Meter(parent, inset)
+        local bg = parent:CreateTexture(nil, "BACKGROUND")
+        bg:SetTexture(WHITE)
+        bg:SetVertexColor(0.07, 0.05, 0.05, 0.9)
+        bg:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", inset, 3)
+        bg:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -inset, 3)
+        bg:SetHeight(2)
+        local bar = parent:CreateTexture(nil, "ARTWORK")
+        bar:SetTexture(WHITE)
+        bar:SetPoint("BOTTOMLEFT", bg, "BOTTOMLEFT", 0, 0)
+        bar:SetHeight(2)
+        return bar
+    end
 
-    -- Collect-Ziel-Items (Gem-Icon + Zähler + Balken)
+    -- Punkteziel
+    local score = CreateFrame("Frame", nil, goal)
+    score:SetAllPoints(goal)
+    score._fs = Label(score, 12)
+    score._fs:SetPoint("CENTER", score, "CENTER", 0, 2)
+    score._fs:SetTextColor(SIGN[1], SIGN[2], SIGN[3])
+    score._bar = Meter(score, 5)
+    self._goalScore = score
+
+    -- Sammelziele: Stein, Zähler, Balken
     self._goalItems = {}
     for i = 1, 7 do
-        local item = CreateFrame("Frame", nil, goalFrame)
-        item:SetSize(CFG.collect_item_w or 64, 26)
-        local tex = item:CreateTexture(nil, "ARTWORK")
-        tex:SetSize(18, 18)
-        tex:SetPoint("LEFT", item, "LEFT", 0, 2)
-        local fs = item:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        fs:SetPoint("LEFT", tex, "RIGHT", 3, 2)
-        local barBg = item:CreateTexture(nil, "BACKGROUND")
-        barBg:SetTexture("Interface\\Buttons\\WHITE8X8")
-        barBg:SetVertexColor(0.12, 0.12, 0.14, 0.9)
-        barBg:SetPoint("BOTTOMLEFT", item, "BOTTOMLEFT", 0, 1)
-        barBg:SetPoint("BOTTOMRIGHT", item, "BOTTOMRIGHT", 0, 1)
-        barBg:SetHeight(CFG.collect_bar_h or 3)
-        local bar = item:CreateTexture(nil, "ARTWORK")
-        bar:SetTexture("Interface\\Buttons\\WHITE8X8")
-        bar:SetVertexColor(0.85, 0.70, 0.22, 1)
-        bar:SetPoint("BOTTOMLEFT", barBg, "BOTTOMLEFT", 0, 0)
-        bar:SetHeight(CFG.collect_bar_h or 3)
-        bar:SetWidth(1)
-        local flash = item:CreateTexture(nil, "OVERLAY")
-        flash:SetAllPoints(item)
-        flash:SetTexture("Interface\\Buttons\\WHITE8X8")
-        flash:SetVertexColor(1, 0.92, 0.35, 0)
-        item._tex, item._fs, item._bar, item._barBg, item._flash = tex, fs, bar, barBg, flash
+        local item = CreateFrame("Frame", nil, goal)
+        item._tex = Art(item, "ARTWORK")
+        item._tex:SetSize(CFG.goal_icon, CFG.goal_icon)
+        item._tex:SetPoint("LEFT", item, "LEFT", 4, 2)
+        item._flash = Art(item, "OVERLAY")
+        item._flash:SetAllPoints(item._tex)
+        item._flash:SetBlendMode("ADD")
+        item._flash:SetAlpha(0)
+        item._fs = Label(item, 11)
+        item._fs:SetPoint("CENTER", item, "CENTER", 11, 2)
+        item._fs:SetTextColor(SIGN[1], SIGN[2], SIGN[3])
+        item._bar = Meter(item, 5)
         item:Hide()
         self._goalItems[i] = item
     end
 
-    -- Combo
-    local comboFS = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    comboFS:SetPoint("CENTER", f, "CENTER", 0, CFG.combo_y)
-    comboFS:SetTextColor(1, 0.85, 0)
+    local comboFS = Label(self._textFrame, 20, "OUTLINE")
+    comboFS:SetPoint("CENTER", field, "TOPLEFT", CFG.sign_x, -CFG.combo_y)
+    comboFS:SetTextColor(1, 0.84, 0.35)
     comboFS:Hide()
     self._comboFS = comboFS
-
-    -- Hint (IDLE + Spielhinweise)
-    local hintFS = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hintFS:SetPoint("CENTER", f, "CENTER", 0, CFG.goal_y + CFG.hint_ofs_y)
-    hintFS:SetTextColor(0.80, 0.80, 0.70)
-    hintFS:SetJustifyH("CENTER")
-    self._hintFS = hintFS
 end
 
 function R:_SetHudShown(shown)
-    local boxes = {
-        self._levelBox, self._scoreBox, self._movesBox, self._bestBox,
-        self._goalFrame, self._goalPuBox,
-    }
-    for _, w in ipairs(boxes) do
-        if w then if shown then w:Show() else w:Hide() end end
+    for _, w in ipairs({ self._movesLbl, self._movesFS, self._scoreFS, self._timeFS, self._goalFrame }) do
+        w:SetShown(shown)
     end
-    if shown then
-        if self._goldGrid then self._goldGrid:Show() end
-    else
-        if self._timeBox then self._timeBox:Hide() end
-        if self._goldGrid then self._goldGrid:Hide() end
-        if self._comboFS then self._comboFS:Hide() end
-    end
+    if not shown then self:HideCombo() end
+end
+
+function R:_SetHead(text)
+    if self._headFS then self._headFS:SetText(text or "") end
 end
 
 function R:UpdateHUD(gs)
     if not gs then return end
     local L      = Loc()
     local Format = ArcadiaNexus.Format
-    local Levels = ArcadiaNexus.AJ_Levels
-    local E      = ArcadiaNexus.AJ_Engine
 
-    if self._levelFS then
-        local txt
-        if gs.endless then
-            txt = (L["lbl_endless"] or "Endlos") .. ": " .. tostring(gs.endlessWave or 1)
-        else
-            txt = (L["lbl_level"] or "Level") .. ": " .. gs.level .. "/" .. Levels.COUNT
-            if (gs.mapBestStars or 0) > 0 then
-                txt = txt .. "  " .. string.rep("*", gs.mapBestStars)
-            end
-        end
-        self._levelFS:SetText(txt)
-    end
-    if self._scoreFS then
-        self._scoreFS:SetText((L["lbl_score"] or "Punkte") .. ": " .. Format.Score(gs.score))
-    end
-    if self._movesFS then
-        local mv = gs.movesLeft
-        local prefix = (L["lbl_moves"] or "Züge") .. ": "
-        if mv <= 3 then
-            self._movesFS:SetText(prefix .. "|cffff4444" .. mv .. "|r")
-        elseif mv <= 7 then
-            self._movesFS:SetText(prefix .. "|cffffff00" .. mv .. "|r")
-        else
-            self._movesFS:SetText(prefix .. tostring(mv))
+    local head
+    if gs.endless then
+        head = L["lbl_endless"] .. ": " .. tostring(gs.endlessWave or 1)
+    else
+        head = L["lbl_level"] .. " " .. gs.level .. "/" .. ArcadiaNexus.AJ_Levels.COUNT
+        if (gs.mapBestStars or 0) > 0 then
+            head = head .. " " .. string.format(L["slot_stars"], gs.mapBestStars)
         end
     end
-    if gs.timerActive and self._timeFS then
-        if self._timeBox then self._timeBox:Show() end
-        local text, level, r, g, b = Format.SecondsWithUrgency(math.ceil(gs.timeLeft), {
-            warn = 20, crit = 10, padMinutes = false,
-        })
+    self:_SetHead(head .. " · " .. (L["diff_" .. (gs.difficulty or "easy")] or "") .. " · "
+        .. L["lbl_highscore"] .. " " .. Format.Score(gs.highScore or 0))
+
+    local moves = gs.movesLeft
+    self._movesLbl:SetText(L["lbl_moves"])
+    self._movesFS:SetText(tostring(moves))
+    if moves <= 3 then self._movesFS:SetTextColor(1, 0.27, 0.27)
+    elseif moves <= 7 then self._movesFS:SetTextColor(1, 1, 0)
+    else self._movesFS:SetTextColor(1, 0.914, 0.69) end
+
+    self._scoreFS:SetText(L["lbl_score"] .. " " .. Format.Score(gs.score))
+
+    local time = "--"
+    if gs.timerActive then
+        local level, r, g, b
+        time, level, r, g, b = Format.SecondsWithUrgency(math.ceil(gs.timeLeft), { warn = 20, crit = 10, padMinutes = false })
         if level ~= "normal" then
-            text = string.format("|cff%02x%02x%02x%s|r",
-                math.floor(r * 255), math.floor(g * 255), math.floor(b * 255), text)
+            time = string.format("|cff%02x%02x%02x%s|r",
+                math.floor(r * 255), math.floor(g * 255), math.floor(b * 255), time)
         end
-        self._timeFS:SetText((L["lbl_time"] or "Zeit") .. ": " .. text)
-    elseif self._timeBox then
-        self._timeBox:Hide()
     end
-    if self._subFS then
-        self._subFS:SetText(string.format("%s: %s",
-            L["lbl_highscore"], Format.Score(gs.highScore or 0)))
-    end
+    self._timeFS:SetText(L["lbl_time"] .. " " .. time)
 
+    self._late = moves <= 3 or (gs.timerActive and math.ceil(gs.timeLeft) <= 10) or nil
+    self:_UpdateMood()
     self:_UpdateGoalDisplay(gs)
 end
 
-function R:_UpdateGoalDisplay(gs)
-    local L      = Loc()
-    local Format = ArcadiaNexus.Format
+local function SetMeter(bar, width, frac)
+    bar:SetWidth(math.max(1, width * frac))
+    if frac >= 1 then bar:SetVertexColor(0.30, 0.85, 0.40, 1)
+    else bar:SetVertexColor(0.87, 0.70, 0.24, 1) end
+end
 
+function R:_UpdateGoalDisplay(gs)
+    local Format = ArcadiaNexus.Format
     for _, item in ipairs(self._goalItems) do item:Hide() end
+    self._goalScore:SetShown(gs.goalType == "SCORE")
 
     if gs.goalType == "SCORE" then
-        self._goalFS:SetText(string.format(L["goal_score"],
-            Format.Score(gs.score), Format.Score(gs.goalScore or 0)))
-        self._goalFS:Show()
-    else
-        self._goalFS:Hide()
-        local goals = gs.goalCollect or {}
-        local n = #goals
-        local itemW, gap = CFG.collect_item_w or 64, 8
-        local totalW = n * itemW + math.max(0, n - 1) * gap
-        local prev = self._collectShown or {}
-        local shown = {}
-        for i, g in ipairs(goals) do
-            local item = self._goalItems[i]
-            if item then
-                item:ClearAllPoints()
-                item:SetPoint("LEFT", self._goalFrame, "CENTER",
-                    -totalW / 2 + (i - 1) * (itemW + gap), 0)
-                ApplyGemVisual(item._tex, g.gemType)
-                local raw = gs.collected[g.gemType] or 0
-                local have = math.min(raw, g.amount)
-                shown[g.gemType] = raw
-                local frac = (g.amount > 0) and math.min(1, have / g.amount) or 0
-                if item._bar then
-                    local bw = math.max(1, itemW * frac)
-                    item._bar:SetWidth(bw)
-                    if have >= g.amount then
-                        item._bar:SetVertexColor(0.30, 0.85, 0.40, 1)
-                    else
-                        item._bar:SetVertexColor(0.85, 0.70, 0.22, 1)
-                    end
-                end
-                if have >= g.amount then
-                    item._fs:SetText("|cff44ff44" .. have .. "/" .. g.amount .. "|r")
-                else
-                    item._fs:SetText(have .. "/" .. g.amount)
-                end
-                item:Show()
-                if raw > (prev[g.gemType] or 0) then
-                    self:_PulseGoalItem(item)
-                end
-            end
-        end
-        self._collectShown = shown
+        local goal = gs.goalScore or 0
+        self._goalScore._fs:SetText(string.format(Loc()["goal_score"], Format.Score(gs.score), Format.Score(goal)))
+        SetMeter(self._goalScore._bar, CFG.goal_w - 10, goal > 0 and math.min(1, gs.score / goal) or 1)
+        return
     end
+
+    local goals = gs.goalCollect or {}
+    local n = math.min(#goals, #self._goalItems)
+    if n == 0 then return end
+    local w = math.min(CFG.goal_item, math.floor(CFG.goal_w / n))
+    local left = math.floor((CFG.goal_w - n * w) / 2)
+    local prev, shown = self._collectShown or {}, {}
+    for i = 1, n do
+        local g, item = goals[i], self._goalItems[i]
+        local raw = gs.collected[g.gemType] or 0
+        local have = math.min(raw, g.amount)
+        item:SetSize(w, CFG.goal_h)
+        item:SetPoint("TOPLEFT", self._goalFrame, "TOPLEFT", left + (i - 1) * w, 0)
+        SetArt(item._tex, GemArt(g.gemType))
+        SetArt(item._flash, GemArt(g.gemType))
+        item._fs:SetFont(FONT, w >= 65 and 11 or 9, "")
+        item._fs:SetText(have >= g.amount and ("|cff44ff44" .. have .. "/" .. g.amount .. "|r") or (have .. "/" .. g.amount))
+        SetMeter(item._bar, w - 10, g.amount > 0 and have / g.amount or 1)
+        item:Show()
+        shown[g.gemType] = raw
+        if raw > (prev[g.gemType] or 0) then self:_PulseGoalItem(item) end
+    end
+    self._collectShown = shown
 end
 
 function R:_PulseGoalItem(item)
     if self:_ReducedMotion() then return end
-    if not item or not item._flash then return end
-    local elapsed = 0
-    local DUR = 0.40
-    if not item._pulseTick then
-        item._pulseTick = CreateFrame("Frame", nil, item)
-    end
-    item._pulseTick:SetScript("OnUpdate", function(f, dt)
-        elapsed = elapsed + (dt or 0.016)
-        local t = math.min(elapsed / DUR, 1)
-        local a = 0.55 * (1 - t)
-        item._flash:SetVertexColor(1, 0.92, 0.35, a)
-        if t >= 1 then
-            f:SetScript("OnUpdate", nil)
-            item._flash:SetVertexColor(1, 0.92, 0.35, 0)
-        end
+    local t = 0
+    -- Ein neuer Puls ersetzt den laufenden.
+    ArcadiaNexus.GameLoop.Animate(item, function(dt)
+        t = t + dt / 0.40
+        item._flash:SetAlpha(t < 1 and 0.9 * (1 - t) or 0)
+        return t < 1
     end)
 end
 
 -- ============================================================
--- POWERUP-LEISTE (GDD §6.4)
+-- LEISTE DER KRÄFTE
 -- ============================================================
 function R:_CreatePowerUpBar()
-    local f  = self._canvas
-    local PU = ArcadiaNexus.AJ_PowerUps
-    local L  = Loc()
-
-    local bar = CreateFrame("Frame", nil, f)
-    local n = #PU.ORDER
-    bar:SetSize(n * CFG.pu_icon + (n - 1) * CFG.pu_gap, CFG.pu_icon)
-    bar:SetPoint("CENTER", f, "CENTER", 0, CFG.pu_bar_y)
+    if self._puBar then return end
+    local field = self._fieldFrame
+    local bar = CreateFrame("Frame", nil, field)
+    bar:SetAllPoints(field)
+    bar:SetFrameLevel(field:GetFrameLevel() + 2)
+    bar:Hide()
     self._puBar = bar
 
     self._puButtons = {}
-    for i, id in ipairs(PU.ORDER) do
-        local btn = CreateFrame("Button", nil, bar, "BackdropTemplate")
-        btn:SetSize(CFG.pu_icon, CFG.pu_icon)
-        btn:SetPoint("LEFT", bar, "LEFT", (i - 1) * (CFG.pu_icon + CFG.pu_gap), 0)
-        btn:SetBackdrop({
-            edgeFile = "Interface\\Buttons\\WHITE8X8",
-            edgeSize = 2,
-        })
-        btn:SetBackdropBorderColor(0.35, 0.35, 0.40, 1)
+    for i, id in ipairs(ArcadiaNexus.AJ_PowerUps.ORDER) do
+        local btn = CreateFrame("Button", nil, bar)
+        btn:SetSize(CFG.power, CFG.power)
+        btn:SetPoint("TOPLEFT", field, "TOPLEFT", CFG.powers[i][1], -CFG.powers[i][2])
+        btn._puId = id
 
-        local icon = btn:CreateTexture(nil, "ARTWORK")
-        icon:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
-        icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
-        icon:SetTexture(POWERUP_ICONS[id])
-        icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-        icon:SetDesaturated(true)
-        btn._icon = icon
+        btn._glow = Art(btn, "BACKGROUND", "aj_power_glow")
+        btn._glow:SetSize(CFG.power_glow, CFG.power_glow)
+        btn._glow:SetPoint("CENTER", btn, "CENTER", 0, 0)
+        btn._glow:SetBlendMode("ADD")
+        btn._icon = Art(btn, "ARTWORK", "aj_power_" .. id)
+        btn._icon:SetAllPoints(btn)
 
-        -- Fortschrittsring (WoW-Cooldown-Stil, Clockwise-Sweep)
+        -- Ladering: Ein angehaltener Cooldown zeigt den geladenen Teil des Messingrings
         local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
-        cd:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
-        cd:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
+        cd:SetAllPoints(btn)
+        cd:SetSwipeTexture(ASSETS .. "aj_power_ring", 1, 1, 1, 1)
         cd:SetReverse(true)
         cd:SetDrawEdge(false)
+        cd:SetDrawBling(false)
         cd:SetHideCountdownNumbers(true)
         cd:EnableMouse(false)
         btn._cd = cd
 
-        -- Inventar-Zähler
-        local count = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        count:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
-        count:SetText("")
-        btn._count = count
+        local top = CreateFrame("Frame", nil, btn)
+        top:SetAllPoints(btn)
+        top:SetFrameLevel(cd:GetFrameLevel() + 1)
+        btn._rim = Art(top, "ARTWORK", "aj_power_ring")            -- grüner Rand: Diese Kraft zielt gerade
+        btn._rim:SetAllPoints(btn)
+        btn._rim:SetVertexColor(0.30, 1, 0.35)
+        btn._rim:Hide()
+        btn._count = Label(top, 14, "OUTLINE")
+        btn._count:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
+        btn._count:SetTextColor(1, 0.84, 0)
 
-        -- Glow bei Aufladung
-        local glow = btn:CreateTexture(nil, "OVERLAY", nil, 3)
-        glow:SetAllPoints(btn)
-        glow:SetTexture("Interface\\Buttons\\WHITE8X8")
-        glow:SetVertexColor(1, 0.9, 0.2, 0)
-        glow:SetBlendMode("ADD")
-        btn._glowTex = glow
-
-        btn._puId = id
         btn:SetScript("OnClick", function(b)
             local E = ArcadiaNexus.AJ_Engine
             if E then E:OnPowerUpClick(b._puId) end
@@ -917,30 +1044,7 @@ function R:_CreatePowerUpBar()
             b._tipOn = false
             GameTooltip:Hide()
         end)
-
         self._puButtons[id] = btn
-    end
-
-    bar:Hide()
-
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateHudStatBox and not self._goalPuBox then
-        local wrap, wrapFS = UI.CreateHudStatBox(f, {
-            w = CFG.goal_pu_w, h = CFG.goal_pu_h,
-            point = "CENTER", relativePoint = "CENTER",
-            x = CFG.goal_pu_x, y = CFG.goal_pu_y,
-            alpha = CFG.goal_pu_alpha,
-            shown = false,
-        })
-        if wrapFS then wrapFS:Hide() end
-        if wrap then
-            wrap:SetFrameLevel(f:GetFrameLevel() + 8)
-            self._goalPuBox = wrap
-            if self._goalFrame then
-                self._goalFrame:SetFrameLevel(wrap:GetFrameLevel() + 2)
-            end
-            bar:SetFrameLevel(wrap:GetFrameLevel() + 2)
-        end
     end
 end
 
@@ -1001,21 +1105,15 @@ function R:UpdatePowerUpBar(pu)
     if not pu then return end
     local PU = ArcadiaNexus.AJ_PowerUps
     for id, btn in pairs(self._puButtons) do
-        local inv  = pu.inv[id] or 0
-        local frac = PU:GetProgressFraction(pu, id)
-        if inv > 0 then
-            btn:SetBackdropBorderColor(1, 0.82, 0.1, 1)   -- gold = bereit
-            btn._icon:SetDesaturated(false)
-            btn._count:SetText("|cffffd700" .. inv .. "|r")
-        else
-            btn:SetBackdropBorderColor(0.35, 0.35, 0.40, 1)
-            btn._icon:SetDesaturated(true)
-            btn._count:SetText("")
-        end
+        local inv = pu.inv[id] or 0
+        btn._icon:SetDesaturated(inv == 0)
+        btn._glow:SetShown(inv > 0)
+        btn._count:SetText(inv > 0 and tostring(inv) or "")
+        btn._rim:SetShown(self._targeting == id)
         if inv >= PU.MAX_INVENTORY then
             btn._cd:Clear()
         else
-            SetRingFraction(btn._cd, frac)
+            SetRingFraction(btn._cd, PU:GetProgressFraction(pu, id))
         end
         if btn._tipOn then
             self:_ShowPowerUpTip(btn)
@@ -1023,27 +1121,29 @@ function R:UpdatePowerUpBar(pu)
     end
 end
 
---- Kurzer Glow wenn ein PowerUp voll aufgeladen wurde.
+--- Der Schein hinter dem Knopf pulst einmal, wenn eine Kraft voll geladen ist.
 function R:OnPowerUpCharged(id)
-    if self:_ReducedMotion() then return end
     local btn = self._puButtons[id]
-    if not btn then return end
-    btn._glowTex:SetVertexColor(1, 0.9, 0.2, 0.65)
-    _fxGuard:After(0.5, function()
-        btn._glowTex:SetVertexColor(1, 0.9, 0.2, 0)
+    if not btn or self:_ReducedMotion() then return end
+    local t = 0
+    ArcadiaNexus.GameLoop.Animate(btn, function(dt)
+        t = math.min(1, t + dt / 0.5)
+        local size = CFG.power_glow * (1 + 0.35 * math.sin(t * math.pi))
+        btn._glow:SetSize(size, size)
+        return t < 1
     end)
 end
 
 -- ============================================================
--- TARGETING-MODUS
+-- ZIELEN
 -- ============================================================
 function R:EnterTargetingMode(id)
     self._targeting = id
+    self:_ClearHighlights()
     local L = Loc()
     self:ShowHint(id == "frost" and L["hint_targeting_frost"] or L["hint_targeting"])
     if self._keyFrame then self._keyFrame:EnableKeyboard(true) end
-    local btn = self._puButtons[id]
-    if btn then btn:SetBackdropBorderColor(0.3, 1, 0.3, 1) end
+    for key, btn in pairs(self._puButtons) do btn._rim:SetShown(key == id) end
 end
 
 function R:ExitTargetingMode()
@@ -1056,35 +1156,30 @@ function R:ExitTargetingMode()
 end
 
 function R:_ClearHighlights()
-    for _, cell in ipairs(self._highlighted) do
-        if cell._glow then cell._glow:SetVertexColor(1, 0.9, 0.1, 0) end
-    end
+    for _, cell in ipairs(self._highlighted) do cell._target:Hide() end
     self._highlighted = {}
-    self:DrawGrid(self._gsRef)
+end
+
+local function MarkTarget(cell, color)
+    cell._target:SetVertexColor(color[1], color[2], color[3])
+    cell._target:Show()
 end
 
 function R:_ClearDragHover()
-    local h = self._dragHover
+    local cell = self._dragHover
     self._dragHover = nil
-    if not h then return end
-    local cell = self._cells[h.row] and self._cells[h.row][h.col]
-    if cell and cell._glow and not (self._selected and self._selected.row == h.row and self._selected.col == h.col) then
-        cell._glow:SetVertexColor(1, 0.9, 0.1, 0)
-    end
+    if cell then cell._target:Hide() end
 end
 
 function R:_ShowDragHover(row, col)
     local d = self._drag
     if not d then return end
-    local prev = self._dragHover
-    if prev and prev.row == row and prev.col == col then return end
+    local cell = self:_CellAt(row, col)
+    if cell and self._dragHover == cell then return end
     self:_ClearDragHover()
-    local L = Logic()
-    if not L or not L:IsAdjacent(d.row, d.col, row, col) then return end
-    local cell = self._cells[row] and self._cells[row][col]
-    if not cell or not cell._glow then return end
-    cell._glow:SetVertexColor(0.45, 1, 0.55, 0.40)
-    self._dragHover = { row = row, col = col }
+    if not cell or not Logic():IsAdjacent(d.row, d.col, row, col) then return end
+    MarkTarget(cell, DRAG_COLOR)
+    self._dragHover = cell
 end
 
 function R:_StopDragWatch()
@@ -1149,251 +1244,191 @@ function R:_ShowTargetPreview(row, col)
     local E = ArcadiaNexus.AJ_Engine
     if not E then return end
     self:_ClearHighlights()
-    local cells = E:GetPowerUpPreview(row, col, IsShiftKeyDown())
-    if not cells then return end
-    for _, rc in ipairs(cells) do
-        local cell = self._cells[rc[1]] and self._cells[rc[1]][rc[2]]
+    for _, rc in ipairs(E:GetPowerUpPreview(row, col, IsShiftKeyDown()) or {}) do
+        local cell = self:_CellAt(rc[1], rc[2])
         if cell then
-            cell._glow:SetVertexColor(1, 0.5, 0.1, 0.45)
+            MarkTarget(cell, TARGET_COLOR[self._targeting])
             self._highlighted[#self._highlighted + 1] = cell
         end
     end
 end
 
 -- ============================================================
--- BOARD
+-- BRETT
 -- ============================================================
 function R:_BuildBoard(gs)
     self:_ClearBoard()
-    self._cols = gs.cols
-    self._rows = gs.rows
-    self._cellSize = math.max(CFG.cell_min, math.floor(CFG.board_size / math.max(gs.cols, gs.rows)))
+    self._cols, self._rows = gs.cols, gs.rows
+    local cs = math.floor(CFG.board / math.max(gs.cols, gs.rows))
+    self._cellSize = cs
+    self._board:SetSize(cs * gs.cols, cs * gs.rows)
 
-    local cs    = self._cellSize
-    local board = self._board
-    board:SetSize(cs * gs.cols, cs * gs.rows)
-    board:ClearAllPoints()
-    board:SetPoint("CENTER", self._fieldFrame, "CENTER", 0, 0)
-
-    self._cells = {}
     for r = 1, gs.rows do
         self._cells[r] = {}
         for c = 1, gs.cols do
-            local cell = AcquireCell(board, cs)
-            cell:SetPoint("TOPLEFT", board, "TOPLEFT", (c - 1) * cs, -(r - 1) * cs)
-            cell._row = r
-            cell._col = c
-            cell:SetScript("OnMouseDown", function(_, mouseButton)
-                if mouseButton == "LeftButton" then R._skipClick = false end
-            end)
-            cell:SetScript("OnDragStart", function(btn)
-                if R._targeting then return end
-                R:_BeginGemDrag(btn._row, btn._col)
-            end)
-            cell:SetScript("OnDragStop", function()
-                R:_FinishGemDrag()
-            end)
-            cell:SetScript("OnClick", function(btn, mouseButton)
-                if R._skipClick then
-                    R._skipClick = false
-                    return
-                end
-                if R._drag then return end
-                local E = ArcadiaNexus.AJ_Engine
-                if E then
-                    E:OnCellClick(btn._row, btn._col, mouseButton, IsShiftKeyDown())
-                end
-            end)
-            cell:SetScript("OnEnter", function(btn)
-                if R._drag then
-                    R:_ShowDragHover(btn._row, btn._col)
-                    return
-                end
-                R:_ShowTargetPreview(btn._row, btn._col)
-            end)
-            cell:SetScript("OnLeave", function()
-                if R._targeting then R:_ClearHighlights() end
-            end)
+            local i = (r - 1) * gs.cols + c
+            local cell = self._slots[i] or self:_MakeSlot()
+            self._slots[i] = cell
+            cell._row, cell._col = r, c
+            cell:SetSize(cs, cs)
+            cell:SetPoint("TOPLEFT", self._board, "TOPLEFT", (c - 1) * cs, -(r - 1) * cs)
+            cell._select:Hide()
+            cell._target:Hide()
+            cell._spark:Hide()
+            cell:Show()
             self._cells[r][c] = cell
         end
     end
     self:DrawGrid(gs)
 end
 
+--- Leert das Brett und bricht alles ab, was noch läuft: Schritte, Wirkungen, Punkte und einen wartenden Ergebnisdialog.
 function R:_ClearBoard()
-    for r = 1, #self._cells do
-        for c = 1, (self._cells[r] and #self._cells[r] or 0) do
-            local cell = self._cells[r][c]
-            if cell then ReleaseCell(cell) end
-        end
-    end
+    _stepLoop:Stop()
+    _settleLoop:Stop()
+    _hintLoop:Stop()
+    _resultGuard:Cancel()
+    _moodGuard:Cancel()
+    self._cheer, self._gathered, self._aim = nil, nil, nil
+    self:_StopFx()
+    self:_StopImpactFx()
+    for _, cell in ipairs(self._slots) do HideSlot(cell) end
     self._cells = {}
-    self._drag = nil
-    self._dragHover = nil
+    self._cols, self._rows = 0, 0
+    self._highlighted, self._hintCells = {}, {}
+    self._drag, self._dragHover = nil, nil
     self:_StopDragWatch()
 end
 
 function R:DrawGrid(gs)
     if not gs then return end
-    local L = Logic()
+    _settleLoop:Stop()
     for r = 1, gs.rows do
         for c = 1, gs.cols do
-            local cell = self._cells[r] and self._cells[r][c]
+            local cell = self:_CellAt(r, c)
             if cell then
-                cell._row = r
-                cell._col = c
-                cell:SetAlpha(1)
-                cell:SetScale(1)
                 local ob = gs.obstacles[r] and gs.obstacles[r][c]
                 local gemType = gs.board[r] and gs.board[r][c] or 0
-
-                if ob == "STONE" then
-                    cell._tex:SetTexture(AJ_OB_TEXTURES.STONE)
-                    cell._tex:SetTexCoord(0, 1, 0, 1)
-                    cell._tex:SetVertexColor(1, 1, 1, 1)
-                    cell._tex:SetAlpha(1)
-                    cell._ice:SetVertexColor(1, 1, 1, 0)
-                    cell:SetBackdropColor(0.12, 0.11, 0.10, 0.9)
-                    cell:SetBackdropBorderColor(0.45, 0.40, 0.32, 1)
-                elseif ob == "LOCKED" then
-                    cell._tex:SetTexture(AJ_OB_TEXTURES.LOCKED)
-                    cell._tex:SetTexCoord(0, 1, 0, 1)
-                    cell._tex:SetVertexColor(1, 1, 1, 1)
-                    cell._tex:SetAlpha(1)
-                    cell._ice:SetVertexColor(1, 1, 1, 0)
-                    cell:SetBackdropColor(0.04, 0.03, 0.06, 1)
-                    cell:SetBackdropBorderColor(0.28, 0.20, 0.38, 1)
-                    cell:SetAlpha(1)
-                else
-                    cell:SetBackdropColor(0.10, 0.10, 0.14, 0.35)
-                    if gemType and gemType > 0 then
-                        ApplyGemVisual(cell._tex, gemType)
-                        cell._tex:SetAlpha(1)
-                    else
-                        cell._tex:SetTexture(nil)
-                        cell:SetAlpha(0.15)
-                    end
-                    if ob == "ICE" then
-                        cell._ice:SetTexture(AJ_OB_TEXTURES.ICE)
-                        cell._ice:SetVertexColor(1, 1, 1, 1)
-                        cell:SetBackdropBorderColor(0.55, 0.82, 1, 1)
-                    else
-                        cell._ice:SetVertexColor(1, 1, 1, 0)
-                        cell:SetBackdropBorderColor(0.22, 0.22, 0.28, 1)
-                    end
-                end
-
-                -- Auswahl-Glow
-                local hintKey = r .. "," .. c
-                if self._selected and self._selected.row == r and self._selected.col == c then
-                    cell._glow:SetVertexColor(1, 0.9, 0.1, 0.40)
-                    cell:SetBackdropBorderColor(1, 0.9, 0.1, 1)
-                elseif self._hintCells and self._hintCells[hintKey] then
-                    cell._glow:SetVertexColor(0.55, 0.95, 1, 0.35)
-                else
-                    cell._glow:SetVertexColor(1, 0.9, 0.1, 0)
-                end
+                SetCover(cell, ob or nil)
+                SetGem(cell, ob ~= "STONE" and ob ~= "LOCKED" and gemType > 0 and gemType or nil)
             end
         end
+    end
+    self:_SettleGems()
+    if self._gathered then
+        self._gathered = nil
+        _stepLoop:Stop()
+        self:_SlideFromCenter(CFG.spread_t, function(u) return (1 - u) * (1 - u) end)
     end
 end
 
 -- ============================================================
--- AUSWAHL / HINT / COMBO
+-- AUSWAHL / HINWEIS / KOMBO
 -- ============================================================
 function R:SetSelection(row, col)
+    self:ClearSelection()
     self._selected = { row = row, col = col }
-    self:DrawGrid(self._gsRef)
+    local cell = self:_CellAt(row, col)
+    if cell then cell._select:Show() end
 end
 
 function R:ClearSelection()
+    local s = self._selected
     self._selected = nil
-    self:DrawGrid(self._gsRef)
+    local cell = s and self:_CellAt(s.row, s.col)
+    if cell then cell._select:Hide() end
 end
 
 function R:ShowHint(text)
     if self._hintFS then self._hintFS:SetText(text or "") end
+    -- Das Mischen meldet die Engine nur über diesen Hinweis; 0,8 s später zeichnet sie das gemischte Brett.
+    if text and self._gsRef and text == Loc()["hint_shuffle"] then self:_GatherGems() end
 end
 
-function R:ClearMoveHint()
-    _hintLoop:Stop()
-    self._hintCells = {}
-    if self._gsRef then
-        -- Glow zurücksetzen, ohne Board neu aufzubauen
-        for r = 1, (self._rows or 0) do
-            for c = 1, (self._cols or 0) do
-                local cell = self._cells[r] and self._cells[r][c]
-                if cell and cell._glow and not (self._selected and self._selected.row == r and self._selected.col == c) then
-                    cell._glow:SetVertexColor(1, 0.9, 0.1, 0)
+--- Freie Steine zwischen Mulde und Brettmitte: curve(u) = 0 in der Mulde, 1 in der Mitte
+function R:_SlideFromCenter(dur, curve, loop)
+    local t = 0
+    local function Draw(u)
+        local k = 0.8 * curve(u)
+        local mx, my = self._board:GetWidth() / 2, -self._board:GetHeight() / 2
+        for r = 1, self._rows do
+            for c = 1, self._cols do
+                local cell = self:_CellAt(r, c)
+                if cell._type and not cell._ob then
+                    local x, y = self:_CellCenter(r, c)
+                    self:_PlaceGem(cell, (mx - x) * k, (my - y) * k, 1 - 0.35 * k)
                 end
             end
         end
     end
+    loop = loop or _settleLoop
+    Draw(0)
+    loop:Start(function(dt)
+        t = math.min(1, t + dt / dur)
+        Draw(t)
+        if t >= 1 then loop:Stop() end
+    end, { maxDt = 0.1 })
+end
+
+function R:_GatherGems()
+    if self:_ReducedMotion() then return end
+    self._gathered = true
+    _settleLoop:Stop()
+    self:_SlideFromCenter(CFG.gather_t, function(u) return u * u * (3 - 2 * u) end, _stepLoop)
+end
+
+function R:ClearMoveHint()
+    _hintLoop:Stop()
+    for _, cell in ipairs(self._hintCells) do cell._spark:Hide() end
+    self._hintCells = {}
 end
 
 function R:ShowMoveHint(hint)
     self:ClearMoveHint()
     if not hint then return end
-    local keys = {}
-    keys[hint.r1 .. "," .. hint.c1] = true
-    keys[hint.r2 .. "," .. hint.c2] = true
-    for _, rc in ipairs(hint.matchCells or {}) do
-        keys[rc[1] .. "," .. rc[2]] = true
-    end
-    self._hintCells = keys
-    if self:_ReducedMotion() then
-        for key in pairs(keys) do
-            local r, c = key:match("(%d+),(%d+)")
-            r, c = tonumber(r), tonumber(c)
-            local cell = self._cells[r] and self._cells[r][c]
-            if cell and cell._glow then
-                cell._glow:SetVertexColor(0.55, 0.95, 1, 0.35)
-            end
+    local keys = { [hint.r1 .. "," .. hint.c1] = true, [hint.r2 .. "," .. hint.c2] = true }
+    for _, rc in ipairs(hint.matchCells or {}) do keys[rc[1] .. "," .. rc[2]] = true end
+    local cs = self._cellSize
+    for key in pairs(keys) do
+        local cell = self:_CellAt(ParseKey(key))
+        if cell then
+            cell._spark:SetSize(cs * 0.55, cs * 0.55)
+            cell._spark:SetPoint("CENTER", cell, "CENTER", cs * 0.27, cs * 0.27)
+            cell._spark:SetAlpha(1)
+            cell._spark:Show()
+            self._hintCells[#self._hintCells + 1] = cell
         end
-        return
     end
-    local elapsed = 0
+    if self:_ReducedMotion() then return end
+    local t = 0
     _hintLoop:Start(function(dt)
-        elapsed = elapsed + dt
-        local a = 0.20 + 0.32 * (0.5 + 0.5 * math.sin(elapsed * 7))
-        for key in pairs(R._hintCells or {}) do
-            local r, c = key:match("(%d+),(%d+)")
-            r, c = tonumber(r), tonumber(c)
-            local cell = R._cells[r] and R._cells[r][c]
-            if cell and cell._glow then
-                cell._glow:SetVertexColor(0.55, 0.95, 1, a)
-            end
+        t = t + dt
+        for _, cell in ipairs(R._hintCells) do
+            local a = 0.5 + 0.5 * math.sin(t * 6 + cell._row + cell._col * 2)
+            local size = cs * (0.35 + 0.30 * a)
+            cell._spark:SetSize(size, size)
+            cell._spark:SetAlpha(0.25 + 0.75 * a)
         end
     end, { maxDt = 0.1 })
 end
 
 function R:ShowCombo(count)
     if not self._comboFS then return end
+    count = count or 1
+    if count >= 3 then self:_Cheer() end
+    local reduced = self:_ReducedMotion()
     self._comboFS:SetText(Loc()["combo_prefix"] .. tostring(count))
     self._comboFS:SetAlpha(1)
-    if self:_ReducedMotion() then
-        self._comboFS:SetTextHeight(18)
-    else
-        self._comboFS:SetTextHeight(20 + math.min(10, (count or 1) * 2))
-    end
+    self._comboFS:SetFont(FONT, reduced and 18 or 18 + math.min(8, count * 2), "OUTLINE")
     self._comboFS:Show()
     local tok = {}
     self._comboToken = tok
-    local hold = self:_ReducedMotion() and 0.8 or 1.5
-    _fxGuard:After(hold, function()
-        if self._comboToken ~= tok then return end
-        if R:_ReducedMotion() then
-            self._comboFS:Hide()
-            self._comboFS:SetTextHeight(18)
-            self._comboToken = nil
-            return
-        end
-        UIFrameFadeOut(self._comboFS, 0.5, 1, 0)
+    _fxGuard:After(reduced and 0.8 or 1.5, function()
+        if R._comboToken ~= tok then return end
+        if reduced then R:HideCombo(); return end
+        UIFrameFadeOut(R._comboFS, 0.5, 1, 0)
         _fxGuard:After(0.5, function()
-            if self._comboToken ~= tok then return end
-            self._comboFS:Hide()
-            self._comboFS:SetTextHeight(18)
-            self._comboToken = nil
+            if R._comboToken == tok then R:HideCombo() end
         end)
     end)
 end
@@ -1439,7 +1474,11 @@ function R:_CreateSlotMenu()
         end,
         isPaused      = function(save) return save.midLevel ~= nil end,
         formatPaused  = function(save, loc)
-            local lvl = save.midLevel and save.midLevel.logic and save.midLevel.logic.level
+            local logic = save.midLevel and save.midLevel.logic
+            if logic and logic.endless then
+                return string.format(loc.slot_paused_endless or "Endlos %d läuft", logic.endlessWave or save.endlessWave or 1)
+            end
+            local lvl = logic and logic.level
                 or save.level or 1
             return string.format(loc.slot_paused or "Level %d läuft", lvl)
         end,
@@ -1486,7 +1525,6 @@ function R:_CreateLevelMap()
         end,
         onSelect = function(level) ArcadiaNexus.AJ_Engine:SelectMapLevel(level) end,
         onAction = function() ArcadiaNexus.AJ_Engine:SelectEndless() end,
-        onCancel = function() ArcadiaNexus.AJ_Engine:StopGame() end,
     })
 end
 
@@ -1500,27 +1538,48 @@ function R:ShowLevelMap(save, focusLevel)
     if self._puBar then self._puBar:Hide() end
     if self._slotMenu then self._slotMenu:Hide() end
     if self._logoTex then self._logoTex:Hide() end
+    if self._figureFrame then self._figureFrame:Hide() end
     if self._startBtn then self._startBtn:Hide() end
     if self._exitBtn then self._exitBtn:Show() end
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     self.state = "MAP"
+    self._gsRef = nil
     self._mapSave = save
     local Levels = ArcadiaNexus.AJ_Levels
     local count = (Levels and Levels.COUNT) or 100
     local focus = math.max(1, math.min(focusLevel or (save and save.level) or 1, count))
     if self._campaignMap then self._campaignMap:Show(focus) end
-    if self._hintFS then
-        self._hintFS:Show()
-        self:ShowHint(Loc()["hint_select_level"] or "")
-    end
+    self:_SyncRules()
+    -- Die Karte verdeckt die Kopfzeile
+    self:_SetHead()
+    self:ShowHint()
 end
 
 -- ============================================================
 -- CONTROLS (untere gemeinsame Leiste)
 -- Links: Schwierigkeits-Dropdown · Mitte: Spiel starten / Beenden ·
 -- Rechts: Zeitmodus-Checkbox. Dropdown/Checkbox gelten für
--- NEUE Spielstände (Schwierigkeit ist pro Slot fixiert).
+-- NEUE Spielstände (Schwierigkeit ist pro Slot fixiert). Auf der
+-- Karte und im Level sind beide grau und zeigen den Spielstand.
 -- ============================================================
+--- Schwierigkeit oder Zeitmodus: im Level und auf der Karte vom Spielstand, sonst die Auswahl für neue Spielstände.
+function R:_ShownRule(key)
+    local S = ArcadiaNexus.AJ_Settings
+    local save = self.state == "MAP" and self._mapSave or self._gsRef
+    if save and save[key] ~= nil then return save[key] end
+    return S and S:Get(key)
+end
+
+function R:_SyncRules()
+    if not self._diffDropdown then return end
+    local open = self.state == "IDLE" or self.state == "MENU"
+    self._diffDropdown:SetEnabled(open)
+    self._diffDropdown:RefreshDisplay()
+    self._timerCheckbox:SetChecked(self:_ShownRule("timerActive") and true or false)
+    self._timerCheckbox:SetEnabled(open)
+    self._timerHolder:SetAlpha(open and 1 or 0.45)
+end
+
 function R:_CreateControls()
     local UI = ArcadiaNexus.UI
     local L  = Loc()
@@ -1535,7 +1594,7 @@ function R:_CreateControls()
     ddAnchor:SetSize(CFG.dd_w, CFG.btn_h)
     ddAnchor:SetPoint("CENTER", cf, "CENTER", bar.segX[1], bar.y.dropdownOfs)
 
-    UI.CreateSimpleDropdown(
+    self._diffDropdown = UI.CreateSimpleDropdown(
         ddAnchor,
         0, 0,
         CFG.dd_w,
@@ -1546,7 +1605,7 @@ function R:_CreateControls()
             { key = "hard",   label = L["diff_hard"]   },
         },
         function()
-            return (S and S:Get("difficulty")) or "easy"
+            return R:_ShownRule("difficulty") or "easy"
         end,
         function(key)
             if S then S:Set("difficulty", key) end
@@ -1595,12 +1654,12 @@ function R:_CreateControls()
     cb:SetSize(chkSize, chkSize)
     cb:SetPoint("LEFT", chkHolder, "LEFT", 0, 0)
     cb:SetScript("OnShow", function()
-        cb:SetChecked(S and S:Get("timerActive") or false)
+        cb:SetChecked(R:_ShownRule("timerActive") and true or false)
     end)
     cb:SetScript("OnClick", function()
         if S then S:Set("timerActive", cb:GetChecked()) end
     end)
-    self._timerCheckbox = cb
+    self._timerHolder, self._timerCheckbox = chkHolder, cb
 
     local chkLabel = chkHolder:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     chkLabel:SetPoint("LEFT", cb, "RIGHT", 4, 0)
@@ -1609,99 +1668,80 @@ function R:_CreateControls()
 end
 
 -- ============================================================
--- IDLE STATE (Logo)
+-- LEERLAUF, SPIELSTÄNDE, SPIELSTART
 -- ============================================================
 function R:EnterIdleState()
-    StopAnimLoop()
-    _hintLoop:Stop()
     self.state     = "IDLE"
     self._gsRef    = nil
     self._selected = nil
     self._targeting = nil
-    self._highlighted = {}
-    self._hintCells = {}
     _fxGuard:Cancel()
-    self:_StopImpactFx()
-
     self:_ClearBoard()
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     ArcadiaNexus.UI.HideChoicePopup(self._fieldFrame)
 
     self:_SetHudShown(false)
-    if self._puBar    then self._puBar:Hide()    end
+    self._puBar:Hide()
     if self._slotMenu then self._slotMenu:Hide() end
     self:_HideLevelMap()
-    if self._exitBtn  then self._exitBtn:Hide()  end
-    if self._startBtn then self._startBtn:Show() end
-    if self._logoTex  then self._logoTex:Show()  end
-    if self._hintFS   then self._hintFS:Hide()   end
-    if self._keyFrame then self._keyFrame:EnableKeyboard(false) end
-    self:HideCombo()
+    self._exitBtn:Hide()
+    self._startBtn:Show()
+    self._logoTex:Show()
+    self._keyFrame:EnableKeyboard(false)
+
+    -- Nach einem geschafften Level freut er sich bis zum nächsten Start, sonst prüft er wieder.
+    self._late = nil
+    if self._endMood ~= "happy" then self._endMood = nil end
+    self:_UpdateMood()
+    self._figureFrame:Show()
+    self:_SetHead(Loc()["hint_start"])
+    self:ShowHint()
+    self:_SyncRules()
 end
 
--- ============================================================
--- SLOT-MENÜ (nach „Spiel starten“)
--- ============================================================
 function R:EnterSlotMenu()
     self.state = "MENU"
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     ArcadiaNexus.UI.HideChoicePopup(self._fieldFrame)
-
-    if self._logoTex  then self._logoTex:Hide()  end
-    if self._startBtn then self._startBtn:Hide() end
-    if self._exitBtn  then self._exitBtn:Show()  end
-    if self._hintFS   then self._hintFS:Show()   end
+    self._logoTex:Hide()
+    self._figureFrame:Hide()
+    self._startBtn:Hide()
+    self._exitBtn:Show()
     if self._slotMenu then self._slotMenu:Show() end
     self:_HideLevelMap()
+    self:_SetHead()
     self:ShowHint(Loc()["hint_select_slot"])
+    self:_SyncRules()
 end
 
--- ============================================================
--- SPIELSTART
--- ============================================================
 function R:OnGameStarted(gs)
     self.state  = "PLAYING"
     self._gsRef = gs
     self._selected = nil
-    self._drag = nil
-    self._dragHover = nil
     self._targeting = nil
     self._collectShown = {}
-    if gs.collected then
-        for k, v in pairs(gs.collected) do
-            self._collectShown[k] = v
-        end
-    end
-    self:ClearMoveHint()
+    for k, v in pairs(gs.collected or {}) do self._collectShown[k] = v end
 
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     ArcadiaNexus.UI.HideChoicePopup(self._fieldFrame)
     if self._slotMenu then self._slotMenu:Hide() end
     self:_HideLevelMap()
-    self:_StopImpactFx()
-
+    self:HideCombo()
+    self._keyFrame:EnableKeyboard(false)
     self:_SetHudShown(true)
-    if self._puBar    then self._puBar:Show()    end
-    if self._startBtn then self._startBtn:Hide() end
-    if self._exitBtn  then self._exitBtn:Show()  end
-    if self._logoTex  then self._logoTex:Hide()  end
-    if self._hintFS   then self._hintFS:Show()   end
-
-    if self._timeLbl and self._timeFS then
-        if gs.timerActive then
-            self._timeLbl:Show()
-            self._timeFS:Show()
-        else
-            self._timeLbl:Hide()
-            self._timeFS:Hide()
-        end
-    end
+    self._puBar:Show()
+    self._startBtn:Hide()
+    self._exitBtn:Show()
+    self._logoTex:Hide()
+    self._figureFrame:Show()
 
     self:_BuildBoard(gs)
+    self:_ResetMood()
     self:UpdateHUD(gs)
     local E = ArcadiaNexus.AJ_Engine
     if E then self:UpdatePowerUpBar(E.powerUps) end
     self:ShowHint(Loc()["hint_select"])
+    self:_SyncRules()
 end
 
 -- ============================================================
@@ -1740,13 +1780,23 @@ local function CampaignButtons(L, onNext, nextLabel)
         nextLabel)
 end
 
+--- Ergebnisdialog etwas später, damit man den letzten Treffer und den Juwelier sieht. Gebucht hat die Engine schon.
+function R:_ShowResultLater(opts)
+    self._endMood = opts.result == "WIN" and "happy" or "shocked"
+    self:_UpdateMood()
+    local function Show() ArcadiaNexus.UI.ShowArcadeResult(R._fieldFrame, opts) end
+    _resultGuard:Cancel()
+    local function Held() return ArcadiaNexus.AJ_Engine:DialogOpen() end
+    local instant = self:_ReducedMotion()
+    if instant and not Held() then Show() else _resultGuard:AfterHold(instant and 0 or CFG.result_t, Held, Show) end
+end
+
 --- Level 1–99 geschafft
 function R:ShowLevelWin(gs, totalScore)
     local L  = Loc()
-    local UI = ArcadiaNexus.UI
     self.state = "LEVELWIN"
 
-    UI.ShowArcadeResult(self._fieldFrame, {
+    self:_ShowResultLater({
         title      = L["result_level_win_title"],
         titleColor = { 0.3, 1, 0.3 },
         score      = gs.score,
@@ -1762,10 +1812,9 @@ end
 --- Letztes Kampagnenlevel: Endlos ersetzt Nächstes Level
 function R:ShowFinalWin(gs, totalScore)
     local L  = Loc()
-    local UI = ArcadiaNexus.UI
     self.state = "WON"
 
-    UI.ShowArcadeResult(self._fieldFrame, {
+    self:_ShowResultLater({
         title      = L["result_final_win_title"],
         titleColor = { 1, 0.84, 0 },
         score      = gs.score,
@@ -1775,7 +1824,8 @@ function R:ShowFinalWin(gs, totalScore)
         lines      = ResultLines(gs, totalScore),
         L          = L,
         buttons    = CampaignButtons(L, function()
-            ArcadiaNexus.AJ_Engine:StartEndless({ skipMid = true, resetRun = true })
+            -- Wie der Knopf auf der Karte: Ein begonnener Endlos-Lauf geht weiter (Audit 1.3.0, N-064).
+            ArcadiaNexus.AJ_Engine:StartEndless({ skipMid = true })
         end, L["btn_endless"] or "Endlos"),
     })
 end
@@ -1783,10 +1833,9 @@ end
 --- Endlos-Welle geschafft
 function R:ShowEndlessWaveWin(gs, totalScore)
     local L  = Loc()
-    local UI = ArcadiaNexus.UI
     self.state = "LEVELWIN"
 
-    UI.ShowArcadeResult(self._fieldFrame, {
+    self:_ShowResultLater({
         title      = L["result_endless_win_title"] or L["result_level_win_title"],
         titleColor = { 0.45, 0.85, 1 },
         score      = gs.score,
@@ -1802,7 +1851,6 @@ end
 --- Niederlage: Levelauswahl, Level wiederholen, Beenden
 function R:ShowGameOver(gs)
     local L  = Loc()
-    local UI = ArcadiaNexus.UI
     local E  = ArcadiaNexus.AJ_Engine
     self.state = "GAMEOVER"
 
@@ -1819,326 +1867,258 @@ function R:ShowGameOver(gs)
         opts.title      = L["state_timeout"]
         opts.titleColor = { 1, 0.4, 0 }
     end
-    UI.ShowArcadeResult(self._fieldFrame, opts)
+    self:_ShowResultLater(opts)
 end
 
 -- ============================================================
--- ANIMATIONEN
+-- SCHRITTE – die Engine wartet auf onDone
 -- ============================================================
 local function EaseInOut(t)
     return t < 0.5 and (2 * t * t) or (1 - (-2 * t + 2) ^ 2 / 2)
 end
 
+--- Das Brett ist schon getauscht: Jeder Stein kommt aus dem Feld des anderen in seine neue Mulde. Der gezogene läuft vorn.
 function R:AnimateSwap(r1, c1, r2, c2, gs, onDone)
-    local cell1 = self._cells[r1] and self._cells[r1][c1]
-    local cell2 = self._cells[r2] and self._cells[r2][c2]
-    if not cell1 or not cell2 then
-        if onDone then onDone() end
-        return
-    end
-    if self:_ReducedMotion() then
-        self:DrawGrid(gs)
+    _stepLoop:Stop()
+    self:DrawGrid(gs)
+    local cell1, cell2 = self:_CellAt(r1, c1), self:_CellAt(r2, c2)
+    if not cell1 or not cell2 or self:_ReducedMotion() then
         if onDone then onDone() end
         return
     end
     local cs = self._cellSize
-    local sx1, sy1 = (c1 - 1) * cs, -(r1 - 1) * cs
-    local sx2, sy2 = (c2 - 1) * cs, -(r2 - 1) * cs
-    local dx, dy   = sx2 - sx1, sy2 - sy1
-    local DURATION = 0.2
-    local elapsed  = 0
-    StartAnimLoop(function(dt)
+    local dx, dy = (c2 - c1) * cs, -(r2 - r1) * cs
+    local elapsed = 0
+    local function Draw(t)
+        local rest, lift = 1 - EaseInOut(t), 0.08 * math.sin(t * math.pi)
+        R:_PlaceGem(cell1, dx * rest, dy * rest, 1 - lift)
+        R:_PlaceGem(cell2, -dx * rest, -dy * rest, 1 + lift)
+    end
+    StartStep(function(dt)
         elapsed = elapsed + dt
-        local t = math.min(elapsed / DURATION, 1)
-        local fr = EaseInOut(t)
-        cell1:ClearAllPoints()
-        cell1:SetPoint("TOPLEFT", R._board, "TOPLEFT", sx1 + dx * fr, sy1 + dy * fr)
-        cell2:ClearAllPoints()
-        cell2:SetPoint("TOPLEFT", R._board, "TOPLEFT", sx2 - dx * fr, sy2 - dy * fr)
+        local t = math.min(elapsed / CFG.swap_t, 1)
+        Draw(t)
         if t >= 1 then
-            StopAnimLoop()
-            cell1:ClearAllPoints(); cell1:SetPoint("TOPLEFT", R._board, "TOPLEFT", sx1, sy1)
-            cell2:ClearAllPoints(); cell2:SetPoint("TOPLEFT", R._board, "TOPLEFT", sx2, sy2)
-            R:DrawGrid(gs)
+            _stepLoop:Stop()
+            R:_SettleGems()
             if onDone then onDone() end
         end
     end)
+    cell2._gem:SetDrawLayer("ARTWORK", 3)
+    Draw(0)
 end
 
+--- Sperrt nichts: Die Engine nimmt währenddessen den nächsten Zug an, StartStep legt die Steine dann zurück.
 function R:AnimateInvalidSwap(r1, c1, r2, c2, onDone)
-    local cell1 = self._cells[r1] and self._cells[r1][c1]
-    if not cell1 then
+    local cell1, cell2 = self:_CellAt(r1, c1), self:_CellAt(r2, c2)
+    if not cell1 or not cell2 or self:_ReducedMotion() then
         if onDone then onDone() end
         return
     end
-    if self:_ReducedMotion() then
-        if onDone then onDone() end
-        return
-    end
-    local cs = self._cellSize
-    local ox1, oy1 = (c1 - 1) * cs, -(r1 - 1) * cs
-    local cell2    = self._cells[r2] and self._cells[r2][c2]
-    local ox2, oy2 = cell2 and (c2 - 1) * cs or ox1, cell2 and -(r2 - 1) * cs or oy1
-    local DURATION = 0.18
-    local elapsed  = 0
-    StartAnimLoop(function(dt)
+    local elapsed = 0
+    StartStep(function(dt)
         elapsed = elapsed + dt
-        local t = math.min(elapsed / DURATION, 1)
-        local shake = math.sin(t * math.pi * 6) * (1 - t) * cs * 0.18
-        cell1:ClearAllPoints()
-        cell1:SetPoint("TOPLEFT", R._board, "TOPLEFT", ox1 + shake, oy1)
-        if cell2 then
-            cell2:ClearAllPoints()
-            cell2:SetPoint("TOPLEFT", R._board, "TOPLEFT", ox2 - shake, oy2)
-        end
+        local t = math.min(elapsed / CFG.invalid_t, 1)
+        local shake = math.sin(t * math.pi * 6) * (1 - t) * R._cellSize * 0.18
+        R:_PlaceGem(cell1, shake)
+        R:_PlaceGem(cell2, -shake)
         if t >= 1 then
-            StopAnimLoop()
-            cell1:ClearAllPoints(); cell1:SetPoint("TOPLEFT", R._board, "TOPLEFT", ox1, oy1)
-            if cell2 then
-                cell2:ClearAllPoints(); cell2:SetPoint("TOPLEFT", R._board, "TOPLEFT", ox2, oy2)
-            end
+            _stepLoop:Stop()
+            R:_SettleGems()
             if onDone then onDone() end
         end
     end)
 end
 
--- Gemeinsame Pulse+Fade-Animation für Match- und PowerUp-Entfernung.
--- keys = { ["r,c"] = beliebig }
-function R:_AnimateRemoval(keys, gs, onDone, fx)
+--- Treffer und Kräfte: Stein blitzt auf (0,14 bis 0,22 s), zerspringt und verblasst (0,18 s). Eis und Blöcke brechen mit.
+--- keys = { ["r,c"] = beliebig }, fx = { iceKeys, combo }
+function R:_AnimateRemoval(keys, onDone, fx)
     fx = fx or {}
-    local cells = {}
+    local gems, covers = {}, {}
     for key in pairs(keys) do
-        local r, c = key:match("(%d+),(%d+)")
-        r, c = tonumber(r), tonumber(c)
-        local cell = self._cells[r] and self._cells[r][c]
+        local cell = self:_CellAt(ParseKey(key))
         if cell then
-            cells[#cells + 1] = cell
-            cell._glow:SetVertexColor(1, 0.9, 0.1, 0.5)
+            if cell._type then gems[#gems + 1] = cell end
+            if cell._ob and cell._ob ~= "LOCKED" then covers[#covers + 1] = cell end
         end
     end
-    local iceCells = {}
     for key in pairs(fx.iceKeys or {}) do
-        local r, c = key:match("(%d+),(%d+)")
-        r, c = tonumber(r), tonumber(c)
-        local cell = self._cells[r] and self._cells[r][c]
-        if cell and cell._ice then
-            iceCells[#iceCells + 1] = cell
-        end
+        local cell = self:_CellAt(ParseKey(key))
+        if cell and cell._ob == "ICE" and not keys[key] then covers[#covers + 1] = cell end
     end
-    if #cells == 0 and #iceCells == 0 then
+    if #gems == 0 and #covers == 0 then
         if onDone then onDone() end
         return
     end
     local function finish()
-        StopAnimLoop()
-        for _, c in ipairs(cells) do
-            c._tex:SetTexture(nil)
-            c:SetAlpha(1)
-            c:SetScale(1)
-            c._glow:SetVertexColor(1, 0.9, 0.1, 0)
-        end
-        for _, c in ipairs(iceCells) do
-            c._ice:SetVertexColor(1, 1, 1, 0)
-        end
+        _stepLoop:Stop()
+        for _, cell in ipairs(gems) do SetGem(cell, nil) end
+        for _, cell in ipairs(covers) do SetCover(cell, nil) end
         if onDone then onDone() end
     end
     if self:_ReducedMotion() then
         finish()
         return
     end
+
     local combo = math.max(1, fx.combo or 1)
-    local pulseAmp = 0.18 + math.min(0.22, (combo - 1) * 0.06)
-    local PULSE, FADE = 0.12 + math.min(0.10, combo * 0.02), 0.18
-    local elapsed, phase = 0, "pulse"
-    StartAnimLoop(function(dt)
+    local amp   = 0.10 + math.min(0.12, (combo - 1) * 0.03)
+    local pulse = 0.12 + math.min(0.10, combo * 0.02)
+    local elapsed, broken = 0, false
+    StartStep(function(dt)
         elapsed = elapsed + dt
-        if phase == "pulse" then
-            local t = math.min(elapsed / PULSE, 1)
-            local sc = 1 + pulseAmp * math.sin(t * math.pi)
-            local glowA = 0.45 + 0.25 * math.sin(t * math.pi)
-            local cr = math.min(1, 0.7 + combo * 0.08)
-            local cg = math.max(0.35, 0.95 - combo * 0.08)
-            for _, c in ipairs(cells) do
-                c:SetScale(sc)
-                c._glow:SetVertexColor(cr, cg, 0.15, glowA)
+        if elapsed < pulse then
+            local s = math.sin(elapsed / pulse * math.pi / 2)
+            for _, cell in ipairs(gems) do
+                R:_PlaceGem(cell, 0, 0, 1 + amp * s)
+                cell._flash:SetAlpha(0.8 * s)
             end
-            local iceA = 0.55 + 0.45 * math.sin(t * math.pi)
-            for _, c in ipairs(iceCells) do
-                c._ice:SetVertexColor(1, 1, 1, iceA)
-            end
-            if t >= 1 then phase = "fade"; elapsed = 0 end
-        else
-            local t = math.min(elapsed / FADE, 1)
-            local a = 1 - t
-            for _, c in ipairs(cells) do
-                c:SetAlpha(a)
-                c._glow:SetVertexColor(1, 0.9, 0.1, a * 0.5)
-            end
-            for _, c in ipairs(iceCells) do
-                c._ice:SetVertexColor(1, 1, 1, (1 - t) * 1)
-            end
-            if t >= 1 then
-                finish()
-            end
+            return
         end
+        if not broken then
+            broken = true
+            for _, cell in ipairs(gems) do
+                R:_SpawnShards(cell, SHARD_COLOR[cell._type == Logic().WILD and "WILD" or cell._type])
+            end
+            for _, cell in ipairs(covers) do R:_SpawnShards(cell, SHARD_COLOR[cell._ob]) end
+        end
+        local t = math.min((elapsed - pulse) / CFG.fade_t, 1)
+        for _, cell in ipairs(gems) do
+            R:_PlaceGem(cell, 0, 0, (1 + amp) * (1 - 0.5 * t))
+            cell._gem:SetAlpha((1 - t) * (1 - t))
+            cell._flash:SetAlpha(0.8 * (1 - t) * (1 - t))
+        end
+        for _, cell in ipairs(covers) do cell._cover:SetAlpha(1 - t) end
+        if t >= 1 then finish() end
     end)
+    for _, cell in ipairs(gems) do
+        cell._flash:SetAlpha(0)
+        cell._flash:Show()
+    end
+    for _, cell in ipairs(covers) do
+        if cell._ob == "ICE" then SetArt(cell._cover, "aj_ice_cracked") end
+    end
 end
 
-function R:AnimatePulseAndFade(matches, gs, onDone, fx)
-    self:_AnimateRemoval(matches, gs, onDone, fx)
+function R:AnimatePulseAndFade(matches, _, onDone, fx)
+    self:_AnimateRemoval(matches, onDone, fx)
 end
 
-function R:AnimatePowerUpRemoval(removedKeys, gs, onDone)
-    self:_AnimateRemoval(removedKeys, gs, onDone)
+function R:AnimatePowerUpRemoval(removedKeys, _, onDone)
+    local aim = self._aim
+    if aim and POWER_FX[aim.id] and not self:_ReducedMotion() then POWER_FX[aim.id](self, aim, removedKeys) end
+    self:_AnimateRemoval(removedKeys, onDone)
 end
 
---- Heiliger Strahl: kurzes Gold-Aufleuchten auf den Wildcard-Zellen.
+--- Heiliger Strahl: Licht fällt auf die gewählten Steine, auf halbem Weg werden sie zum Joker.
 function R:AnimateWildcardConversion(cellList, gs, onDone)
     local cells = {}
-    for _, rc in ipairs(cellList) do
-        local cell = self._cells[rc[1]] and self._cells[rc[1]][rc[2]]
-        if cell then cells[#cells + 1] = cell end
-    end
-    self:DrawGrid(gs)
+    for _, rc in ipairs(cellList) do cells[#cells + 1] = self:_CellAt(rc[1], rc[2]) end
     if #cells == 0 or self:_ReducedMotion() then
+        self:DrawGrid(gs)
         if onDone then onDone() end
         return
     end
-    local DURATION = 0.5
-    local elapsed  = 0
-    StartAnimLoop(function(dt)
+    local elapsed, turned = 0, false
+    StartStep(function(dt)
         elapsed = elapsed + dt
-        local t = math.min(elapsed / DURATION, 1)
-        local a = math.sin(t * math.pi) * 0.7
-        for _, c in ipairs(cells) do
-            c._glow:SetVertexColor(1, 0.85, 0.2, a)
+        local t = math.min(elapsed / CFG.wild_t, 1)
+        if t >= 0.4 and not turned then
+            turned = true
+            for _, cell in ipairs(cells) do SetGem(cell, Logic().WILD) end
+        end
+        for _, cell in ipairs(cells) do
+            cell._flash:SetAlpha(math.sin(t * math.pi))
+            R:_PlaceGem(cell, 0, 0, 1 + 0.12 * math.sin(t * math.pi))
         end
         if t >= 1 then
-            StopAnimLoop()
-            for _, c in ipairs(cells) do
-                c._glow:SetVertexColor(1, 0.85, 0.2, 0)
-            end
+            _stepLoop:Stop()
+            R:DrawGrid(gs)
             if onDone then onDone() end
         end
     end)
+    for _, cell in ipairs(cells) do
+        cell._flash:SetAlpha(0)
+        cell._flash:Show()
+        self:_Beam(cell._row, cell._col)
+    end
 end
 
+--- Neue Steine starten über dem Brett (fromRow <= 0) und kommen unter der Kante des Kästchens hervor.
 function R:AnimateFall(fallInfo, gs, onDone)
     if not fallInfo or not gs or self:_ReducedMotion() then
         self:DrawGrid(gs)
         if onDone then onDone() end
         return
     end
-    local cs = self._cellSize
-
-    local fallers = {}
-    local maxDist = 0
-
+    local cs, fallers, maxDist = self._cellSize, {}, 0
     for c = 1, gs.cols do
-        local col = fallInfo[c]
-        if col then
-            for _, fInfo in ipairs(col) do
-                local cell = self._cells[fInfo.toRow] and self._cells[fInfo.toRow][c]
-                if cell then
-                    ApplyGemVisual(cell._tex, fInfo.gemType)
-                    cell._tex:SetAlpha(1)
-                    cell:SetAlpha(1)
-                    cell:SetScale(1)
-
-                    local toY   = -(fInfo.toRow - 1) * cs
-                    local fromY = -(fInfo.fromRow - 1) * cs
-                    local isNew = fInfo.fromRow <= 0
-
-                    if isNew then cell:SetAlpha(0) end
-
-                    if fromY ~= toY then
-                        cell:ClearAllPoints()
-                        cell:SetPoint("TOPLEFT", R._board, "TOPLEFT", (c - 1) * cs, fromY)
-                        local dist = math.abs(toY - fromY)
-                        if dist > maxDist then maxDist = dist end
-                        fallers[#fallers + 1] = {
-                            cell  = cell,
-                            fromY = fromY,
-                            toY   = toY,
-                            col   = c,
-                            dist  = dist,
-                            delay = (gs.rows - fInfo.toRow) * 0.012,
-                            isNew = isNew,
-                        }
-                        if isNew then cell:SetScale(0.2) end
-                    end
+        for _, info in ipairs(fallInfo[c] or {}) do
+            local cell = self:_CellAt(info.toRow, c)
+            if cell then
+                SetGem(cell, info.gemType)
+                local dist = (info.toRow - info.fromRow) * cs
+                if dist > 0 then
+                    maxDist = math.max(maxDist, dist)
+                    fallers[#fallers + 1] = { cell = cell, dist = dist, delay = (gs.rows - info.toRow) * 0.012 }
                 end
             end
         end
     end
-
     if #fallers == 0 then
         self:DrawGrid(gs)
         if onDone then onDone() end
         return
     end
 
-    local FALL_DUR = 0.22
-    local elapsed  = 0
-    StartAnimLoop(function(dt)
+    local elapsed = 0
+    StartStep(function(dt)
         elapsed = elapsed + dt
         local allDone = true
-
         for _, fl in ipairs(fallers) do
-            local localElapsed = elapsed - fl.delay
-            if localElapsed >= 0 then
-                local dur  = FALL_DUR * math.max(0.3, fl.dist / maxDist)
-                local t    = math.min(localElapsed / dur, 1)
-                local curY = fl.fromY + (fl.toY - fl.fromY) * (t * t)
-                fl.cell:ClearAllPoints()
-                fl.cell:SetPoint("TOPLEFT", R._board, "TOPLEFT", (fl.col - 1) * cs, curY)
-                if fl.isNew then
-                    fl.cell:SetAlpha(curY <= 0 and 1 or 0)
-                    fl.cell:SetScale(0.2 + 0.8 * t)
-                end
-                if t < 1 then allDone = false end
-            else
-                allDone = false
-            end
+            local dur = CFG.fall_t * math.max(0.3, fl.dist / maxDist)
+            local t = math.max(0, math.min((elapsed - fl.delay) / dur, 1))
+            R:_PlaceGem(fl.cell, 0, fl.dist * (1 - t * t))
+            if t < 1 then allDone = false end
         end
-
         if allDone then
-            StopAnimLoop()
+            _stepLoop:Stop()
             R:DrawGrid(gs)
+            R:_Bounce(fallers)
             if onDone then onDone() end
         end
     end)
+    for _, fl in ipairs(fallers) do self:_PlaceGem(fl.cell, 0, fl.dist) end
 end
 
--- ============================================================
--- SLASH-BEFEHL
--- ============================================================
-SLASH_ARCADIAAZEROTHJEWELS1 = "/azerothjewels"
-SLASH_ARCADIAAZEROTHJEWELS2 = "/ajewels"
-SlashCmdList["ARCADIAAZEROTHJEWELS"] = function()
-    local main = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetMainFrame
-        and _G.ArcadiaNexusUI.GetMainFrame()
-    if main and not main:IsShown() and _G.Nexus_UI and _G.Nexus_UI.Toggle then
-        _G.Nexus_UI.Toggle()
-    end
-    if _G.Nexus_UI and _G.Nexus_UI.SetTab then
-        _G.Nexus_UI.SetTab("GAMES")
-    end
-    local fn = ArcadiaNexus.UI and ArcadiaNexus.UI._ActivateGameFn
-    if fn then fn("AZEROTHJEWELS") end
+--- Kurzes Nachfedern, sperrt nichts: Der nächste Schritt beendet es.
+function R:_Bounce(fallers)
+    local t = 0
+    _settleLoop:Start(function(dt)
+        t = math.min(1, t + dt / CFG.bounce_t)
+        for _, fl in ipairs(fallers) do
+            R:_PlaceGem(fl.cell, 0, R._cellSize * 0.07 * math.sin(t * math.pi) * (1 - t))
+        end
+        if t >= 1 then _settleLoop:Stop() end
+    end, { maxDt = 0.1 })
+end
+
+--- Settings-Panel (Reset): Timer-Haken an die gespeicherte Einstellung angleichen (PLAN_ARCHITEKTUR_PAKET9 6b, U-09).
+function R:RefreshTimerOption()
+    self:_SyncRules()
 end
 
 -- ============================================================
 -- REGISTRIERUNG (Datei-Ebene)
 -- ============================================================
 -- [GAMEHUB_REGISTERED]
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 3 }, slash = { "/azerothjewels", "/ajewels" },
     id        = "AZEROTHJEWELS",
     label     = "Azeroth Jewels",
     category  = "DENKSPIELE",
     renderer  = "AJ_Renderer",
     engine    = "AJ_Engine",
     container = "_ajContainer",
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\AzerothJewels\\assets\\logo\\aj_logo",
+    logo      = LOGO,
     xp        = 10,
 })

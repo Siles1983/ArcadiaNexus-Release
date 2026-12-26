@@ -1,84 +1,96 @@
--- Games/Nonogram/Renderer.lua
+--[[
+    ArcadiaNexus
+    Games/Nonogram/Renderer.lua
+    Ausgrabung in Uldum (docs/GDD/Nonogram/01_GDD.md)
+
+    Aufbau von hinten nach vorn: Grabungsstätte (non_site) mit Steintafel und drei Schildern, Sand und Mosaiksteine,
+    Rasterlinien, Fehlerstein und Staub, Zeiger, Lichtband, Zwergin, Rahmen, Kopfzeile. Speichermenü und Dialoge liegen darüber.
+
+    Die Engine meldet Fehler und gefüllte Felder nicht eigens: UpdateBoard vergleicht mit dem zuletzt gezeigten Stand.
+    Nach dem Laden gibt es keinen, darum löst ein Spielstand nie Effekte aus.
+]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
 local R = {}
 ArcadiaNexus.NON_Renderer = R
 
+local Animate, StopAnimation = ArcadiaNexus.GameLoop.Animate, ArcadiaNexus.GameLoop.StopAnimation
+local _dialogGuard = ArcadiaNexus.TimerGuard.New()
+local _errorGuard  = ArcadiaNexus.TimerGuard.New()
+
 local CFG = {
-    field_w      = 560,
-    field_h      = 560,
-    field_ofs_x  = 25,
-    field_ofs_y  = -10,
-    bg_w         = 700,
-    bg_h         = 480,
-    bg_ofs_x     = -20,
-    bg_ofs_y     = 10,
-    bg_alpha     = 1,
-    border_w     = 790,
-    border_h     = 550,
-    border_ofs_x = 0,
-    border_ofs_y = 15,
-    logo_w       = 544,
-    logo_h       = 163,
-    logo_ofs_x   = 0,
-    logo_ofs_y   = 0,
-    dd_w         = 120,
-    btn_w        = 144,
-    btn_h        = 32,
-    chk_size     = 20,
-    board_size   = 310,--Grid size
-    board_hold_w = 600,
-    board_hold_h = 560,
-    board_ofs_x  = 0,
-    board_ofs_y  = 0,
-    gold_pad_left   = 90,
-    gold_pad_top    = 90,
-    gold_pad_right  = 6,
-    gold_pad_bottom = 6,
-    gold_ofs_x      = 0,
-    gold_ofs_y      = 0,
-    hud_puzzle_w     = 200,
-    hud_puzzle_h     = 28,
-    hud_puzzle_x     = -120,
-    hud_puzzle_y     = 200,
-    hud_puzzle_alpha = 0.75,
-    hud_mode_w       = 160,
-    hud_mode_h       = 28,
-    hud_mode_x       = 95,
-    hud_mode_y       = 200,
-    hud_mode_alpha   = 0.75,
-    hud_errors_w     = 160,
-    hud_errors_h     = 28,
-    hud_errors_x     = 0,
-    hud_errors_y     = 0,
-    hud_errors_alpha = 0.75,
-    hud_timer_w      = 160,
-    hud_timer_h      = 28,
-    hud_timer_x      = 0,
-    hud_timer_y      = 0,
-    hud_timer_alpha  = 0.75,
-    hud_score_w      = 160,
-    hud_score_h      = 28,
-    hud_score_x      = 95,
-    hud_score_y      = 195,
-    hud_score_alpha  = 0.75,
-    hud_input_w      = 160,
-    hud_input_h      = 28,
-    hud_input_x      = 0,
-    hud_input_y      = 0,
-    hud_input_alpha  = 0.75,
-    hud_row_gap      = 10,
-    hud_row_ofs_y    = -8,
-    ov_w         = 320,
-    ov_h         = 200,
-    ov_ofs_x     = 0,
-    ov_ofs_y     = 0,
-    ov_title_y   = 50,
-    ov_sub_gap   = -14,
-    ov_btn_gap   = -20,
-    ov_btn_w     = 160,
-    ov_btn_h     = 30,
+    -- Öffnung des Fensters auf der Leinwand, alle Lagen darunter gelten in der Öffnung
+    field_x     = 20,
+    field_y     = 36,
+    field_w     = 560,
+    field_h     = 436,
+    board_x     = 8,             -- Steintafel mit Zahlen und Raster
+    board_y     = 8,
+    board       = 420,
+    clue_pad    = 5,             -- Abstand der Zahlen zum Raster, links und oben
+    clue_pad_y  = 3,
+    sign_x      = 496,           -- Schilder: Mitte
+    time_y      = 30,
+    errors_y    = 76,
+    tool_y      = 122,
+    tool_icon_x = 464,
+    tool_text_x = 504,
+    tool_icon   = 18,
+    tool_text_y = 5,             -- Werkzeugname über, Taste unter der Mitte des Schilds
+    tool_key_y  = -7,
+    dwarf_x     = 494,           -- Zwergin: Mitte und Unterkante des Bilds, so stehen die Füße bei y 310 auf der Kiste
+    dwarf_y     = 314,
+    dwarf       = 142,
+    breath      = 0.02,          -- so viel höher wird sie beim Einatmen, die Füße bleiben stehen
+    breath_time = 3.2,
+    crack_time  = 0.6,           -- Fehlerstein, danach sieht das Feld aus wie vorher
+    shock_time  = 1.0,
+    dust        = 6,             -- so viele Staubwolken gibt es höchstens zugleich
+    dust_time   = 0.25,
+    win_in      = 0.8,           -- so viel später kommt der Ergebnisdialog; gebucht ist dann längst
+    loss_in     = 0.6,
+    shine       = 520,           -- Lichtband: Größe, Neigung, Deckung
+    shine_turn  = -25,
+    shine_alpha = 0.5,
+    sparks      = 12,
+    spark_time  = 1.2,
+    help_x      = 8,             -- Lernrätsel: Texttafel unter dem Feld
+    help_y      = 332,
+    help_w      = 544,
+    help_h      = 96,
+    head_y      = 235,           -- Mitte der Kopfzeile, ab Mitte der Leinwand
+    logo        = 300,
+    frame_w     = 620,           -- Rahmen um das ganze Fenster
+    frame_h     = 514,
+    dd_w        = 120,
+    btn_w       = 144,
+    btn_h       = 32,
+    chk_size    = 20,
 }
+
+-- Raster: Feld mit Linie, Rand für die Zahlen, Schriftgröße, Zeilenhöhe oben, Lücke links
+local GRID = {
+    [5]      = { step = 68, edge = 76, font = 16, line = 18,   gap = 6 },
+    [10]     = { step = 34, edge = 76, font = 13, line = 14,   gap = 5 },
+    [15]     = { step = 22, edge = 84, font = 11, line = 11.5, gap = 4 },
+    TUTORIAL = { step = 52, edge = 56, font = 14, line = 16,   gap = 6, top = 0 },
+}
+
+local CLR_CLUE   = { 0.94, 0.90, 0.81 }
+local CLR_SOLVED = { 0.41, 0.59, 0.36 }
+local CLR_KEY    = { 0.75, 0.67, 0.55 }
+local CLR_BRASS  = { 0.54, 0.37, 0.13 }
+local CLR_LINE   = { 0.66, 0.54, 0.35 }
+local CLR_HEAD   = { 1.00, 0.91, 0.69 }
+local CLR_GOOD   = { 0.40, 1.00, 0.55 }
+local CLR_BAD    = { 1.00, 0.45, 0.35 }
+
+local ADDON_PATH = "Interface\\AddOns\\ArcadiaNexus\\"
+local ASSET      = ADDON_PATH .. "Games\\Nonogram\\assets\\"
+local FONT       = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+local LOGO       = ASSET .. "non_logo"
+local PRELOAD    = { "non_tile", "non_flag", "non_crack", "non_cursor", "non_sand", "non_fx_dust", "non_fx_shine", "non_fx_spark",
+    "non_dwarf_look", "non_dwarf_cheer", "non_dwarf_shock" }
 
 -- State-Felder
 R.frame          = nil
@@ -90,30 +102,29 @@ R._controlsFrame = nil
 R._startBtn      = nil
 R._resumeBtn     = nil
 R._strictChk     = nil
-R.timerFS        = nil
-R.scoreFS        = nil
-R.puzzleFS       = nil
-R.errorsFS       = nil
-R.modeFS         = nil
-R.inputModeFS    = nil
 R._cells         = {}
 R._boardHolder   = nil
-R._rowClueFS     = {}
-R._colClueFS     = {}
-R._cursorFrame   = nil
+R._rowClues      = {}
+R._colClues      = {}
 R._cellPool      = nil
-R._clueFSPool    = nil
+R._clueWraps     = { {}, {} }   -- je Zeile und Spalte ein fester Rahmen mit seinen Zahlen
 
--- Farben
-local CLR_CELL_EMPTY  = { 0.12, 0.12, 0.15, 1.00 }
-local CLR_CELL_FILLED = { 0.95, 0.95, 1.00, 1.00 }
-local CLR_CELL_MARKED = { 0.90, 0.20, 0.20, 0.70 }
-local CLR_CURSOR      = { 1.00, 0.85, 0.00, 0.90 }
-local CLR_CLUE_NORMAL = { 0.70, 0.70, 0.70, 1.00 }
-local CLR_CLUE_SOLVED = { 0.20, 0.90, 0.20, 1.00 }
-local CLR_GOLD        = { 1.00, 0.85, 0.10, 1.00 }
-local CLR_RED         = { 0.95, 0.20, 0.20, 1.00 }
-local CELL_GAP        = 2
+local function Text() return ArcadiaNexus.GetLocaleTable("NONOGRAM") end
+
+local function SetArt(tex, name) tex:SetTexture(ASSET .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    if name then SetArt(tex, name) end
+    return tex
+end
+
+local function Label(parent, size, color)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    fs:SetFont(FONT, size, "")
+    fs:SetTextColor(color[1], color[2], color[3])
+    return fs
+end
 
 local function CreateCellPool()
     local poolParentRef = nil
@@ -121,83 +132,60 @@ local function CreateCellPool()
         name = "Nonogram.Cells",
         create = function(poolParent)
             poolParentRef = poolParent
-            local cell = CreateFrame("Button", nil, poolParent, "BackdropTemplate")
-            cell:SetBackdrop({
-                bgFile   = "Interface\\Buttons\\WHITE8X8",
-                edgeFile = "Interface\\Buttons\\WHITE8X8",
-                tile = false, edgeSize = 1,
-                insets = {left=1,right=1,top=1,bottom=1},
-            })
-            local markTex = cell:CreateTexture(nil, "OVERLAY")
-            markTex:SetAllPoints(cell)
-            markTex:SetTexture("Interface\\Buttons\\WHITE8X8")
-            markTex:Hide()
-            local markFS = cell:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-            markFS:SetAllPoints(cell)
-            markFS:SetJustifyH("CENTER")
-            markFS:SetJustifyV("MIDDLE")
-            markFS:SetText("x")
-            markFS:Hide()
-            cell._markTex = markTex
-            cell._markFS  = markFS
+            local cell = CreateFrame("Button", nil, poolParent)
+            cell._tile = Art(cell, "ARTWORK", "non_tile")
+            cell._tile:SetPoint("CENTER", cell, "CENTER", 0, 0)
+            cell._flag = Art(cell, "ARTWORK", "non_flag")
+            cell._flag:SetPoint("CENTER", cell, "CENTER", 0, 0)
             return cell
         end,
         onRelease = function(cell)
             cell:Hide()
             cell:ClearAllPoints()
-            cell:Enable()
             cell:SetScript("OnMouseDown", nil)
             cell:SetScript("OnEnter", nil)
             cell:SetScript("OnLeave", nil)
             cell._gridR = nil
             cell._gridC = nil
-            cell:SetBackdropColor(CLR_CELL_EMPTY[1], CLR_CELL_EMPTY[2], CLR_CELL_EMPTY[3], CLR_CELL_EMPTY[4])
-            cell:SetBackdropBorderColor(0.30, 0.30, 0.35, 0.80)
-            if cell._markTex then cell._markTex:Hide() end
-            if cell._markFS  then cell._markFS:Hide() end
+            cell._tile:Hide()
+            cell._flag:Hide()
             if poolParentRef then cell:SetParent(poolParentRef) end
         end,
     })
 end
 
-local function CreateClueFSPool()
-    local poolParentRef = nil
-    return ArcadiaNexus.UI.FramePool.New({
-        name = "Nonogram.ClueFS",
-        create = function(poolParent)
-            poolParentRef = poolParent
-            local wrap = CreateFrame("Frame", nil, poolParent)
-            wrap:SetSize(1, 1)
-            local fs = wrap:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            wrap._fs = fs
-            return wrap
-        end,
-        onRelease = function(wrap)
-            wrap:Hide()
-            wrap:ClearAllPoints()
-            if wrap._fs then
-                wrap._fs:ClearAllPoints()
-                wrap._fs:SetText("")
-            end
-            if poolParentRef then wrap:SetParent(poolParentRef) end
-        end,
-    })
-end
-
-local ADDON_PATH = "Interface\\AddOns\\ArcadiaNexus\\"
-
 -- ============================================================
 -- REGISTRIERUNG
 -- ============================================================
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 3 },
     id        = "NONOGRAM",
     label     = "Nonogram",
     category  = "RAETSEL",
     renderer  = "NON_Renderer",
     engine    = "NON_Engine",
     container = "_nonContainer",
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\Nonogram\\assets\\logo\\logo_nonogram",
+    logo      = LOGO,
     xp        = 16,
+    -- Gamepad (Roadmap 1.5, Schritt 6): dieselben Befehle wie die Tastatur (Cursor, Füllen, Markieren, Modus).
+    input = {
+        actions = {
+            { id = "UP",    key = "UP",    pad = "PADDUP",    labelKey = "pad_action_up" },
+            { id = "DOWN",  key = "DOWN",  pad = "PADDDOWN",  labelKey = "pad_action_down" },
+            { id = "LEFT",  key = "LEFT",  pad = "PADDLEFT",  labelKey = "pad_action_left" },
+            { id = "RIGHT", key = "RIGHT", pad = "PADDRIGHT", labelKey = "pad_action_right" },
+            { id = "FILL",  key = "SPACE", pad = "PAD1",      labelKey = "pad_action_fill" },
+            { id = "MARK",  key = "M",     pad = "PAD2",      labelKey = "pad_action_mark" },
+            { id = "MODE",  key = "TAB",   pad = "PAD3",      labelKey = "pad_action_mode" },
+        },
+        send = function(key, down)
+            local E = ArcadiaNexus.NON_Engine
+            if not down or not E or (E.state ~= "PLAYING" and E.state ~= "TUTORIAL") then return end
+            local move = ({ UP = { -1, 0 }, DOWN = { 1, 0 }, LEFT = { 0, -1 }, RIGHT = { 0, 1 } })[key]
+            if move then E:MoveCursor(move[1], move[2]); return end
+            local action = ({ SPACE = "FILL", M = "MARK", TAB = "TOGGLE_MODE" })[key]
+            if action then E:HandleKeyAction(action) end
+        end,
+    },
 })
 
 -- ============================================================
@@ -206,11 +194,10 @@ ArcadiaNexus.RegisterGame({
 function R:Init()
     self:_CreateMainFrame()
     self:_CreateFieldFrame()
-    self:_CreateBackground()
     self:_CreateBorderFrame()
-    self:_CreateLogo()
+    self:_CreateSigns()
+    self:_CreateDwarf()
     self:_CreateBoardArea()
-    self:_CreateStatusBar()
     self:_CreateControls()
     self:EnterIdleState()
 end
@@ -220,13 +207,13 @@ end
 -- ============================================================
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
         outerName = "ArcadiaNexus_NON_Container",
         designW   = 600,
-        designH   = 560,
+        designH   = 498,
     })
     local f = viewport.outer
     f:Hide()
@@ -235,13 +222,17 @@ function R:_CreateMainFrame()
     _G.ArcadiaNexus._nonContainer = f
 
     f:EnableKeyboard(false)
+    ArcadiaNexus.UI.SetKeyPropagation(f, true)   -- gleich beim Kampfwächter anmelden (N-041)
     f:SetScript("OnKeyDown", function(frame, key)
         local E=ArcadiaNexus.NON_Engine
-        if not E or E.state~="PLAYING" and E.state~="TUTORIAL" then frame:SetPropagateKeyboardInput(true); return end
+        if not E or E.state~="PLAYING" and E.state~="TUTORIAL" then ArcadiaNexus.UI.SetKeyPropagation(frame, true); return end
         local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
-        if focus and focus~=frame then frame:SetPropagateKeyboardInput(true); return end
+        if focus and focus~=frame then ArcadiaNexus.UI.SetKeyPropagation(frame, true); return end
+        -- Offener Dialog (Ergebnis, Rückfrage): Spieltasten ruhen (PLAN_AUDIT_2026-11-22, G-07; UIHelpers.lua).
+        local UI=ArcadiaNexus.UI
+        if UI.DialogTakesKey(frame, key) then return end
         local recognized=key=="UP" or key=="DOWN" or key=="LEFT" or key=="RIGHT" or key=="SPACE" or key=="M" or key=="TAB"
-        frame:SetPropagateKeyboardInput(not recognized)
+        ArcadiaNexus.UI.SetKeyPropagation(frame, not recognized)
         if     key == "UP"    then E:MoveCursor(-1,  0)
         elseif key == "DOWN"  then E:MoveCursor( 1,  0)
         elseif key == "LEFT"  then E:MoveCursor( 0, -1)
@@ -263,135 +254,178 @@ function R:_CreateMainFrame()
 end
 
 -- ============================================================
--- FIELD FRAME
+-- GRABUNGSSTÄTTE, LOGO, RAHMEN
 -- ============================================================
 function R:_CreateFieldFrame()
     if self._fieldFrame then return end
-    local ff = CreateFrame("Frame", nil, self._canvas)
-    ff:SetSize(CFG.field_w, CFG.field_h)
-    ff:SetPoint("CENTER", self._canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    self._fieldFrame = ff
+    local field = CreateFrame("Frame", nil, self._canvas)
+    field:SetSize(CFG.field_w, CFG.field_h)
+    field:SetPoint("TOPLEFT", self._canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    self._fieldFrame = field
+
+    -- Vorab laden: Alle Bilder liegen einmal verdeckt hinter der deckenden Grabungsstätte, so wartet kein Wechsel auf eine Datei.
+    for _, name in ipairs(PRELOAD) do
+        local tex = Art(field, "BACKGROUND", name, -8)
+        tex:SetSize(64, 64)
+        tex:SetPoint("CENTER", field, "CENTER", 0, 0)
+    end
+    Art(field, "BACKGROUND", "non_site", 0):SetAllPoints(field)
+
+    self._logo = ArcadiaNexus.UI.CreateGameLogo(field, LOGO, {
+        w = CFG.logo, h = CFG.logo, x = CFG.board_x + CFG.board / 2 - CFG.field_w / 2,
+        y = CFG.field_h / 2 - CFG.board_y - CFG.board / 2,
+    })
 end
 
--- ============================================================
--- BACKGROUND
--- ============================================================
-function R:_CreateBackground()
-    if not self._fieldFrame then return end
-    local bg = self._fieldFrame:CreateTexture(nil, "BACKGROUND")
-    bg:SetSize(CFG.bg_w, CFG.bg_h)
-    bg:SetPoint("CENTER", self._fieldFrame, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    bg:SetTexture(ADDON_PATH .. "Games\\Nonogram\\assets\\background\\bg_nonogram")
-    bg:SetAlpha(CFG.bg_alpha)
-end
-
--- ============================================================
--- BORDER FRAME
--- ============================================================
 function R:_CreateBorderFrame()
     if self._borderFrame then return end
     local bf = CreateFrame("Frame", nil, self._canvas)
-    bf:SetSize(CFG.border_w, CFG.border_h)
-    bf:SetPoint("CENTER", self._canvas, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", self._canvas, "CENTER", 0, 0)
     bf:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 10)
-    local tex = bf:CreateTexture(nil, "ARTWORK")
-    tex:SetAllPoints(bf)
-    tex:SetTexture(ADDON_PATH .. "Games\\Nonogram\\assets\\border\\border_nonogram")
+    Art(bf, "ARTWORK", "non_frame"):SetAllPoints(bf)
     self._borderFrame = bf
 end
 
 -- ============================================================
--- LOGO
+-- SCHILDER, KOPFZEILE
 -- ============================================================
-function R:_CreateLogo()
-    if self._logo then return end
-    local UI = ArcadiaNexus.UI
-    self._logo = UI.CreateGameLogo(
-        self._fieldFrame,
-        ADDON_PATH .. "Games\\Nonogram\\assets\\logo\\logo_nonogram",
-        { w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_ofs_x, y = CFG.logo_ofs_y }
-    )
+function R:_CreateSigns()
+    if self._headFS then return end
+    local field = self._fieldFrame
+    local signs = CreateFrame("Frame", nil, field)
+    signs:SetAllPoints(field)
+    signs:SetFrameLevel(field:GetFrameLevel() + 2)
+    local function Sign(x, y, size, color)
+        local fs = Label(signs, size, color)
+        fs:SetPoint("CENTER", field, "TOPLEFT", x, -y)
+        return fs
+    end
+    self.timerFS     = Sign(CFG.sign_x, CFG.time_y, 14, CLR_CLUE)
+    self.errorsFS    = Sign(CFG.sign_x, CFG.errors_y, 12, CLR_CLUE)
+    self.inputModeFS = Sign(CFG.tool_text_x, CFG.tool_y - CFG.tool_text_y, 12, CLR_CLUE)
+    self._toolKeyFS  = Sign(CFG.tool_text_x, CFG.tool_y - CFG.tool_key_y, 9, CLR_KEY)
+    self._toolIcon = Art(signs, "ARTWORK")
+    self._toolIcon:SetSize(CFG.tool_icon, CFG.tool_icon)
+    self._toolIcon:SetPoint("CENTER", field, "TOPLEFT", CFG.tool_icon_x, -CFG.tool_y)
+
+    local head = CreateFrame("Frame", nil, self._canvas)
+    head:SetAllPoints(self._canvas)
+    head:SetFrameLevel(field:GetFrameLevel() + 11)
+    self._headFS = head:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    self._headFS:SetPoint("CENTER", self._canvas, "CENTER", 0, CFG.head_y)
+    self._headFS:SetWidth(CFG.field_w)
+end
+
+function R:_Head(text, color)
+    color = color or CLR_HEAD
+    self._headFS:SetText(text)
+    self._headFS:SetTextColor(color[1], color[2], color[3])
+end
+
+--- Schilder ohne Spiel: Striche in der Startansicht, leer hinter dem Speichermenü.
+function R:_SetSignsIdle(mark)
+    self.timerFS:SetText(mark)
+    self.errorsFS:SetText(mark)
+    self.inputModeFS:SetText("")
+    self._toolKeyFS:SetText("")
+    self._toolIcon:Hide()
 end
 
 -- ============================================================
--- BOARD-BEREICH
+-- ZWERGIN
+-- ============================================================
+function R:_CreateDwarf()
+    if self._dwarfFrame then return end
+    local f = CreateFrame("Frame", nil, self._fieldFrame)
+    f:SetSize(CFG.dwarf, CFG.dwarf)
+    f:SetPoint("BOTTOM", self._fieldFrame, "TOPLEFT", CFG.dwarf_x, -CFG.dwarf_y)
+    f:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 7)
+    self._dwarfFrame = f
+    self._dwarf = Art(f, "ARTWORK")
+    self._dwarf:SetSize(CFG.dwarf, CFG.dwarf)
+    self._dwarf:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
+end
+
+function R:_SetMood(mood)
+    if mood == self._mood then return end
+    self._mood = mood
+    SetArt(self._dwarf, "non_dwarf_" .. mood)
+end
+
+--- Atmen in der Startansicht: Das Bild hängt an der Unterkante, darum stehen die Füße fest auf der Kiste.
+function R:_SetBreath(on)
+    StopAnimation(self._dwarfFrame)
+    self._dwarf:SetHeight(CFG.dwarf)
+    if not on then return end
+    local t = 0
+    Animate(self._dwarfFrame, function(dt)
+        t = (t + dt) % CFG.breath_time
+        self._dwarf:SetHeight(CFG.dwarf * (1 + CFG.breath * (1 - math.cos(t / CFG.breath_time * 2 * math.pi)) / 2))
+    end)
+end
+
+-- ============================================================
+-- STEINTAFEL: Sand, Linien, Zeiger, Effekte
 -- ============================================================
 function R:_CreateBoardArea()
     if self._boardHolder then return end
-    local holder = CreateFrame("Frame", nil, self._fieldFrame)
-    holder:SetSize(CFG.board_hold_w, CFG.board_hold_h)
-    holder:SetPoint("CENTER", self._canvas, "CENTER", CFG.board_ofs_x or 0, CFG.board_ofs_y or 0)
-    self._boardHolder = holder
+    local field = self._fieldFrame
+    local holder = CreateFrame("Frame", nil, field)
+    holder:SetSize(CFG.board, CFG.board)
+    holder:SetPoint("TOPLEFT", field, "TOPLEFT", CFG.board_x, -CFG.board_y)
+    holder:SetFrameLevel(field:GetFrameLevel() + 2)
     holder:Hide()
+    self._boardHolder = holder
 
-    local goldAnchor = CreateFrame("Frame", nil, holder)
-    goldAnchor:SetSize(1, 1)
-    goldAnchor:SetPoint("CENTER", holder, "CENTER", 0, 0)
-    self._goldAnchor = goldAnchor
-
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateGoldGridFrame then
-        self._goldGrid = UI.CreateGoldGridFrame(self._canvas, goldAnchor)
+    self._sand = Art(holder, "BACKGROUND", "non_sand")
+    self._focus = {}
+    for axis = 1, 2 do
+        local t = holder:CreateTexture(nil, "BORDER")
+        t:SetColorTexture(1.00, 0.84, 0.55, 0.14)
+        t:SetBlendMode("ADD")
+        self._focus[axis] = t
     end
-end
 
--- ============================================================
--- STATUS-BAR
--- ============================================================
-function R:_CreateStatusBar()
-    if self._puzzleBox then return end
-    local canvas = self._canvas
-    local UI = ArcadiaNexus.UI
-    if not canvas or not UI or not UI.CreateHudStatBox then return end
+    local function Layer(level)
+        local f = CreateFrame("Frame", nil, holder)
+        f:SetAllPoints(holder)
+        f:SetFrameLevel(field:GetFrameLevel() + level)
+        return f
+    end
+    self._lineFrame = Layer(4)
+    self._lines = {}
 
-    self._puzzleBox, self.puzzleFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_puzzle_w, h = CFG.hud_puzzle_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_puzzle_x, y = CFG.hud_puzzle_y,
-        alpha = CFG.hud_puzzle_alpha, shown = false,
-    })
-    self._modeBox, self.modeFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_mode_w, h = CFG.hud_mode_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_mode_x, y = CFG.hud_mode_y,
-        alpha = CFG.hud_mode_alpha, shown = false,
-    })
-    self._errorsBox, self.errorsFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_errors_w, h = CFG.hud_errors_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_errors_x, y = CFG.hud_errors_y,
-        alpha = CFG.hud_errors_alpha, shown = false,
-    })
-    self._timerBox, self.timerFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_timer_w, h = CFG.hud_timer_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_timer_x, y = CFG.hud_timer_y,
-        alpha = CFG.hud_timer_alpha, shown = false,
-    })
-    self._scoreBox, self.scoreFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_score_w, h = CFG.hud_score_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_score_x, y = CFG.hud_score_y,
-        alpha = CFG.hud_score_alpha, shown = false,
-    })
-    self._inputBox, self.inputModeFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_input_w, h = CFG.hud_input_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_input_x, y = CFG.hud_input_y,
-        alpha = CFG.hud_input_alpha, shown = false,
-    })
-end
+    self._fxFrame = Layer(5)
+    self._crack = Art(self._fxFrame, "ARTWORK", "non_crack")
+    self._crack:Hide()
+    self._dust, self._dustNext = {}, 1
+    for i = 1, CFG.dust do
+        local tex = Art(self._fxFrame, "OVERLAY", "non_fx_dust")
+        tex:Hide()
+        self._dust[i] = tex
+    end
 
-function R:_SetHudShown(shown)
-    local boxes = {
-        self._puzzleBox, self._modeBox, self._errorsBox,
-        self._timerBox, self._scoreBox, self._inputBox, self._goldGrid,
-    }
-    for i = 1, #boxes do
-        local b = boxes[i]
-        if b then
-            if shown then b:Show() else b:Hide() end
-        end
+    self._cursor = Art(Layer(6), "ARTWORK", "non_cursor")
+    self._cursor:Hide()
+
+    -- Lichtband und Funken: am Rand des Mosaiks abgeschnitten. Beschnitten werden nur Kind-Rahmen.
+    self._shineClip = CreateFrame("Frame", nil, holder)
+    self._shineClip:SetFrameLevel(field:GetFrameLevel() + 6)
+    self._shineClip:SetClipsChildren(true)
+    self._shineFrame = CreateFrame("Frame", nil, self._shineClip)
+    self._shineFrame:SetAllPoints(self._shineClip)
+    self._shineFrame:Hide()
+    self._shine = Art(self._shineFrame, "ARTWORK", "non_fx_shine")
+    self._shine:SetBlendMode("ADD")
+    self._shine:SetSize(CFG.shine, CFG.shine)
+    self._shine:SetRotation(math.rad(CFG.shine_turn))
+    self._shine:SetAlpha(CFG.shine_alpha)
+    self._sparks = {}
+    for i = 1, CFG.sparks do
+        local spark = Art(self._shineFrame, "OVERLAY", "non_fx_spark")
+        spark:SetBlendMode("ADD")
+        self._sparks[i] = spark
     end
 end
 
@@ -473,38 +507,43 @@ end
 -- ============================================================
 -- BOARD AUFBAUEN
 -- ============================================================
-function R:_EnsureBoardPools()
-    if not self._cellPool then self._cellPool = CreateCellPool() end
-    if not self._clueFSPool then self._clueFSPool = CreateClueFSPool() end
+--- Mitte eines Felds, ab der linken oberen Ecke der Steintafel (y nach unten).
+function R:_CellCenter(r, c)
+    local lay = self._layout
+    return lay.x + (c - 0.5) * lay.step, lay.y + (r - 0.5) * lay.step
 end
 
 function R:BuildBoard(gs)
     self:_ClearBoard()
-    self:_EnsureBoardPools()
-    local size   = gs.gridSize
-    local gap    = CELL_GAP
-    local cellSz = math.floor((CFG.board_size - (size - 1) * gap) / size)
-    local holder = self._boardHolder
-    local half   = CFG.board_size / 2
+    if not self._cellPool then self._cellPool = CreateCellPool() end
+    local holder, n = self._boardHolder, gs.gridSize
+    local grid = ArcadiaNexus.NON_Engine.state == "TUTORIAL" and GRID.TUTORIAL or GRID[n]
+    local step, size = grid.step, n * grid.step
+    local left = math.floor((CFG.board - size - grid.edge) / 2)
+    local x, y = left + grid.edge, (grid.top or left) + grid.edge
+    self._layout = { x = x, y = y, step = step, size = size, edge = grid.edge }
 
-    self._cells = {}
-    for r = 1, size do
+    self._sand:ClearAllPoints()
+    self._sand:SetPoint("TOPLEFT", holder, "TOPLEFT", x, -y)
+    self._sand:SetSize(size, size)
+    self._shineClip:ClearAllPoints()
+    self._shineClip:SetPoint("TOPLEFT", holder, "TOPLEFT", x, -y)
+    self._shineClip:SetSize(size, size)
+    self._cursor:SetSize(step + 4, step + 4)
+    self._crack:SetSize(step - 2, step - 2)
+
+    for r = 1, n do
         self._cells[r] = {}
-        for c = 1, size do
-            local px = -half + (c-1) * (cellSz + gap)
-            local py = -( (r-1) * (cellSz + gap) )
-
+        for c = 1, n do
             local cell = self._cellPool:Acquire({})
             cell:SetParent(holder)
-            cell:SetSize(cellSz, cellSz)
-            cell:SetPoint("TOPLEFT", holder, "TOP", px, py)
-            cell:SetBackdropColor(CLR_CELL_EMPTY[1], CLR_CELL_EMPTY[2], CLR_CELL_EMPTY[3], CLR_CELL_EMPTY[4])
-            cell:SetBackdropBorderColor(0.30, 0.30, 0.35, 0.80)
-            cell._markTex:SetVertexColor(CLR_CELL_MARKED[1], CLR_CELL_MARKED[2], CLR_CELL_MARKED[3], CLR_CELL_MARKED[4])
-            cell._markTex:Hide()
-            cell._markFS:SetTextColor(1, 1, 1, 1)
-            cell._markFS:Hide()
-
+            cell:SetFrameLevel(holder:GetFrameLevel() + 1)
+            cell:SetSize(step, step)
+            cell:SetPoint("TOPLEFT", holder, "TOPLEFT", x + (c - 1) * step, -(y + (r - 1) * step))
+            cell._tile:SetSize(step - 2, step - 2)
+            cell._flag:SetSize(step - 2, step - 2)
+            cell._tile:Hide()
+            cell._flag:Hide()
             cell._gridR = r
             cell._gridC = c
             cell:SetScript("OnMouseDown", function(s, btn)
@@ -515,378 +554,351 @@ function R:BuildBoard(gs)
                 end
             end)
             cell:SetScript("OnEnter", function(s)
-                local E=ArcadiaNexus.NON_Engine
-                if E.state=="PLAYING" or E.state=="TUTORIAL" then E._gameState.cursorR=s._gridR; E._gameState.cursorC=s._gridC; R:UpdateCursor(E._gameState) end
+                local E = ArcadiaNexus.NON_Engine
+                if E.state == "PLAYING" or E.state == "TUTORIAL" then
+                    E._gameState.cursorR = s._gridR
+                    E._gameState.cursorC = s._gridC
+                    R:UpdateCursor(E._gameState)
+                end
                 R:ShowClueTooltip(s)
             end)
-            cell:SetScript("OnLeave", function(s)
-                GameTooltip:Hide()
-            end)
-            cell:Enable()
+            cell:SetScript("OnLeave", function() GameTooltip:Hide() end)
             cell:Show()
-
-            self._cells[r][c] = { frame=cell, markTex=cell._markTex, markFS=cell._markFS }
+            self._cells[r][c] = { frame = cell }
         end
     end
 
-    -- Cursor
-    if not self._cursorFrame then
-        self._cursorFrame = CreateFrame("Frame", nil, holder, "BackdropTemplate")
-        self._cursorFrame:SetFrameLevel(15)
-        self._cursorFrame:SetBackdrop({
-            bgFile   = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = "Interface\\Buttons\\WHITE8X8",
-            tile=false, edgeSize=2,
-            insets={left=0,right=0,top=0,bottom=0},
-        })
-        self._cursorFrame:SetBackdropColor(0,0,0,0)
-        self._cursorFrame:SetBackdropBorderColor(CLR_CURSOR[1], CLR_CURSOR[2], CLR_CURSOR[3], CLR_CURSOR[4])
+    self:_LayLines(n)
+    for i = 1, n do
+        self._rowClues[i] = self:_LayClue(gs.rowClues[i], grid, i, true)
+        self._colClues[i] = self:_LayClue(gs.colClues[i], grid, i, false)
     end
-    self._cursorFrame:SetSize(cellSz + 4, cellSz + 4)
-
-    -- Zeilen-Clues
-    self._rowClueFS = {}
-    for r = 1, size do
-        local refCell = self._cells[r][1].frame
-        local clueWrap = self._clueFSPool:Acquire({})
-        clueWrap:SetParent(holder)
-        local fs = clueWrap._fs
-        fs:SetPoint("RIGHT", refCell, "LEFT", -4, 0)
-        fs:SetJustifyH("RIGHT")
-        fs:SetTextColor(CLR_CLUE_NORMAL[1], CLR_CLUE_NORMAL[2], CLR_CLUE_NORMAL[3])
-        if gs.rowClues[r] then
-            fs:SetText(table.concat(gs.rowClues[r], " "))
-        else
-            fs:SetText("")
-        end
-        clueWrap:Show()
-        self._rowClueFS[r] = fs
-    end
-
-    -- Spalten-Clues
-    self._colClueFS = {}
-    for c = 1, size do
-        local refCell = self._cells[1][c].frame
-        local clueWrap = self._clueFSPool:Acquire({})
-        clueWrap:SetParent(holder)
-        local fs = clueWrap._fs
-        fs:SetPoint("BOTTOM", refCell, "TOP", 0, 4)
-        fs:SetJustifyH("CENTER")
-        fs:SetTextColor(CLR_CLUE_NORMAL[1], CLR_CLUE_NORMAL[2], CLR_CLUE_NORMAL[3])
-        if gs.colClues[c] then
-            fs:SetText(table.concat(gs.colClues[c], "\n"))
-        else
-            fs:SetText("")
-        end
-        clueWrap:Show()
-        self._colClueFS[c] = fs
-    end
-
     holder:Show()
-    self:_LayoutBlock(gs,cellSz,gap)
+    self._errors = gs.errors
     self:UpdateBoard(gs)
-
-    local gridPx = size * cellSz + (size - 1) * gap
-    local first  = self._cells[1] and self._cells[1][1] and self._cells[1][1].frame
-    local ga     = self._goldAnchor
-    if first and ga then
-        ga:ClearAllPoints()
-        ga:SetSize(
-            gridPx + self._hintLeft + CFG.gold_pad_right,
-            gridPx + self._hintTop + CFG.gold_pad_bottom)
-        ga:SetPoint("TOPLEFT", first, "TOPLEFT",
-            -self._hintLeft + (CFG.gold_ofs_x or 0),
-            self._hintTop + (CFG.gold_ofs_y or 0))
-        ga:Show()
-        local UI = ArcadiaNexus.UI
-        if self._goldGrid and UI and UI.FitGoldGridFrame then
-            UI.FitGoldGridFrame(self._goldGrid, ga)
-        end
-    end
 end
 
+--- Rasterlinien über Sand und Steinen: fein, jede fünfte und der Rand in Messing.
+function R:_LayLines(n)
+    local lay, count = self._layout, 0
+    for i = 0, n do
+        local strong = i % 5 == 0
+        local width, color = strong and 3 or 1, strong and CLR_BRASS or CLR_LINE
+        for axis = 1, 2 do
+            count = count + 1
+            local t = self._lines[count]
+            if not t then
+                t = self._lineFrame:CreateTexture(nil, "ARTWORK")
+                self._lines[count] = t
+            end
+            t:SetDrawLayer(strong and "OVERLAY" or "ARTWORK")
+            t:SetColorTexture(color[1], color[2], color[3], 1)
+            t:ClearAllPoints()
+            local along, across = lay.size + 3, i * lay.step - width / 2
+            if axis == 1 then
+                t:SetSize(width, along)
+                t:SetPoint("TOPLEFT", self._boardHolder, "TOPLEFT", lay.x + across, -(lay.y - 1.5))
+            else
+                t:SetSize(along, width)
+                t:SetPoint("TOPLEFT", self._boardHolder, "TOPLEFT", lay.x - 1.5, -(lay.y + across))
+            end
+            t:Show()
+        end
+    end
+    for i = count + 1, #self._lines do self._lines[i]:Hide() end
+end
+
+--- Zahlen einer Zeile (von rechts nach links) oder Spalte (von unten nach oben) an das Raster setzen.
+function R:_LayClue(clue, grid, index, isRow)
+    local lay, holder = self._layout, self._boardHolder
+    local wraps = self._clueWraps[isRow and 1 or 2]
+    local wrap = wraps[index]
+    if not wrap then
+        wrap = CreateFrame("Frame", nil, holder)
+        wrap:SetFrameLevel(holder:GetFrameLevel() + 1)
+        wrap:SetSize(1, 1)
+        wrap:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
+        wrap._nums = {}
+        wraps[index] = wrap
+    end
+    local count, total = #clue, 0
+    wrap._count = count
+    for i = 1, count do
+        local fs = wrap._nums[i]
+        if not fs then
+            fs = Label(wrap, grid.font, CLR_CLUE)
+            wrap._nums[i] = fs
+        end
+        fs:SetFont(FONT, grid.font, "")
+        fs:SetText(tostring(clue[i]))
+        fs:Show()
+        total = total + fs:GetStringWidth()
+    end
+    for i = count + 1, #wrap._nums do wrap._nums[i]:Hide() end
+    -- Breitere Spielschrift: Die Lücken geben nach, bevor eine Zahl über den Rand läuft.
+    local gap = count > 1 and math.min(grid.gap, (grid.edge - CFG.clue_pad - 1 - total) / (count - 1)) or 0
+    local along, pos = isRow and CFG.clue_pad or CFG.clue_pad_y, (index - 0.5) * lay.step
+    for i = count, 1, -1 do
+        local fs = wrap._nums[i]
+        fs:ClearAllPoints()
+        if isRow then
+            fs:SetPoint("RIGHT", holder, "TOPLEFT", lay.x - along, -(lay.y + pos))
+            along = along + fs:GetStringWidth() + gap
+        else
+            fs:SetPoint("CENTER", holder, "TOPLEFT", lay.x + pos, -(lay.y - along - grid.line / 2))
+            along = along + grid.line
+        end
+    end
+    wrap:Show()
+    return wrap
+end
+
+--- Räumt die Tafel ab, samt laufenden Effekten und einem noch ausstehenden Ergebnisdialog.
 function R:_ClearBoard()
+    _dialogGuard:Cancel()
+    _errorGuard:Cancel()
+    self:_StopEffects()
     if self._cellPool then self._cellPool:ReleaseAll() end
-    if self._clueFSPool then self._clueFSPool:ReleaseAll() end
-    self._cells       = {}
-    self._rowClueFS   = {}
-    self._colClueFS   = {}
-    if self._cursorFrame then self._cursorFrame:Hide() end
-    if self._boardHolder then self._boardHolder:Hide() end
+    for _, wraps in ipairs(self._clueWraps) do
+        for _, wrap in ipairs(wraps) do wrap:Hide() end
+    end
+    self._cells, self._rowClues, self._colClues = {}, {}, {}
+    self:_HideCursor()
+    self._boardHolder:Hide()
+    if self._helpFrame then self._helpFrame:Hide() end
 end
 
 -- ============================================================
 -- BOARD UPDATE
 -- ============================================================
+local function TintClue(wrap, solved)
+    local color = solved and CLR_SOLVED or CLR_CLUE
+    for i = 1, wrap._count do wrap._nums[i]:SetTextColor(color[1], color[2], color[3]) end
+end
+
 function R:UpdateBoard(gs)
-    if not gs then return end
     local Logic = ArcadiaNexus.NON_Logic
-    if not Logic then return end
-
+    if not gs or not self._cells[1] then return end
+    for r, row in ipairs(self._cells) do
+        for c, cell in ipairs(row) do
+            local val, before = gs.grid[r][c], cell.val
+            if val ~= before then
+                cell.val = val
+                cell.frame._tile:SetShown(val == Logic.CELL_FILLED)
+                cell.frame._flag:SetShown(val == Logic.CELL_MARKED)
+                if before and val == Logic.CELL_FILLED then self:_PlayDust(r, c) end
+            end
+        end
+    end
     local rowSolved, colSolved = Logic:CalcSolved(gs)
-
-    for r = 1, gs.gridSize do
-        for c = 1, gs.gridSize do
-            local cellData = self._cells[r] and self._cells[r][c]
-            if cellData then
-                local cell    = cellData.frame
-                local markTex = cellData.markTex
-                local markFS  = cellData.markFS
-                local val     = gs.grid[r][c]
-
-                if val == Logic.CELL_FILLED then
-                    cell:SetBackdropColor(CLR_CELL_FILLED[1], CLR_CELL_FILLED[2], CLR_CELL_FILLED[3], CLR_CELL_FILLED[4])
-                    markTex:Hide(); markFS:Hide()
-                elseif val == Logic.CELL_MARKED then
-                    cell:SetBackdropColor(CLR_CELL_EMPTY[1], CLR_CELL_EMPTY[2], CLR_CELL_EMPTY[3], CLR_CELL_EMPTY[4])
-                    markTex:Show(); markFS:Show()
-                else
-                    cell:SetBackdropColor(CLR_CELL_EMPTY[1], CLR_CELL_EMPTY[2], CLR_CELL_EMPTY[3], CLR_CELL_EMPTY[4])
-                    markTex:Hide(); markFS:Hide()
-                end
-            end
-        end
+    for i = 1, gs.gridSize do
+        TintClue(self._rowClues[i], rowSolved[i])
+        TintClue(self._colClues[i], colSolved[i])
     end
-
-    for r = 1, gs.gridSize do
-        local fs = self._rowClueFS[r]
-        if fs then
-            if rowSolved and rowSolved[r] then
-                fs:SetTextColor(CLR_CLUE_SOLVED[1], CLR_CLUE_SOLVED[2], CLR_CLUE_SOLVED[3])
-            else
-                fs:SetTextColor(CLR_CLUE_NORMAL[1], CLR_CLUE_NORMAL[2], CLR_CLUE_NORMAL[3])
-            end
-        end
-    end
-    for c = 1, gs.gridSize do
-        local fs = self._colClueFS[c]
-        if fs then
-            if colSolved and colSolved[c] then
-                fs:SetTextColor(CLR_CLUE_SOLVED[1], CLR_CLUE_SOLVED[2], CLR_CLUE_SOLVED[3])
-            else
-                fs:SetTextColor(CLR_CLUE_NORMAL[1], CLR_CLUE_NORMAL[2], CLR_CLUE_NORMAL[3])
-            end
-        end
-    end
-
     self:UpdateCursor(gs)
+    if gs.errors > self._errors then self:_PlayError(gs) end
+    self._errors = gs.errors
 end
 
 -- ============================================================
--- CURSOR UPDATE
+-- ZEIGER
 -- ============================================================
 function R:UpdateCursor(gs)
-    if not gs or not self._cursorFrame then return end
-    local cellData = self._cells[gs.cursorR] and self._cells[gs.cursorR][gs.cursorC]
-    if not cellData then return end
-    self._cursorFrame:ClearAllPoints()
-    self._cursorFrame:SetPoint("CENTER", cellData.frame, "CENTER", 0, 0)
-    self._cursorFrame:Show()
-    self:_HighlightLines(gs)
+    if not gs or not self._cells[gs.cursorR] then return end
+    local lay, holder = self._layout, self._boardHolder
+    local x, y = self:_CellCenter(gs.cursorR, gs.cursorC)
+    self._cursor:ClearAllPoints()
+    self._cursor:SetPoint("CENTER", holder, "TOPLEFT", x, -y)
+    self._cursor:Show()
+    for axis, t in ipairs(self._focus) do
+        t:ClearAllPoints()
+        if axis == 1 then
+            t:SetSize(lay.edge + lay.size, lay.step)
+            t:SetPoint("TOPLEFT", holder, "TOPLEFT", lay.x - lay.edge, -(y - lay.step / 2))
+        else
+            t:SetSize(lay.step, lay.edge + lay.size)
+            t:SetPoint("TOPLEFT", holder, "TOPLEFT", x - lay.step / 2, -(lay.y - lay.edge))
+        end
+        t:Show()
+    end
+end
+
+function R:_HideCursor()
+    self._cursor:Hide()
+    for _, t in ipairs(self._focus) do t:Hide() end
+end
+
+-- ============================================================
+-- EFFEKTE
+-- ============================================================
+function R:_StopEffects()
+    StopAnimation(self._fxFrame)
+    StopAnimation(self._shineFrame)
+    self._crack:Hide()
+    for _, tex in ipairs(self._dust) do
+        tex._t = nil
+        tex:Hide()
+    end
+    self._shineFrame:Hide()
+end
+
+--- Füllen: kurzer Staub. Die älteste Wolke wird weiterverwendet.
+function R:_PlayDust(r, c)
+    local tex = self._dust[self._dustNext]
+    self._dustNext = self._dustNext % CFG.dust + 1
+    local x, y = self:_CellCenter(r, c)
+    tex:ClearAllPoints()
+    tex:SetPoint("CENTER", self._boardHolder, "TOPLEFT", x, -y)
+    tex._t = 0
+    local function Draw(tx)
+        local u = tx._t / CFG.dust_time
+        local size = math.max(30, math.min(80, self._layout.step * 1.5)) * (0.7 + 0.4 * u)
+        tx:SetSize(size, size)
+        tx:SetAlpha(0.9 * (1 - u))
+    end
+    Draw(tex)
+    tex:Show()
+    Animate(self._fxFrame, function(dt)
+        local busy = false
+        for _, tx in ipairs(self._dust) do
+            if tx._t then
+                tx._t = tx._t + dt
+                if tx._t >= CFG.dust_time then
+                    tx._t = nil
+                    tx:Hide()
+                else
+                    busy = true
+                    Draw(tx)
+                end
+            end
+        end
+        if not busy then return false end
+    end)
+end
+
+function R:_ShowCrack(gs)
+    local x, y = self:_CellCenter(gs.cursorR, gs.cursorC)
+    self._crack:ClearAllPoints()
+    self._crack:SetPoint("CENTER", self._boardHolder, "TOPLEFT", x, -y)
+    self._crack:Show()
+end
+
+--- Fehler im strengen Modus: gesprungener Stein über dem Feld, das darunter bleibt, wie es war.
+function R:_PlayError(gs)
+    _errorGuard:Cancel()
+    self:_ShowCrack(gs)
+    self:_SetMood("shock")
+    _errorGuard:After(CFG.crack_time, function() self._crack:Hide() end)
+    _errorGuard:After(CFG.shock_time, function() self:_SetMood("look") end)
+end
+
+--- Gelöst: Ein Lichtband läuft schräg über das Mosaik, dazu blitzen Funken auf.
+function R:_PlayShine()
+    local size = self._layout.size
+    for _, spark in ipairs(self._sparks) do
+        local s = math.random(14, 22)
+        spark:SetSize(s, s)
+        spark:SetAlpha(0)
+        local x = size * (0.05 + 0.90 * math.random())
+        spark:ClearAllPoints()
+        spark:SetPoint("CENTER", self._shineFrame, "TOPLEFT", x, -size * (0.05 + 0.90 * math.random()))
+        spark._from = 0.1 + 0.6 * x / size
+    end
+    local t = 0
+    local function Draw()
+        local u = math.min(1, t / CFG.win_in)
+        self._shine:ClearAllPoints()
+        self._shine:SetPoint("CENTER", self._shineFrame, "TOPLEFT", -220 + (size + 440) * u, -size / 2)
+        for _, spark in ipairs(self._sparks) do
+            local v = (t - spark._from) / 0.4
+            spark:SetAlpha(v > 0 and v < 1 and math.sin(v * math.pi) or 0)
+        end
+    end
+    Draw()
+    self._shineFrame:Show()
+    Animate(self._shineFrame, function(dt)
+        t = t + dt
+        if t >= CFG.spark_time then
+            self._shineFrame:Hide()
+            return false
+        end
+        Draw()
+    end)
 end
 
 -- ============================================================
 -- HUD UPDATE
 -- ============================================================
+--- Anzeigename ohne die interne Endziffer des Katalogs („Auge15“, „Schild15b“).
+local function PuzzleName(L, gs)
+    local name = gs.puzzleName or ""
+    return ((rawget(L, "puzzle_name_" .. name) or name):gsub("%d+%l?$", ""))
+end
+
 function R:UpdateHUD(gs)
     if not gs then return end
-    local L = ArcadiaNexus.GetLocaleTable("NONOGRAM")
-
-    if self.timerFS then
-        self.timerFS:SetText(string.format("%s: %s",
-            L["lbl_timer"] or "Zeit",
-            ArcadiaNexus.Format.SecondsMMSS(math.floor((gs.elapsedMs or 0)/1000))))
+    local L = Text()
+    self.timerFS:SetText(ArcadiaNexus.Format.SecondsMMSS(math.floor((gs.elapsedMs or 0) / 1000)))
+    self.errorsFS:SetText(gs.mode == "strict" and string.format("%s %d / %d", L.lbl_errors, gs.errors, gs.errorLimit) or L.sign_free)
+    if (gs.puzzleIndex or 0) == 0 then
+        self:_Head(L.btn_learn)
+    else
+        local name = PuzzleName(L, gs)
+        self:_Head(L.lbl_puzzle .. " " .. gs.puzzleIndex .. (name ~= "" and " · " .. name or "") .. " · " .. L["mode_" .. gs.mode])
     end
-
-    if self._scoreBox then self._scoreBox:Hide() end
-    if self.puzzleFS then
-        self.puzzleFS:SetText(string.format("%s: %d | %s",
-            L["lbl_puzzle"] or "Puzzle", gs.puzzleIndex, rawget(L, "puzzle_name_" .. (gs.puzzleName or "")) or gs.puzzleName or ""))
-        if ArcadiaNexus.NON_Engine.state=="TUTORIAL" then self.puzzleFS:SetText(L.btn_learn) end
-        if self._puzzleBox and self._modeBox then
-            local w=math.min(396,math.max(CFG.hud_puzzle_w,math.ceil(self.puzzleFS:GetStringWidth())+12))
-            local total=w+CFG.hud_mode_w+12
-            self._puzzleBox:SetWidth(w); self._puzzleBox:ClearAllPoints(); self._puzzleBox:SetPoint("CENTER",self._canvas,"CENTER",-total/2+w/2,CFG.hud_puzzle_y)
-            self._modeBox:ClearAllPoints(); self._modeBox:SetPoint("CENTER",self._canvas,"CENTER",total/2-CFG.hud_mode_w/2,CFG.hud_mode_y)
-        end
-    end
-
-    if self.modeFS then
-        local modeLabel = gs.mode == "strict"
-            and (L["mode_strict"] or "Strenger Modus")
-            or  (L["mode_free"]   or "Freies Lösen")
-        self.modeFS:SetText(modeLabel)
-    end
-
-    if self.errorsFS then
-        if gs.mode == "strict" then
-            self.errorsFS:SetText(string.format("%s: %d",L["lbl_errors"],gs.errorLimit-gs.errors))
-            if self._errorsBox then self._errorsBox:Show() else self.errorsFS:Show() end
-        else
-            if self._errorsBox then self._errorsBox:Hide() else self.errorsFS:Hide() end
-        end
-    end
-    self:_PlaceHudRow(gs)
 end
 
 function R:UpdateInputModeLabel(gs)
-    if not gs or not self.inputModeFS then return end
-    local L = ArcadiaNexus.GetLocaleTable("NONOGRAM")
-    if gs.inputMode == "fill" then
-        self.inputModeFS:SetText("|cff00ff00" .. (L["lbl_input_fill"] or "Füllen") .. "|r [Tab]")
-    else
-        self.inputModeFS:SetText("|cffff4444" .. (L["lbl_input_mark"] or "Markieren") .. "|r [Tab]")
-    end
+    if not gs then return end
+    local L, fill = Text(), gs.inputMode == "fill"
+    SetArt(self._toolIcon, fill and "non_tile" or "non_flag")
+    self._toolIcon:Show()
+    self.inputModeFS:SetText(fill and L.lbl_input_fill or L.lbl_input_mark)
+    self._toolKeyFS:SetText("[Tab]")
 end
 
 -- ============================================================
--- ZUSTANDS-UEBERGAENGE
+-- ANSICHTEN
 -- ============================================================
 function R:EnterIdleState()
     self.state = "IDLE"
-    self:_HidePlayingElements()
+    if self.frame then self.frame:EnableKeyboard(false) end
     self:_ClearBoard()
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._logo   then self._logo:Show()   end
-
-    if self._slotMenu then self._slotMenu:Hide() end
-    if self._tutorialHelp then self._tutorialHelp:Hide() end
-    local S = ArcadiaNexus.NON_Settings
-    if self._strictChk and S then
-        self._strictChk:SetChecked(S:Get("defaultMode") == "strict")
-    end
-
+    self:HideSlotMenu()
+    ArcadiaNexus.UI.HideResultDialog(self._canvas)
+    self:_SetSignsIdle("--")
+    self:_Head(Text().state_idle)
+    self:_SetMood("look")
+    self._dwarfFrame:Show()
+    self:_SetBreath(true)
+    if self._logo then self._logo:Show() end
     self:_UpdateControlLabels()
 end
 
 function R:ShowPlaying(gs)
     self.state = "PLAYING"
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._logo   then self._logo:Hide()   end
-    self:_SetHudShown(true)
-
+    ArcadiaNexus.UI.HideResultDialog(self._canvas)
+    if self._logo then self._logo:Hide() end
+    self:_SetBreath(false)
+    self:_SetMood("look")
+    self._dwarfFrame:Show()
     if self.frame then self.frame:EnableKeyboard(true) end
-
     self:BuildBoard(gs)
     self:UpdateHUD(gs)
     self:UpdateInputModeLabel(gs)
     self:_UpdateControlLabels()
 end
 
--- ============================================================
--- HILFSFUNKTIONEN
--- ============================================================
-function R:_HidePlayingElements()
-    self:_SetHudShown(false)
-    if self.frame       then self.frame:EnableKeyboard(false) end
-end
--- Grid+clues centered on the holder; HUD row sits under the measured block.
-function R:_LayoutBlock(gs, cellSz, gap)
-    local left, top = 0, 0
-    for _, fs in ipairs(self._rowClueFS) do left = math.max(left, fs:GetStringWidth()) end
-    for _, fs in ipairs(self._colClueFS) do top = math.max(top, fs:GetStringHeight()) end
-    left = math.ceil(left) + 8
-    top = math.ceil(top) + 8
-    self._hintLeft, self._hintTop = left, top
-    local grid = gs.gridSize * cellSz + (gs.gridSize - 1) * gap
-    local blockW, blockH = grid + left, grid + top
-    local firstX = -blockW / 2 + left
-    local firstY = blockH / 2 - top
-    for r = 1, gs.gridSize do
-        for c = 1, gs.gridSize do
-            local f = self._cells[r][c].frame
-            f:ClearAllPoints()
-            f:SetPoint("TOPLEFT", self._boardHolder, "CENTER",
-                firstX + (c - 1) * (cellSz + gap),
-                firstY - (r - 1) * (cellSz + gap))
-        end
-    end
-    if not self._quietBlock then
-        self._quietBlock = self._boardHolder:CreateTexture(nil, "BACKGROUND")
-        self._quietBlock:SetColorTexture(0, 0, 0, 0.72)
-    end
-    self._quietBlock:ClearAllPoints()
-    self._quietBlock:SetPoint("TOPLEFT", self._cells[1][1].frame, "TOPLEFT", -left, top)
-    self._quietBlock:SetSize(blockW + 6, blockH + 6)
-    self._quietBlock:Show()
-    self._separators = self._separators or {}
-    for _, t in ipairs(self._separators) do t:Hide() end
-    local count = 0
-    for i = 5, gs.gridSize - 1, 5 do
-        for axis = 1, 2 do
-            count = count + 1
-            local t = self._separators[count]
-            if not t then
-                t = self._boardHolder:CreateTexture(nil, "OVERLAY")
-                t:SetColorTexture(0.85, 0.68, 0.2, 0.9)
-                self._separators[count] = t
-            end
-            t:ClearAllPoints()
-            if axis == 1 then
-                t:SetPoint("TOPLEFT", self._cells[1][i].frame, "TOPRIGHT", 1, 0)
-                t:SetSize(1, grid)
-            else
-                t:SetPoint("TOPLEFT", self._cells[i][1].frame, "BOTTOMLEFT", 0, -1)
-                t:SetSize(grid, 1)
-            end
-            t:Show()
-        end
-    end
-    self._layout = {
-        left = left, top = top, grid = grid,
-        width = blockW + 6, height = blockH + 6,
-        firstY = firstY, bottomY = firstY - grid,
-    }
-    self:_PlaceHudRow(gs)
+--- Speichermenü: nur die leere Grabungsstätte bleibt dahinter stehen.
+function R:_ShowBackdrop()
+    self:_ClearBoard()
+    self:_SetBreath(false)
+    self._dwarfFrame:Hide()
+    self:_SetSignsIdle("")
+    self:_Head("")
+    if self._logo then self._logo:Hide() end
 end
 
-function R:_PlaceHudRow(gs)
-    local timer, errors, input = self._timerBox, self._errorsBox, self._inputBox
-    if not timer or not input then return end
-    local anchor = self._quietBlock or self._boardHolder
-    local gap = CFG.hud_row_gap or 10
-    local ofsY = CFG.hud_row_ofs_y or -8
-    local items = {
-        { box = timer, w = CFG.hud_timer_w, h = CFG.hud_timer_h, x = CFG.hud_timer_x, y = CFG.hud_timer_y },
-    }
-    if errors and (not gs or gs.mode == "strict") then
-        items[#items + 1] = {
-            box = errors, w = CFG.hud_errors_w, h = CFG.hud_errors_h,
-            x = CFG.hud_errors_x, y = CFG.hud_errors_y,
-        }
-    end
-    items[#items + 1] = {
-        box = input, w = CFG.hud_input_w, h = CFG.hud_input_h,
-        x = CFG.hud_input_x, y = CFG.hud_input_y,
-    }
-    local total = 0
-    for i = 1, #items do
-        total = total + items[i].w
-        if i > 1 then total = total + gap end
-    end
-    local x = -total / 2
-    for i = 1, #items do
-        local it = items[i]
-        it.box:ClearAllPoints()
-        it.box:SetSize(it.w, it.h)
-        it.box:SetPoint("TOP", anchor, "BOTTOM", x + it.w / 2 + (it.x or 0), ofsY + (it.y or 0))
-        x = x + it.w + gap
-    end
-end
-function R:_HighlightLines(gs)
-    for r,row in ipairs(self._cells) do for c,data in ipairs(row) do
-        if r==gs.cursorR or c==gs.cursorC then data.frame:SetBackdropBorderColor(1,.8,.25,.95)
-        else data.frame:SetBackdropBorderColor(.30,.30,.35,.8) end
-    end end
-    self._lineFocus=self._lineFocus or {}
-    for axis=1,2 do
-        local t=self._lineFocus[axis]
-        if not t then t=self._boardHolder:CreateTexture(nil,'BACKGROUND'); t:SetColorTexture(.8,.65,.2,.20); self._lineFocus[axis]=t end
-        t:ClearAllPoints()
-        if axis==1 then t:SetPoint('TOPLEFT',self._cells[gs.cursorR][1].frame,'TOPLEFT',-self._hintLeft,0); t:SetSize(self._layout.grid+self._hintLeft,self._cells[1][1].frame:GetHeight())
-        else t:SetPoint('TOPLEFT',self._cells[1][gs.cursorC].frame,'TOPLEFT',0,self._hintTop); t:SetSize(self._cells[1][1].frame:GetWidth(),self._layout.grid+self._hintTop) end t:Show()
-    end
-end
 function R:ShowClueTooltip(cell)
     local gs=ArcadiaNexus.NON_Engine._gameState; if not gs then return end
     local loc=ArcadiaNexus.GetLocaleTable('NONOGRAM')
@@ -896,7 +908,7 @@ function R:ShowClueTooltip(cell)
 end
 function R:ShowSlotMenu()
     local A=ArcadiaNexus; local S=A.NON_Settings; local loc=A.GetLocaleTable('NONOGRAM')
-    if self._logo then self._logo:Hide() end
+    self:_ShowBackdrop()
     if not self._slotMenu then self._slotMenu=A.UI.CreateSaveSlotMenu({parent=self._canvas,maxSlots=3,L=loc,
         loadSlot=function(slot)
             local raw=S:LoadSlot(slot); if not raw then return end
@@ -912,39 +924,124 @@ function R:ShowSlotMenu()
         end,
         formatPaused=function(save) local gs=save.gameState; return type(gs)=='table' and A.NON_Logic:Int(gs.elapsedMs) and A.Format.SecondsMMSS(math.floor(gs.elapsedMs/1000)) or loc.msg_invalid_save end,
         onNewGame=function(slot) A.NON_Engine:StartGame({slot=slot,action='new'}) end,
-        onContinue=function(slot) A.NON_Engine:StartGame({slot=slot,action='continue'}) end,
-        onCancel=function() A.NON_Engine:StopGame() end}) end
+        onContinue=function(slot) A.NON_Engine:StartGame({slot=slot,action='continue'}) end}) end
     self._slotMenu:Show()
 end
-function R:HideSlotMenu() if self._slotMenu then self._slotMenu:Hide() end if self._feedback then self._feedback:Hide() end end
-function R:ShowFeedback(key)
-    if not self._feedback then self._feedback=self._canvas:CreateFontString(nil,'OVERLAY','GameFontNormal'); self._feedback:SetPoint('TOP',self._canvas,'TOP',0,-50); self._feedback:SetSize(520,48) end
-    self._feedback:SetText(ArcadiaNexus.GetLocaleTable('NONOGRAM')[key]); self._feedback:Show()
-end
+function R:HideSlotMenu() if self._slotMenu then self._slotMenu:Hide() end end
+function R:ShowFeedback(key) self:_Head(Text()[key], CLR_BAD) end
+
+--- Lernrätsel: Das Feld ist kleiner, der Text steht auf einer eigenen Tafel darunter.
 function R:ShowTutorial()
-    if not self._tutorialHelp then self._tutorialHelp=self._canvas:CreateFontString(nil,'OVERLAY','GameFontNormalSmall'); self._tutorialHelp:SetPoint('BOTTOM',self._canvas,'BOTTOM',0,70); self._tutorialHelp:SetSize(550,74) end
-    self._tutorialHelp:SetText(ArcadiaNexus.GetLocaleTable('NONOGRAM').tutorial_text); self._tutorialHelp:Show()
+    local f = self._helpFrame
+    if not f then
+        f = CreateFrame("Frame", nil, self._fieldFrame)
+        f:SetSize(CFG.help_w, CFG.help_h)
+        f:SetPoint("TOPLEFT", self._fieldFrame, "TOPLEFT", CFG.help_x, -CFG.help_y)
+        f:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 8)
+        local edge = f:CreateTexture(nil, "BACKGROUND")
+        edge:SetAllPoints(f)
+        edge:SetColorTexture(CLR_BRASS[1], CLR_BRASS[2], CLR_BRASS[3], 1)
+        local slab = f:CreateTexture(nil, "BORDER")
+        slab:SetPoint("TOPLEFT", f, "TOPLEFT", 1.5, -1.5)
+        slab:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1.5, 1.5)
+        slab:SetColorTexture(0.17, 0.14, 0.13, 1)
+        self._helpFS = Label(f, 11, CLR_CLUE)
+        self._helpFS:SetPoint("CENTER", f, "CENTER", 0, 0)
+        self._helpFS:SetWidth(CFG.help_w - 24)
+        self._helpFrame = f
+    end
+    self._helpFS:SetText(Text().tutorial_text)
+    f:Show()
 end
-function R:ShowTutorialDone()
-    local A=ArcadiaNexus; local loc=A.GetLocaleTable('NONOGRAM'); local E=A.NON_Engine
-    self:_UpdateControlLabels(); if self.frame then self.frame:EnableKeyboard(false) end
-    A.UI.ShowArcadeResult(self._fieldFrame,{title=loc.tutorial_done,subtitle=loc.tutorial_unrated,result='WIN',xp=0,hideHighscore=true,L=loc,
-        onRetry=function() E:StartTutorial() end,onExit=function() E:StopGame() end,isCurrent=function() return E.state=='TUTORIAL_DONE' end})
+
+-- ============================================================
+-- ERGEBNIS
+-- ============================================================
+--- Endstand zeigen. Die Engine zeichnet nicht in jedem Fall neu, sonst fehlte der letzte Stein, bis der Dialog kommt.
+function R:_ShowFinalBoard(gs)
+    self:_UpdateControlLabels()
+    if self.frame then self.frame:EnableKeyboard(false) end
+    self:UpdateBoard(gs)
+    self:UpdateHUD(gs)
+    self:_HideCursor()
 end
+
+--- Gelöst: Fähnchen weg, Jubel und Lichtband sofort; der Dialog kommt etwas später, damit man das Mosaik sieht.
+function R:_Celebrate()
+    _errorGuard:Cancel()
+    self._crack:Hide()
+    for _, row in ipairs(self._cells) do
+        for _, cell in ipairs(row) do cell.frame._flag:Hide() end
+    end
+    self:_Head(Text().state_win, CLR_GOOD)
+    self:_SetMood("cheer")
+    if self._cells[1] then self:_PlayShine() end
+end
+
+local function ShowLater(delay, isCurrent, show)
+    _dialogGuard:Cancel()
+    ArcadiaNexus.UI.HideResultDialog(R._canvas)          -- „Ergebnis ausstehend“ nach einer geglückten Wiederholung
+    _dialogGuard:AfterHold(delay, function() return ArcadiaNexus.NON_Engine:DialogOpen() end, function()
+        if isCurrent() then show() end
+    end)
+end
+
+function R:ShowTutorialDone(gs)
+    local A = ArcadiaNexus
+    local E, loc = A.NON_Engine, Text()
+    self:_ShowFinalBoard(gs)
+    self:_Celebrate()
+    local function owned() return E.state == "TUTORIAL_DONE" and E._gameState == gs end
+    ShowLater(CFG.win_in, owned, function()
+        A.UI.ShowArcadeResult(self._canvas, {
+            title = loc.tutorial_done, subtitle = loc.tutorial_unrated, result = "WIN", xp = 0, hideHighscore = true, L = loc,
+            onRetry = function() E:StartTutorial() end, onExit = function() E:StopGame() end, isCurrent = owned,
+        })
+    end)
+end
+
 function R:ShowPending(data)
-    local A=ArcadiaNexus; local loc=A.GetLocaleTable('NONOGRAM'); local E=A.NON_Engine
-    self:_UpdateControlLabels(); if self.frame then self.frame:EnableKeyboard(false) end
-    A.UI.ShowArcadeResult(self._fieldFrame,{title=loc.msg_pending,result='LOSS',xp=0,hideHighscore=true,L=loc,
-        onRetry=function() E:RetryResult() end,onExit=function() E:StopGame() end,isCurrent=function() return E._runId==data.runId and E.state=='RESULT_PENDING' end})
+    local A = ArcadiaNexus
+    local E, loc = A.NON_Engine, Text()
+    self:_ShowFinalBoard(data.gameState)
+    A.UI.ShowArcadeResult(self._canvas, {
+        title = loc.msg_pending, result = "LOSS", xp = 0, hideHighscore = true, L = loc,
+        onRetry = function() E:RetryResult() end, onExit = function() E:StopGame() end,
+        isCurrent = function() return E._runId == data.runId and E.state == "RESULT_PENDING" end,
+    })
 end
+
 function R:ShowResult(data)
-    local A=ArcadiaNexus; local loc=A.GetLocaleTable('NONOGRAM'); local E=A.NON_Engine
-    self.state=E.state; self:_UpdateControlLabels(); if self.frame then self.frame:EnableKeyboard(false) end
-    local lines={loc['mode_'..data.stats.mode],string.format(loc.result_time,A.Format.SecondsMMSS(math.floor(data.stats.elapsedMs/1000)))}
-    local best=A.NON_Settings:GetBest(data.gameState.puzzleId,data.stats.mode)
-    if best then lines[#lines+1]=string.format(loc.result_best,A.Format.SecondsMMSS(math.floor(best.elapsedMs/1000))) end
-    A.UI.ShowArcadeResult(self._fieldFrame,{gameId='NONOGRAM',difficulty=data.difficulty,result=data.result,score=data.score,xp=data.awardedXP,
-        gold=data.awardedGold,newHighscore=data.newHighscore,lines=lines,L=loc,
-        isCurrent=function() return E._runId==data.runId and (E.state=='WIN' or E.state=='GAMEOVER') end,
-        buttons={{label=loc.btn_retry,onClick=function() E:RetryPuzzle() end},{label=loc.btn_next,onClick=function() E:RetryPuzzle(true) end},{label=loc.btn_stop,onClick=function() E:StopGame() end}}})
+    local E = ArcadiaNexus.NON_Engine
+    self.state = E.state
+    self:_ShowFinalBoard(data.gameState)
+    local won = data.result == "WIN"
+    if won then
+        self:_Celebrate()
+    else
+        _errorGuard:Cancel()
+        if self._cells[1] then self:_ShowCrack(data.gameState) end
+        self:_SetMood("shock")
+        self:_Head(Text().state_gameover, CLR_BAD)
+    end
+    local function owned() return E._runId == data.runId and (E.state == "WIN" or E.state == "GAMEOVER") end
+    ShowLater(won and CFG.win_in or CFG.loss_in, owned, function() self:_ShowResultDialog(data, owned) end)
+end
+
+function R:_ShowResultDialog(data, owned)
+    local A = ArcadiaNexus
+    local E, loc = A.NON_Engine, Text()
+    local function Clock(ms) return A.Format.SecondsMMSS(math.floor(ms / 1000)) end
+    local lines = { loc["mode_" .. data.stats.mode], string.format(loc.result_time, Clock(data.stats.elapsedMs)) }
+    local best = A.NON_Settings:GetBest(data.gameState.puzzleId, data.stats.mode)
+    if best then lines[#lines + 1] = string.format(loc.result_best, Clock(best.elapsedMs)) end
+    A.UI.ShowArcadeResult(self._canvas, {
+        gameId = "NONOGRAM", difficulty = data.difficulty, result = data.result, score = data.score, xp = data.awardedXP,
+        gold = data.awardedGold, newHighscore = data.newHighscore, lines = lines, L = loc, isCurrent = owned,
+        buttons = {
+            { label = loc.btn_retry, onClick = function() E:RetryPuzzle() end },
+            { label = loc.btn_next, onClick = function() E:RetryPuzzle(true) end },
+            { label = loc.btn_stop, onClick = function() E:StopGame() end },
+        },
+    })
 end

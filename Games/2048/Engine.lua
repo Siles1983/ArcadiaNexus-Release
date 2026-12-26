@@ -1,7 +1,14 @@
 -- 2048: persistent runs, one result at the milestone, optional continuation.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 local E = { state = "IDLE", _sessionId = nil }
 A.TDG_Engine = E
+
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
 
 local function Sound(result)
     local S = A.TDG_Settings
@@ -99,7 +106,7 @@ function E:StartGame(config)
 end
 
 function E:HandlePlayerMove(direction)
-    if self.state ~= "PLAYING" or not self.activeGame then return false end
+    if self.state ~= "PLAYING" or not self.activeGame or self:DialogOpen() then return false end
     if self._inputAfter and GetTime() < self._inputAfter then return false end
     local game = self.activeGame
     if not game:HandleMove(direction) then return false end

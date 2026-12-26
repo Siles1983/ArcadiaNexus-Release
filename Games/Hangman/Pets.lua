@@ -1,4 +1,5 @@
 -- Stable cosmetic IDs, native CreatureDisplayInfo references. Color skins are not separate choices.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local P={}; A.HGM_Pets=P
 local catalog={

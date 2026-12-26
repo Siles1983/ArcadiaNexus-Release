@@ -1,54 +1,85 @@
 --[[
     Games/SI7/Renderer.lua
-    Azeroth Intelligence — Solo-KI, Hotseat + Match-Adapter (kein C_ChatInfo).
+    Azeroth Intelligence – Solo-KI, Hotseat + Match-Adapter (kein C_ChatInfo).
+    Aktenraum: 25 Karteikarten auf dem Ermittlertisch, Siegel, Rollenbilder. Konzept: docs/GDD/Azeroth Intelligence/01_GDD.md
 ]]
 
-ArcadiaNexus = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.SI7_Renderer = {}
 local R = ArcadiaNexus.SI7_Renderer
 R.state = "IDLE"
 
-local COL = {
-    R = { 0.72, 0.16, 0.12 },
-    B = { 0.16, 0.38, 0.78 },
-    N = { 0.72, 0.64, 0.32 },
-    X = { 0.08, 0.08, 0.10 },
-    H = { 0.12, 0.12, 0.16 },
-}
+local ASSETS = "Interface\\AddOns\\ArcadiaNexus\\Games\\SI7\\assets\\"
+local LOGO   = ASSETS .. "si7_logo"
+local FONT   = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+local WHITE  = "Interface\\Buttons\\WHITE8x8"
 
+-- Maße in Spiel-px. Lagen gelten ab der Ecke oben links der Öffnung (560 × 436), y nach unten.
 local CFG = {
-    field_w      = 560,
-    field_h      = 420,
-    field_ofs_x  = 0,
-    field_ofs_y  = 12,
-    bg_w         = 790,
-    bg_h         = 550,
-    bg_ofs_x     = 0,
-    bg_ofs_y     = 5,
-    bg_alpha     = 1.0,
-    border_w     = 790,
-    border_h     = 545,
-    border_ofs_x = 0,
-    border_ofs_y = 5,
-    logo_w       = 360,
-    logo_h       = 360,
-    logo_ofs_x   = 0,
-    logo_ofs_y   = 8,
-    -- Zughistorie: frei fuer Layout-Feintuning.
-    history_w       = 120,
-    history_h       = 58,
-    history_point   = "RIGHT",
-    history_rel     = "RIGHT",
-    history_ofs_x   = 60,
-    history_ofs_y   = 121,
-    history_alpha   = 0.88,
+    canvas_w = 600, canvas_h = 498,
+    field_x  = 20,  field_y  = 36, field_w = 560, field_h = 436,
+    frame_w  = 620, frame_h  = 514,
+    head_y   = 236, head_w = 470,           -- Kopfzeile, ab Mitte der Leinwand
+    logo     = 300, logo_y   = 178,
+
+    card_w   = 104, card_h   = 54, gap_x = 8, gap_y = 6, grid_x = 4, grid_y = 42,
+    quad_w   = 116, quad_h   = 58,          -- so groß wird si7_card gezeigt, die Karte darin misst 104 × 54
+    pick_w   = 124, pick_h   = 62, raise = 2,
+    word_w   = 96,  word_h   = 34, word_y = 35, word_max = 12, word_min = 5, word_cut = 9, line = 1.15,
+    strip_w  = 100, strip_h  = 12, strip_y = 47, strip_max = 9, strip_min = 7,
+    seal     = 44,  seal_y   = 19,
+    mini     = 18,  mini_x   = 20, mini_y = 7,
+
+    sign_w   = 112, sign_h   = 56, sign_y = 21, sign_red = 54, sign_blue = 506, sign_seal = 27,
+    note_w   = 344, note_h   = 43, note_x = 280, note_text = 312,
+    role     = 92,  role_x   = 52, role_y = 386, role_dim = 0.55,
+    row_x    = 106, row_w    = 448, roles_y = 378, input_y = 405,
+
+    -- Das Logo-Wasserzeichen der Match-Oberfläche liegt 40 Stufen über der Leinwand: Die Karten bleiben darüber lesbar.
+    board_level = 45, frame_level = 70,
+
+    stamp_t  = 0.15, glow_t  = 0.45, glow = 110,
+    dim_t    = 0.60, dim     = 0.60, kill_glow = 150,
+    flash_t  = 0.65,
+    result_t = 0.80,                        -- Solo und Hotseat: Dialog etwas später, damit man das Siegel sieht
 }
 
-local SI7_ASSETS = {
-    bg     = "Interface\\AddOns\\ArcadiaNexus\\Games\\SI7\\assets\\background\\bg_si7",
-    border = "Interface\\AddOns\\ArcadiaNexus\\Games\\SI7\\assets\\border\\border_si7",
-    logo   = "Interface\\AddOns\\ArcadiaNexus\\Games\\SI7\\assets\\logo\\logo_si7",
+-- Meldungen je Ansicht: Mitte, Breite, Oberkante, Höhe
+local NOTICE = {
+    idle  = { x = 280, w = 520, y = 352, h = 76 },
+    lobby = { x = 280, w = 520, y = 320, h = 108 },
+    play  = { x = 330, w = 440, y = 340, h = 60 },
+    roles = { x = 330, w = 440, y = 340, h = 34 },
 }
+
+-- Siegel je Kartenfarbe; tab färbt den Reiter in der Spionansicht, glow den Schein beim Aufdecken.
+local SEALS = {
+    R = { art = "si7_seal_red",   mini = "si7_mini_red",   mark = "R", tab = { 0.81, 0.56, 0.52 }, glow = { 1.00, 0.42, 0.28 } },
+    B = { art = "si7_seal_blue",  mini = "si7_mini_blue",  mark = "B", tab = { 0.54, 0.65, 0.81 }, glow = { 0.40, 0.62, 1.00 } },
+    N = { art = "si7_seal_civil", mini = "si7_mini_civil", mark = "•", tab = { 0.84, 0.78, 0.64 }, glow = { 1.00, 0.84, 0.48 } },
+    X = { art = "si7_seal_kill",  mini = "si7_mini_kill",  mark = "X", tab = { 0.51, 0.49, 0.50 }, glow = { 1.00, 0.16, 0.08 } },
+}
+
+-- Eigene Rolle je Sitz: Spion und Agent Rot, Spion und Agent Blau.
+local ROLE_ART = { "si7_role_spy_red", "si7_role_agent_red", "si7_role_spy_blue", "si7_role_agent_blue" }
+
+-- Trennstellen für Einzelwörter, die sonst unter word_cut fielen (GDD §9, I5). Nur Anzeige: Wortlisten, Tooltip und
+-- Regeln kennen den Bindestrich nicht. Längere Endungen stehen vor den kürzeren, die in ihnen enthalten sind.
+local ENDINGS = {
+    "UEBERNACHTUNG", "STADTFUEHRER", "POSTKARTE", "ABENTEUER", "REISEFOTO", "SOUVENIR", "AUSFLUG", "CAMPING", "ANREISE",
+    "ABREISE", "KOFFER", "TICKET", "HOSTEL", "HOTEL", "KARTE", "ROUTE", "REISE", "FERNE", "TOUR", "PASS",
+    "HAMMER", "ZITADELLE", "PLATEAU", "HORT", "SCHREINS", "TIEFEN", "ANWESEN", "GESCHMIEDETE", "ZWERGE", "DAEMMERUNG",
+    "KARTELL", "KLAN", "VERARBEITUNG",
+}
+
+local PRELOAD = { "si7_card", "si7_card_open", "si7_select", "si7_fx_glow",
+    "si7_seal_red", "si7_seal_blue", "si7_seal_civil", "si7_seal_kill",
+    "si7_mini_red", "si7_mini_blue", "si7_mini_civil", "si7_mini_kill",
+    "si7_role_spy_red", "si7_role_agent_red", "si7_role_spy_blue", "si7_role_agent_blue" }
+
+local INK, CREAM = { 0.23, 0.14, 0.08 }, { 0.94, 0.88, 0.75 }
+
+local _resultGuard = ArcadiaNexus.TimerGuard.New()
 
 local function L()
     return ArcadiaNexus.GetLocaleTable("SI7")
@@ -58,6 +89,121 @@ local function Engine()
     return ArcadiaNexus.SI7_Engine
 end
 
+local function SetArt(tex, name) tex:SetTexture(ASSETS .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    if name then SetArt(tex, name) end
+    return tex
+end
+
+local function Label(parent, size, color, flags)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetFont(FONT, size, flags or "")
+    if color then fs:SetTextColor(color[1], color[2], color[3]) end
+    return fs
+end
+
+--- Mitte auf (x, y) ab der Ecke oben links von parent.
+local function Place(region, parent, x, y)
+    region:SetPoint("CENTER", parent, "TOPLEFT", x, -y)
+end
+
+--- Größte Schrift, mit der die eine Zeile in die Breite passt.
+local function FitLine(fs, width, from, to, flags)
+    for size = from, to, -1 do
+        fs:SetFont(FONT, size, flags or "")
+        if fs:GetStringWidth() <= width then return size end
+    end
+    return to
+end
+
+local function FitButton(btn, width, from, to)
+    if btn.text then FitLine(btn.text, width, from, to, "OUTLINE") end
+end
+
+-- ============================================================
+-- Wörter: Umbruch auf der Karte, Kürzung auf dem Streifen
+-- ============================================================
+local Words = { fits = {}, strips = {} }
+R._words = Words                            -- für Tests
+
+--- Wie viele px die Zeile bei dieser Schrift braucht; gemessen, nicht nach Zeichen gezählt.
+function Words.Measure(text, size)
+    local fs = R._measureFS
+    fs:SetFont(FONT, size, "")
+    fs:SetText(text)
+    return fs:GetStringWidth()
+end
+
+function Words.Wrap(text, size)
+    local lines, line = {}, nil
+    for word in text:gmatch("%S+") do
+        local joined = line and (line .. " " .. word) or word
+        if line and Words.Measure(joined, size) > CFG.word_w then
+            lines[#lines + 1], line = line, word
+        else
+            line = joined
+        end
+    end
+    lines[#lines + 1] = line
+    return lines
+end
+
+--- Umbruch nur an Leerzeichen, höchstens drei Zeilen, größte passende Schrift.
+function Words.FitPlain(text)
+    local lines
+    for size = CFG.word_max, CFG.word_min, -1 do
+        lines = Words.Wrap(text, size)
+        local fits = #lines <= 3 and #lines * size * CFG.line <= CFG.word_h
+        for _, line in ipairs(lines) do fits = fits and Words.Measure(line, size) <= CFG.word_w end
+        if fits then return size, lines end
+    end
+    return CFG.word_min, lines
+end
+
+function Words.Hyphenate(text)
+    return (text:gsub("%S+", function(word)
+        if #word < 14 then return nil end
+        for _, ending in ipairs(ENDINGS) do
+            if #word - #ending >= 4 and word:sub(-#ending) == ending then
+                return word:sub(1, -#ending - 1) .. "- " .. ending
+            end
+        end
+    end))
+end
+
+--- Schriftgröße und fertig umbrochener Text für eine verdeckte Karte.
+function Words.Fit(text)
+    local hit = Words.fits[text]
+    if hit then return hit[1], hit[2] end
+    local size, lines = Words.FitPlain(text)
+    if size < CFG.word_cut then
+        local cutSize, cutLines = Words.FitPlain(Words.Hyphenate(text))
+        if cutSize > size then size, lines = cutSize, cutLines end
+    end
+    local out = table.concat(lines, "\n")
+    -- Solange die Schrift noch lädt, misst der Client 0: dann beim nächsten Mal neu rechnen.
+    if Words.Measure(text, size) > 0 then Words.fits[text] = { size, out } end
+    return size, out
+end
+
+--- Eine Zeile auf dem Streifen der offenen Karte, zur Not mit „…“ gekürzt; der Tooltip zeigt das ganze Wort.
+function Words.FitStrip(text)
+    local hit = Words.strips[text]
+    if hit then return hit[1], hit[2] end
+    local width, out = CFG.strip_w - 4, text
+    local size = CFG.strip_max
+    while size > CFG.strip_min and Words.Measure(text, size) > width do size = size - 1 end
+    local rest = text
+    while Words.Measure(out, size) > width and rest ~= "" do
+        rest = rest:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
+        out = rest:gsub("%s+$", "") .. "…"
+    end
+    if Words.Measure(text, size) > 0 then Words.strips[text] = { size, out } end
+    return size, out
+end
+
 function R:Init()
     if self._initialized then return end
     self._initialized = true
@@ -65,26 +211,25 @@ function R:Init()
     self._clueN = 1
     self:_CreateMainFrame()
     self:_CreateField()
-    self:_CreateBackground()
-    self:_CreateBorderFrame()
-    self:_CreateLogo()
     self:_CreateBoard()
+    self:_CreateEffects()
     self:_CreateLobby()
     self:_CreateHud()
     self:_CreateClueRow()
     self:_CreateRoles()
+    self:_CreateBorder()
     self:_CreateControls()
     self:EnterIdleState()
 end
 
 function R:_CreateMainFrame()
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
         outerName = "ArcadiaNexus_SI7_Container",
-        designW   = 600,
-        designH   = 498,
+        designW   = CFG.canvas_w,
+        designH   = CFG.canvas_h,
     })
     local f = viewport.outer
     f:Hide()
@@ -93,6 +238,9 @@ function R:_CreateMainFrame()
     if _G.ArcadiaNexus then _G.ArcadiaNexus._si7Container = f end
 
     f:SetScript("OnHide", function()
+        -- Was in der Zwischenzeit aufgedeckt wird, stempelt beim Wiederkommen nicht nach.
+        R:_StopFx()
+        R._gameKey = nil
         if ArcadiaNexus.MatchShell and ArcadiaNexus.MatchShell._reparenting then
             return
         end
@@ -107,104 +255,267 @@ function R:_CreateMainFrame()
 end
 
 function R:_CreateField()
-    local canvas = self._canvas
-    local ff = CreateFrame("Frame", nil, canvas)
-    ff:SetSize(CFG.field_w, CFG.field_h)
-    ff:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    self._fieldFrame = ff
+    local field = CreateFrame("Frame", nil, self._canvas)
+    field:SetSize(CFG.field_w, CFG.field_h)
+    field:SetPoint("TOPLEFT", self._canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    self._fieldFrame = field
+
+    -- Vorab laden: einmal verdeckt hinter dem deckenden Tisch, so wartet kein Wechsel auf eine Datei.
+    for _, name in ipairs(PRELOAD) do
+        local tex = Art(field, "BACKGROUND", name, -8)
+        tex:SetSize(64, 64)
+        tex:SetPoint("CENTER", field, "CENTER", 0, 0)
+    end
+    Art(field, "BACKGROUND", "si7_table", 0):SetAllPoints(field)
+
+    self._logoTex = ArcadiaNexus.UI.CreateGameLogo(field, LOGO, {
+        w = CFG.logo, h = CFG.logo, x = 0, y = CFG.field_h / 2 - CFG.logo_y,
+    })
+
+    self._measureFS = Label(field, CFG.word_max)
+    self._measureFS:Hide()
 end
 
-function R:_CreateBackground()
-    local ff = self._fieldFrame
-    local tex = ff:CreateTexture(nil, "BACKGROUND", nil, -1)
-    tex:SetTexture(SI7_ASSETS.bg)
-    tex:SetSize(CFG.bg_w, CFG.bg_h)
-    tex:SetPoint("CENTER", ff, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    tex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = tex
-end
-
-function R:_CreateBorderFrame()
-    local ff = self._fieldFrame
-    local borderFrame = CreateFrame("Frame", nil, self._canvas)
-    borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    borderFrame:SetPoint("CENTER", ff, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    borderFrame:SetFrameLevel(ff:GetFrameLevel() + 10)
-
-    local tex = borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetTexture(SI7_ASSETS.border)
-    tex:SetAllPoints(borderFrame)
-
-    self._borderFrame = borderFrame
-    self._borderTex = tex
-end
-
-function R:_CreateLogo()
-    local UI = ArcadiaNexus.UI
-    self._logoTex = UI.CreateGameLogo(
-        self._fieldFrame,
-        SI7_ASSETS.logo,
-        { w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_ofs_x, y = CFG.logo_ofs_y }
-    )
-end
-
+--- 25 Karteikarten. Alles Gemalte und die Schrift hängen an `art`, damit sich die Karte unter der Maus anheben kann.
 function R:_CreateBoard()
-    local UI = ArcadiaNexus.UI
-    local ff = self._fieldFrame
-    local holder = CreateFrame("Frame", nil, ff)
-    holder:SetSize(430, 278)
-    holder:SetPoint("TOP", ff, "TOP", 0, -64)
+    local field = self._fieldFrame
+    local holder = CreateFrame("Frame", nil, field)
+    holder:SetSize(CFG.card_w * 5 + CFG.gap_x * 4, CFG.card_h * 5 + CFG.gap_y * 4)
+    holder:SetPoint("TOPLEFT", field, "TOPLEFT", CFG.grid_x, -CFG.grid_y)
+    holder:SetFrameLevel(self._canvas:GetFrameLevel() + CFG.board_level)
     self._boardHolder = holder
-    self._gold = UI.CreateGoldGridFrame(ff, holder, { pad = 4 })
     self._cells = {}
-    local gap = 4
-    local cw = (430 - gap * 4) / 5
-    local ch = (278 - gap * 4) / 5
     for i = 1, 25 do
-        local row = math.floor((i - 1) / 5)
-        local col = (i - 1) % 5
-        local b = CreateFrame("Button", nil, holder, "BackdropTemplate")
-        b:SetSize(cw, ch)
-        -- Karten sind ausserhalb eines erlaubten Ratezuges deaktiviert. Hover
-        -- bleibt dennoch aktiv, damit abgeschnittene Begriffe immer lesbar sind.
-        if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
-        b:SetPoint("TOPLEFT", holder, "TOPLEFT", col * (cw + gap), -row * (ch + gap))
-        b:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8x8",
-            edgeFile = "Interface\\Buttons\\WHITE8x8",
-            edgeSize = 1,
-        })
-        b:SetBackdropColor(0.12, 0.12, 0.16, 1)
-        b:SetBackdropBorderColor(0.35, 0.32, 0.22, 1)
-        local fs = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        fs:SetPoint("CENTER")
-        fs:SetTextColor(0.95, 0.92, 0.82)
-        fs:SetWidth(cw - 6)
-        b._label = fs
-        local mark = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        mark:SetPoint("TOPRIGHT", b, "TOPRIGHT", -3, -2)
-        mark:SetTextColor(1, 1, 1, 0.9)
-        b._mark = mark
-        b:SetScript("OnEnter", function(self)
-            if self._fullWord and self._fullWord ~= "" and GameTooltip then
-                GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
-                -- GameTooltip:SetText nutzt in aktuellen WoW-Versionen keine
-                -- einzelnen RGBA-Werte mehr. Der Standardstil ist lesbar und
-                -- vermeidet einen Lua-Fehler beim Mouseover.
-                GameTooltip:SetText(self._fullWord)
+        local row, col = math.floor((i - 1) / 5), (i - 1) % 5
+        local b = CreateFrame("Button", nil, holder)
+        b:SetSize(CFG.card_w, CFG.card_h)
+        b:SetPoint("TOPLEFT", holder, "TOPLEFT", col * (CFG.card_w + CFG.gap_x), -row * (CFG.card_h + CFG.gap_y))
+        b:SetFrameLevel(holder:GetFrameLevel() + 1)
+
+        local art = CreateFrame("Frame", nil, b)
+        art:SetSize(CFG.card_w, CFG.card_h)
+        art:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+        art:SetFrameLevel(b:GetFrameLevel() + 1)
+        art:EnableMouse(false)
+        b._art = art
+        local cx, cy = CFG.card_w / 2, CFG.card_h / 2
+
+        b._shadow = Art(art, "BACKGROUND", "si7_card", -8)
+        b._shadow:SetSize(CFG.quad_w, CFG.quad_h)
+        b._shadow:SetVertexColor(0, 0, 0, 0.5)
+        Place(b._shadow, art, cx + 3, cy + 3)
+        b._card = Art(art, "BACKGROUND", "si7_card", 0)
+        b._card:SetSize(CFG.quad_w, CFG.quad_h)
+        Place(b._card, art, cx, cy)
+        b._select = Art(art, "BACKGROUND", "si7_select", 1)
+        b._select:SetSize(CFG.pick_w, CFG.pick_h)
+        Place(b._select, art, cx, cy)
+        b._select:Hide()
+
+        -- Reiter in der Spionansicht: derselbe Ausschnitt der Karte ein zweites Mal, grau und in der Siegelfarbe.
+        b._tab = Art(art, "BORDER", "si7_card")
+        b._tab:SetSize(60, 17)
+        b._tab:SetPoint("TOPLEFT", art, "TOPLEFT", 4, 2)
+        b._tab:SetTexCoord(10 / CFG.quad_w, 70 / CFG.quad_w, 0, 17 / CFG.quad_h)
+        b._tab:SetDesaturated(true)
+        b._tab:Hide()
+        b._mini = Art(art, "ARTWORK")
+        b._mini:SetSize(CFG.mini, CFG.mini)
+        Place(b._mini, art, CFG.mini_x, CFG.mini_y)
+        b._mini:Hide()
+
+        b._strip = art:CreateTexture(nil, "ARTWORK", nil, 0)
+        b._strip:SetTexture(WHITE)
+        b._strip:SetVertexColor(0.16, 0.11, 0.07, 1)
+        b._strip:SetSize(CFG.strip_w, CFG.strip_h)
+        Place(b._strip, art, cx, CFG.strip_y)
+        b._strip:Hide()
+        b._seal = Art(art, "ARTWORK", nil, 1)
+        b._seal:SetSize(CFG.seal, CFG.seal)
+        Place(b._seal, art, cx, CFG.seal_y)
+        b._seal:Hide()
+
+        b._label = Label(art, CFG.word_max, INK)
+        b._label:SetJustifyH("CENTER")
+        b._mark = Label(art, 11, { 1, 1, 1 }, "OUTLINE")
+        b._mark:Hide()
+
+        b:SetScript("OnEnter", function(cell)
+            cell._over = true
+            R:_UpdateHover(cell)
+            if cell._fullWord and cell._fullWord ~= "" and GameTooltip then
+                GameTooltip:SetOwner(cell, "ANCHOR_CURSOR")
+                -- SetText nimmt in heutigen Clients keine einzelnen RGBA-Werte mehr; der Standardstil genügt.
+                GameTooltip:SetText(cell._fullWord)
                 GameTooltip:Show()
             end
         end)
-        b:SetScript("OnLeave", function()
+        b:SetScript("OnLeave", function(cell)
+            cell._over = false
+            R:_UpdateHover(cell)
             if GameTooltip then GameTooltip:Hide() end
         end)
-        local idx = i
         b:SetScript("OnClick", function()
             local Eng = Engine()
-            if Eng then Eng:Guess(idx) end
+            if Eng then Eng:Guess(i) end
         end)
         self._cells[i] = b
     end
+end
+
+--- Nur eine wählbare Karte hebt sich unter der Maus an.
+function R:_UpdateHover(cell)
+    local on = cell._over and cell._pick or false
+    cell._select:SetShown(on)
+    cell._art:ClearAllPoints()
+    cell._art:SetPoint("TOPLEFT", cell, "TOPLEFT", 0, on and CFG.raise or 0)
+end
+
+-- ============================================================
+-- Aufdecken: Stempel, Schein, beim Assassinen dunkelt der Tisch ab. Läuft neben dem Spiel her und sperrt nichts.
+-- ============================================================
+function R:_CreateEffects()
+    local field, level = self._fieldFrame, self._boardHolder:GetFrameLevel()
+    local dim = CreateFrame("Frame", nil, field)
+    dim:SetAllPoints(field)
+    dim:SetFrameLevel(level + 5)
+    dim:EnableMouse(false)
+    dim:Hide()
+    local shade = dim:CreateTexture(nil, "BACKGROUND")
+    shade:SetTexture(WHITE)
+    shade:SetVertexColor(0.03, 0.01, 0.01, 1)
+    shade:SetAllPoints(dim)
+    self._dim = dim
+
+    local glow = CreateFrame("Frame", nil, field)
+    glow:SetSize(CFG.glow, CFG.glow)
+    glow:SetFrameLevel(level + 10)
+    glow:EnableMouse(false)
+    glow:Hide()
+    glow.tex = Art(glow, "ARTWORK", "si7_fx_glow")
+    glow.tex:SetPoint("CENTER", glow, "CENTER", 0, 0)
+    glow.tex:SetBlendMode("ADD")
+    self._glow = glow
+end
+
+function R:_Stamp(cell, color)
+    local seal, stampT = cell._seal, 0
+    seal:SetSize(CFG.seal * 1.7, CFG.seal * 1.7)
+    seal:SetAlpha(0.3)
+    ArcadiaNexus.GameLoop.Animate(cell._art, function(dt)
+        stampT = stampT + dt
+        local u = math.min(1, stampT / CFG.stamp_t)
+        local size = CFG.seal * (1.7 - 0.7 * u * u)
+        seal:SetSize(size, size)
+        seal:SetAlpha(0.3 + 0.7 * u)
+        if u >= 1 then return false end
+    end)
+
+    local kill = color == "X"
+    local glow, tint, glowT = self._glow, SEALS[color].glow, 0
+    local full, duration = kill and CFG.kill_glow or CFG.glow, kill and CFG.dim_t or CFG.glow_t
+    glow:ClearAllPoints()
+    glow:SetPoint("CENTER", cell, "TOPLEFT", CFG.card_w / 2, -CFG.seal_y)
+    glow.tex:SetVertexColor(tint[1], tint[2], tint[3])
+    local function Draw()
+        local u = math.min(1, glowT / duration)
+        local size = full * (0.5 + 0.5 * math.sin(u * math.pi / 2))
+        glow.tex:SetSize(size, size)
+        glow:SetAlpha(u < 0.3 and 1 or (1 - u) / 0.7)
+    end
+    Draw()
+    glow:Show()
+    ArcadiaNexus.GameLoop.Animate(glow, function(dt)
+        glowT = glowT + dt
+        Draw()
+        if glowT >= duration then glow:Hide(); return false end
+    end)
+    if not kill then return end
+
+    local dim, dimT = self._dim, 0
+    self:_LiftCell(cell)
+    dim:SetAlpha(0)
+    dim:Show()
+    ArcadiaNexus.GameLoop.Animate(dim, function(dt)
+        dimT = dimT + dt
+        local u = math.min(1, dimT / CFG.dim_t)
+        dim:SetAlpha(CFG.dim * math.min(1, u / 0.2, (1 - u) / 0.4))
+        if u >= 1 then
+            dim:Hide()
+            R:_LiftCell(nil)
+            return false
+        end
+    end)
+end
+
+--- Die Karte des Assassinen liegt über der Abdunklung, alle anderen darunter.
+function R:_LiftCell(cell)
+    local base = self._boardHolder:GetFrameLevel() + 1
+    local old = self._lifted
+    if old then
+        old:SetFrameLevel(base)
+        old._art:SetFrameLevel(base + 1)
+    end
+    self._lifted = cell
+    if cell then
+        cell:SetFrameLevel(base + 6)
+        cell._art:SetFrameLevel(base + 7)
+    end
+end
+
+function R:_StopFx()
+    if not self._glow then return end
+    local GameLoop = ArcadiaNexus.GameLoop
+    for _, frame in ipairs({ self._glow, self._dim }) do
+        GameLoop.StopAnimation(frame)
+        frame:Hide()
+    end
+    self:_LiftCell(nil)
+    for _, cell in ipairs(self._cells) do
+        GameLoop.StopAnimation(cell._art)
+        cell._seal:SetSize(CFG.seal, CFG.seal)
+        cell._seal:SetAlpha(1)
+    end
+    if self._headGlow then
+        GameLoop.StopAnimation(self._borderFrame)
+        self._headGlow:SetAlpha(0)
+    end
+end
+
+--- Gemalter Rahmen: Aktenschrank aus Nussholz und grünem Leder, darin die Kopfzeile.
+function R:_CreateBorder()
+    local canvas = self._canvas
+    local bf = CreateFrame("Frame", nil, canvas)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+    bf:SetFrameLevel(canvas:GetFrameLevel() + CFG.frame_level)
+    self._borderFrame = bf
+
+    Art(bf, "ARTWORK", "si7_frame"):SetAllPoints(bf)
+
+    -- Beim Zugwechsel leuchtet die Kopfzeile kurz auf.
+    self._headGlow = Art(bf, "OVERLAY", "si7_fx_glow", 1)
+    self._headGlow:SetSize(420, 60)
+    self._headGlow:SetPoint("CENTER", canvas, "CENTER", 0, CFG.head_y)
+    self._headGlow:SetBlendMode("ADD")
+    self._headGlow:SetVertexColor(1, 0.72, 0.28)
+    self._headGlow:SetAlpha(0)
+    self._headFS = Label(bf, 15, { 1, 0.84, 0.35 })
+    self._headFS:SetPoint("CENTER", canvas, "CENTER", 0, CFG.head_y)
+end
+
+function R:_FlashHead()
+    local glow, t = self._headGlow, 0
+    ArcadiaNexus.GameLoop.Animate(self._borderFrame, function(dt)
+        t = t + dt
+        glow:SetAlpha(0.8 * math.max(0, 1 - t / CFG.flash_t))
+        if t >= CFG.flash_t then return false end
+    end)
+end
+
+function R:_SetHead(text)
+    self._headFS:SetText(text)
+    FitLine(self._headFS, CFG.head_w, 15, 11)
 end
 
 function R:_CreateLobby()
@@ -212,8 +523,8 @@ function R:_CreateLobby()
     local UI = ArcadiaNexus.UI
     local ff = self._fieldFrame
     local panel = CreateFrame("Frame", nil, ff)
-    panel:SetSize(430, 220)
-    panel:SetPoint("CENTER", ff, "CENTER", 0, -10)
+    panel:SetSize(430, 194)
+    panel:SetPoint("TOP", ff, "TOP", 0, -86)
     panel:Hide()
     self._lobbyPanel = panel
     self._lobbyRows = {}
@@ -240,47 +551,57 @@ function R:_CreateLobby()
     end
 end
 
+--- Schilder der Teams, Hinweiszettel, Rollenbild und Meldungen.
 function R:_CreateHud()
-    local UI = ArcadiaNexus.UI
     local ff = self._fieldFrame
-    self._hudTurn, self._hudTurnFS = UI.CreateHudStatBox(ff, {
-        w = 170, h = 22, x = 8, y = -8, text = "",
-    })
-    local turnFlash = self._hudTurn:CreateTexture(nil, "OVERLAY")
-    turnFlash:SetAllPoints(self._hudTurn)
-    turnFlash:SetTexture("Interface\\Buttons\\WHITE8x8")
-    turnFlash:SetBlendMode("ADD")
-    turnFlash:SetVertexColor(1, 0.78, 0.12, 0.8)
-    turnFlash:SetAlpha(0)
-    local turnPulse = turnFlash:CreateAnimationGroup()
-    local fade = turnPulse:CreateAnimation("Alpha")
-    fade:SetFromAlpha(0.75)
-    fade:SetToAlpha(0)
-    fade:SetDuration(0.65)
-    turnPulse:SetScript("OnFinished", function() turnFlash:SetAlpha(0) end)
-    self._turnFlash, self._turnPulse = turnFlash, turnPulse
-    self._hudLeft, self._hudLeftFS = UI.CreateHudStatBox(ff, {
-        w = 200, h = 22, point = "TOP", relativePoint = "TOP",
-        x = 0, y = -8, text = "",
-    })
-    self._hudClue, self._hudClueFS = UI.CreateHudStatBox(ff, {
-        w = 170, h = 22, point = "TOPRIGHT", relativePoint = "TOPRIGHT",
-        x = -8, y = -8, text = "",
-    })
-    self._noticeFS = ff:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    self._noticeFS:SetPoint("BOTTOM", ff, "BOTTOM", 0, 40)
-    self._noticeFS:SetTextColor(1, 0.85, 0.4)
-    self._noticeFS:SetWidth(520)
-    self._historyBox, self._historyFS = UI.CreateHudStatBox(ff, {
-        w = CFG.history_w, h = CFG.history_h,
-        point = CFG.history_point, relativePoint = CFG.history_rel,
-        x = CFG.history_ofs_x, y = CFG.history_ofs_y,
-        alpha = CFG.history_alpha, font = "GameFontNormalSmall",
-        textColor = { 0.86, 0.9, 1 }, text = "",
-    })
-    if self._historyFS then
-        self._historyFS:SetWidth(CFG.history_w - 12)
-        self._historyFS:SetJustifyH("CENTER")
+    local hud = CreateFrame("Frame", nil, ff)
+    hud:SetAllPoints(ff)
+    hud:SetFrameLevel(ff:GetFrameLevel() + 2)
+    hud:EnableMouse(false)
+    hud:Hide()
+    self._hud = hud
+
+    local function Sign(x, seal, side)
+        local board = Art(hud, "ARTWORK", "si7_sign")
+        board:SetSize(CFG.sign_w, CFG.sign_h)
+        Place(board, hud, x, CFG.sign_y)
+        local icon = Art(hud, "ARTWORK", seal, 1)
+        icon:SetSize(CFG.sign_seal, CFG.sign_seal)
+        Place(icon, hud, x + side * 31, CFG.sign_y)
+        local sign = { name = Label(hud, 10, CREAM), count = Label(hud, 15, { 1, 1, 1 }) }
+        Place(sign.name, hud, x - side * 15, CFG.sign_y - 7)
+        Place(sign.count, hud, x - side * 15, CFG.sign_y + 7)
+        return sign
+    end
+    self._signs = { R = Sign(CFG.sign_red, SEALS.R.art, -1), B = Sign(CFG.sign_blue, SEALS.B.art, 1) }
+
+    local note = Art(hud, "ARTWORK", "si7_note")
+    note:SetSize(CFG.note_w, CFG.note_h)
+    Place(note, hud, CFG.note_x, CFG.sign_y)
+    self._clueFS = Label(hud, 13, INK)
+    Place(self._clueFS, hud, CFG.note_x, CFG.sign_y - 6)
+    self._historyFS = Label(hud, 10, { 0.42, 0.29, 0.17 })
+    Place(self._historyFS, hud, CFG.note_x, CFG.sign_y + 9)
+
+    self._roleTex = Art(hud, "ARTWORK")
+    self._roleTex:SetSize(CFG.role, CFG.role)
+    Place(self._roleTex, hud, CFG.role_x, CFG.role_y)
+    self._roleTex:Hide()
+
+    self._noticeFS = Label(ff, 12, { 1, 0.85, 0.4 })
+    self._noticeFS:SetJustifyH("CENTER")
+end
+
+--- Meldung in den Platz der Ansicht setzen; reicht er nicht, wird die Schrift kleiner.
+function R:_SetNotice(area, text)
+    local fs, box = self._noticeFS, NOTICE[area]
+    fs:ClearAllPoints()
+    Place(fs, self._fieldFrame, box.x, box.y + box.h / 2)
+    fs:SetWidth(box.w)
+    fs:SetText(text or "")
+    for size = 12, 10, -1 do
+        fs:SetFont(FONT, size, "")
+        if fs:GetStringHeight() <= box.h then break end
     end
 end
 
@@ -289,13 +610,13 @@ function R:_CreateClueRow()
     local loc = L()
     local ff = self._fieldFrame
     local row = CreateFrame("Frame", nil, ff)
-    row:SetSize(530, 28)
-    row:SetPoint("BOTTOM", ff, "BOTTOM", 0, 8)
+    row:SetSize(CFG.row_w, 24)
+    row:SetPoint("TOPLEFT", ff, "TOPLEFT", CFG.row_x, -CFG.input_y)
     row:EnableMouse(false)
     self._clueRow = row
 
     local eb = CreateFrame("EditBox", nil, row, "BackdropTemplate")
-    eb:SetSize(160, 24)
+    eb:SetSize(140, 24)
     eb:SetPoint("LEFT", row, "LEFT", 0, 0)
     eb:SetAutoFocus(false)
     eb:SetMaxLetters(16)
@@ -328,15 +649,16 @@ function R:_CreateClueRow()
     end
     local nAnchor = CreateFrame("Frame", nil, row)
     self._clueNumber = nAnchor
-    nAnchor:SetSize(56, 24)
-    nAnchor:SetPoint("LEFT", eb, "RIGHT", 8, 0)
-    self._clueNumberPicker = UI.CreateSimpleDropdown(nAnchor, 0, 0, 56, "", nOpts,
+    nAnchor:SetSize(48, 24)
+    nAnchor:SetPoint("LEFT", eb, "RIGHT", 6, 0)
+    self._clueNumberPicker = UI.CreateSimpleDropdown(nAnchor, 0, 0, 48, "", nOpts,
         function() return tostring(self._clueN or 1) end,
         function(v) if Engine():GetView().canClue then self._clueN = tonumber(v) or 1 end end
     )
 
-    local clueBtn = UI.CreateArcadiaButton(row, loc.btn_clue, 90, 24)
-    clueBtn:SetPoint("LEFT", nAnchor, "RIGHT", 8, 0)
+    local clueBtn = UI.CreateArcadiaButton(row, loc.btn_clue, 78, 24)
+    clueBtn:SetPoint("LEFT", nAnchor, "RIGHT", 6, 0)
+    FitButton(clueBtn, 66, 13, 10)
     clueBtn:SetScript("OnClick", function()
         local Eng = Engine()
         if not Eng then return end
@@ -347,15 +669,17 @@ function R:_CreateClueRow()
     eb:SetScript("OnEnterPressed",function() if clueBtn:IsEnabled() then clueBtn:GetScript("OnClick")() end end)
     eb:SetScript("OnEscapePressed",function() eb:ClearFocus() end)
 
-    local passBtn = UI.CreateArcadiaButton(row, loc.btn_pass, 90, 24)
-    passBtn:SetPoint("LEFT", clueBtn, "RIGHT", 8, 0)
+    local passBtn = UI.CreateArcadiaButton(row, loc.btn_pass, 74, 24)
+    passBtn:SetPoint("LEFT", clueBtn, "RIGHT", 6, 0)
+    FitButton(passBtn, 62, 13, 10)
     passBtn:SetScript("OnClick", function()
         local Eng = Engine()
         if Eng then Eng:Pass() end
     end)
     self._passBtn = passBtn
-    local dictionary = UI.CreateArcadiaButton(row, loc.dictionary_button, 90, 24)
-    dictionary:SetPoint("LEFT", passBtn, "RIGHT", 8, 0)
+    local dictionary = UI.CreateArcadiaButton(row, loc.dictionary_button, 84, 24)
+    dictionary:SetPoint("LEFT", passBtn, "RIGHT", 6, 0)
+    FitButton(dictionary, 74, 13, 9)
     dictionary:SetScript("OnClick",function()
         local view = Engine():GetView()
         if view.mode ~= "solo_ai" or not view.canClue then return end
@@ -392,16 +716,16 @@ function R:_CreateRoles()
     local loc = L()
     local ff = self._fieldFrame
     local row = CreateFrame("Frame", nil, ff)
-    row:SetSize(520, 24)
-    row:SetPoint("TOP", ff, "TOP", 0, -34)
-    row:SetFrameLevel((ff:GetFrameLevel() or 1) + 30)
+    row:SetSize(CFG.row_w, 22)
+    row:SetPoint("TOPLEFT", ff, "TOPLEFT", CFG.row_x, -CFG.roles_y)
+    row:SetFrameLevel((ff:GetFrameLevel() or 1) + 5)
     row:EnableMouse(true)
     self._roleRow = row
     self._roleBtns = {}
     local UI = ArcadiaNexus.UI
     for i = 1, 4 do
-        local btn = UI.CreateArcadiaButton(row, loc["role_" .. i], 125, 22)
-        btn:SetPoint("LEFT", row, "LEFT", (i - 1) * 130, 0)
+        local btn = UI.CreateArcadiaButton(row, loc["role_" .. i], 108, 22)
+        btn:SetPoint("LEFT", row, "LEFT", (i - 1) * 113, 0)
         local seat = i
         btn:SetScript("OnClick", function()
             local Eng = Engine()
@@ -477,238 +801,72 @@ function R:RefreshConfiguration(enabled)
 
 end
 
-local function PaintCell(btn, word, revealed, spyColor)
-    local col = COL.H
-    if revealed and revealed ~= "." then
-        col = COL[revealed] or COL.H
-    elseif spyColor and spyColor ~= "." then
-        local c = COL[spyColor] or COL.H
-        col = { c[1] * 0.45, c[2] * 0.45, c[3] * 0.45 }
-    end
-    btn:SetBackdropColor(col[1], col[2], col[3], 1)
-    btn._label:SetText(word or "")
-    -- Nicht die Zeichenanzahl, sondern die echte Glyphenbreite entscheidet:
-    -- W und M brauchen deutlich mehr Platz als I oder L.
-    local maxWidth = (btn:GetWidth() or 0) - 8
-    for size = 11, 6, -1 do
-        btn._label:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE")
-        if btn._label:GetStringWidth() <= maxWidth then break end
-    end
-    btn._fullWord = word or ""
-    local settings = ArcadiaNexus.SI7_Settings
-    local visible = (revealed and revealed ~= ".") and revealed or spyColor
-    if btn._mark then
-        if settings and settings:Get("colorblindSymbols") and visible and visible ~= "." then
-            btn._mark:SetText(({ R = "R", B = "B", N = "•", X = "X" })[visible] or "")
-            btn._mark:Show()
-        else
-            btn._mark:SetText("")
-            btn._mark:Hide()
-        end
-    end
+--- Kennung der Partie: im Solo der Lauf, sonst Wortset und die 25 Karten (Hotseat und Mehrspieler haben keine Laufnummer).
+local function GameKey(v)
+    if v.runId then return "run" .. v.runId end
+    local pub = v.pub or {}
+    return tostring(pub.wordSet) .. ":" .. table.concat(pub.ids or {}, ",")
 end
 
-local function FrameChildren(parent)
-    if not parent or not parent.GetChildren then return {} end
-    return { parent:GetChildren() }
-end
+--- Eine Karte vollständig neu setzen. spyColor kommt nur aus v.key: Ohne Spionansicht bleibt an verdeckten Karten nichts
+--- von der Farbe übrig, weder Bild noch Tönung noch Buchstabe.
+function R:_PaintCell(cell, word, revealed, spyColor, pick)
+    local open = SEALS[revealed]
+    local known = not open and SEALS[spyColor] or nil
+    word = word or ""
+    cell._fullWord = word
+    cell._pick = (pick and not open) and true or false
 
-local function FrameName(frame)
-    local name = frame and frame.GetName and frame:GetName()
-    return type(name) == "string" and name or ""
-end
-
-local function TopMouseLevel(frame, best)
-    if frame and frame.IsMouseEnabled and frame:IsMouseEnabled() then
-        best = math.max(best or 0, frame.GetFrameLevel and frame:GetFrameLevel() or 0)
+    SetArt(cell._card, open and "si7_card_open" or "si7_card")
+    cell._seal:SetShown(open ~= nil)
+    cell._strip:SetShown(open ~= nil)
+    cell._tab:SetShown(known ~= nil)
+    cell._mini:SetShown(known ~= nil)
+    if open then SetArt(cell._seal, open.art) else cell._seal:SetTexture(nil) end
+    if known then
+        SetArt(cell._mini, known.mini)
+        cell._tab:SetVertexColor(known.tab[1], known.tab[2], known.tab[3])
+    else
+        cell._mini:SetTexture(nil)
+        cell._tab:SetVertexColor(1, 1, 1)
     end
-    local children = FrameChildren(frame)
-    for i = 1, #children do
-        best = TopMouseLevel(children[i], best)
-    end
-    return best or 1
+
+    local size, text
+    if open then size, text = Words.FitStrip(word) else size, text = Words.Fit(word) end
+    local color = open and CREAM or INK
+    cell._label:SetFont(FONT, size, "")
+    cell._label:SetTextColor(color[1], color[2], color[3])
+    cell._label:SetText(text)
+    cell._label:ClearAllPoints()
+    Place(cell._label, cell._art, CFG.card_w / 2, open and CFG.strip_y or CFG.word_y)
+
+    local settings, shown = ArcadiaNexus.SI7_Settings, open or known
+    local marked = shown and settings and settings:Get("colorblindSymbols")
+    cell._mark:SetText(marked and shown.mark or "")
+    cell._mark:SetShown(marked and true or false)
+    cell._mark:ClearAllPoints()
+    Place(cell._mark, cell._art, open and 92 or 45, open and 27 or 8)
+    self:_UpdateHover(cell)
 end
 
---- Sichtbares Ergebnisoverlay dieses Feldes. Es liegt auf FULLSCREEN_DIALOG.
-function R:_ShownResultOverlay()
-    local children = FrameChildren(self._fieldFrame)
-    for i = 1, #children do
-        local child = children[i]
-        if child and child.IsShown and child:IsShown()
-            and FrameName(child):find("ArcadiaNexus_ResultOverlay", 1, true) == 1 then
-            return child
-        end
-    end
-end
-
-function R:_NavigationPopup()
+--- Eine noch offene Navigations-Rückfrage dieses Spiels schließen (neuer Lauf, Rückkehr in den Leerlauf).
+--- Das Anheben über das Ergebnis-Overlay übernimmt ShowChoicePopup mit `cover` (PLAN_AUDIT_2026-11-22, M-09).
+function R:ReleaseNavigationChrome()
     local UI = ArcadiaNexus.UI
     local refs = UI and UI.GetF and UI.GetF()
     local main = refs and refs.main
     local popup = main and UI._choicePopups and UI._choicePopups[main]
-    local owner = popup and popup._anOwner
-    if popup and popup.IsShown and popup:IsShown()
-        and owner and owner.kind == "navigation" and owner.gameId == "SI7" then
-        return popup
-    end
-end
-
-function R:_NavigationShield()
-    if self._navShield then return self._navShield end
-    local shield = CreateFrame("Frame", "ArcadiaNexus_SI7_NavShield", self._fieldFrame)
-    shield:EnableMouse(true)
-    if shield.EnableKeyboard then shield:EnableKeyboard(false) end
-    shield:Hide()
-    self._navShield = shield
-    return shield
-end
-
-function R:_SoloResultBlocksNavigation()
-    local Eng = Engine()
-    local UI = ArcadiaNexus.UI
-    if not Eng or Eng.mode ~= "solo_ai" or Eng.state ~= "FINISHED" then return false end
-    return self._fieldFrame and UI and UI.IsResultDialogVisible
-        and UI.IsResultDialogVisible(self._fieldFrame) and true or false
-end
-
---- Merkt sich Strata und FrameLevel, bevor sie für das SOLO-Overlay angehoben werden.
---- ShowChoicePopup setzt davor die kanonischen Werte; nur dieser Stand wird wiederhergestellt.
-function R:_RememberNavigationFrame(popup)
-    local children = {}
-    local raw = FrameChildren(popup)
-    for i = 1, #raw do
-        local child = raw[i]
-        if child and child.IsMouseEnabled and child:IsMouseEnabled() and child.GetFrameLevel then
-            children[#children + 1] = { frame = child, level = child:GetFrameLevel() }
-        end
-    end
-    self._navSaved = {
-        popup = popup,
-        strata = popup.GetFrameStrata and popup:GetFrameStrata() or "DIALOG",
-        level = popup.GetFrameLevel and popup:GetFrameLevel() or 1,
-        children = children,
-    }
-end
-
---- HideChoicePopup ist nicht der Lebenszyklus des Frames: popup:Hide() umgeht ihn,
---- und ShowChoicePopup wechselt den Owner, ohne zu verbergen. Der Hide des Frames bleibt.
-function R:_BindNavigationHide(popup)
-    if popup._si7HideWrapped then return end
-    popup._si7HideWrapped = true
-    local hide = popup.Hide
-    function popup:Hide(...)
-        hide(self, ...)
-        if self._si7NavActive and self._si7NavActive == R._navToken then
-            R:ReleaseNavigationChrome({ fromHide = true })
-        end
-    end
-end
-
---- Die zentrale Bestätigung bleibt auf DIALOG und läge sonst unter dem
---- mausaktiven Ergebnisoverlay. Nur dieses SOLO-Overlay wird abgedeckt.
-function R:_RaiseNavigationOverResult()
-    local popup = self:_NavigationPopup()
-    local overlay = self:_ShownResultOverlay()
-    if not popup or not overlay or not popup.SetFrameStrata then return end
-    local tracked = popup._si7NavActive and popup._si7NavActive == self._navToken and self._navSaved
-    if not tracked then
-        self._navToken = {}
-        popup._si7NavActive = self._navToken
-        self._navPopup = popup
-        local owner = popup._anOwner
-        self._navSessionId = owner and owner.sessionId
-        self:_RememberNavigationFrame(popup)
-        self:_BindNavigationHide(popup)
-    else
-        self._navPopup = popup
-    end
-    local shield = self:_NavigationShield()
-    if shield.SetParent then shield:SetParent(self._fieldFrame) end
-    if shield.SetAllPoints then shield:SetAllPoints(self._fieldFrame) end
-    shield:SetFrameStrata("FULLSCREEN_DIALOG")
-    shield:EnableMouse(true)
-    local coverLevel = TopMouseLevel(overlay) + 1
-    shield:SetFrameLevel(coverLevel)
-    shield:Show()
-    local popupLevel = coverLevel + 20
-    popup:SetFrameStrata("FULLSCREEN_DIALOG")
-    popup:SetFrameLevel(popupLevel)
-    local saved = self._navSaved
-    local children = saved and saved.children or {}
-    for i = 1, #children do
-        local child = children[i].frame
-        if child and child.SetFrameLevel then child:SetFrameLevel(popupLevel + 1) end
-    end
-    if popup.Raise then popup:Raise() end
-end
-
---- Idempotent. Ein fremder Owner wird nicht verborgen und seine Overlay-Ebene nicht geschlossen.
---- keepGamepad lässt die bestehende Ebene für SyncOverlay des neuen Owners stehen.
-function R:ReleaseNavigationChrome(opts)
-    opts = opts or {}
-    if self._navBusy then return end
-    local popup = self._navPopup
-    local token = self._navToken
-    if not popup or not token or popup._si7NavActive ~= token then
-        if self._navShield then self._navShield:Hide() end
-        self._navPopup, self._navToken, self._navSaved, self._navSessionId = nil, nil, nil, nil
-        return
-    end
-    self._navBusy = true
-    popup._si7NavActive = nil
-    self._navPopup, self._navToken, self._navSessionId = nil, nil, nil
-    local saved = self._navSaved
-    self._navSaved = nil
-    if self._navShield then self._navShield:Hide() end
-    if saved and saved.popup == popup then
-        if saved.strata and popup.SetFrameStrata then popup:SetFrameStrata(saved.strata) end
-        if saved.level and popup.SetFrameLevel then popup:SetFrameLevel(saved.level) end
-        for i = 1, #saved.children do
-            local item = saved.children[i]
-            if item.frame and item.frame.SetFrameLevel then item.frame:SetFrameLevel(item.level) end
-        end
-    end
-    if not opts.keepGamepad and popup._overlayLive then
-        local buttons = popup._overlayButtons
-        popup._overlayLive = nil
-        local GI = ArcadiaNexus.GameInput
-        if buttons and GI and GI.OnUiOverlayClosed then pcall(GI.OnUiOverlayClosed, buttons) end
-    end
-    self._navBusy = false
-    if not opts.keepShown and not opts.fromHide and popup.IsShown and popup:IsShown() then
-        popup:Hide()
-    end
-end
-
-function R:_EnsureNavigationAboveResult()
-    local UI = ArcadiaNexus.UI
-    if not UI or UI._si7ChoiceShowGuard or type(UI.ShowChoicePopup) ~= "function" then return end
-    UI._si7ChoiceShowGuard = true
-    local show = UI.ShowChoicePopup
-    function UI.ShowChoicePopup(config)
-        local parent = config and config.parent
-        local existing = parent and UI._choicePopups and UI._choicePopups[parent]
-        if existing and existing._si7NavActive and existing._si7NavActive == R._navToken then
-            local owner = config and config.owner
-            local same = owner and owner.kind == "navigation" and owner.gameId == "SI7"
-                and owner.sessionId == R._navSessionId
-            if owner and not same then
-                R:ReleaseNavigationChrome({ keepGamepad = true, keepShown = true })
-            end
-        end
-        local popup = show(config)
-        if popup and R:_SoloResultBlocksNavigation() then
-            local owner = popup._anOwner
-            if owner and owner.kind == "navigation" and owner.gameId == "SI7" then
-                R:_RaiseNavigationOverResult()
-            end
-        end
-        return popup
+    -- Nur eine noch sichtbare Rückfrage: Beim bestätigten Verlassen ist sie schon zu, und die Absicht muss bleiben.
+    if not popup or not popup.IsShown or not popup:IsShown() then return end
+    local owner = UI.ChoicePopupOwner and UI.ChoicePopupOwner(main)
+    if owner and owner.kind == "navigation" and owner.gameId == "SI7" and UI.Navigation and UI.Navigation.Abandon then
+        UI.Navigation.Abandon()
     end
 end
 
 --- Schliesst nur den noch sichtbaren Ergebnisdialog dieses SI:7-Feldes.
 function R:HideOwnResultDialog()
+    _resultGuard:Cancel()
     local parent = self._fieldFrame
     local UI = ArcadiaNexus.UI
     if not parent or not UI or not UI.IsResultDialogVisible or not UI.HideResultDialog then return end
@@ -721,28 +879,19 @@ function R:EnterIdleState()
     self.state = "IDLE"
     local loc = L()
     self:RefreshConfiguration(true)
-    if self._gold then self._gold:Hide() end
+    self:_StopFx()
+    self._gameKey, self._resultKey = nil, nil
+    if self._hud then self._hud:Hide() end
     if self._boardHolder then self._boardHolder:Hide() end
     if self._clueRow then self._clueRow:Hide() end
     ArcadiaNexus.UI.HideChoicePopup(self._fieldFrame)
     self:HideOwnResultDialog()
     self:ReleaseNavigationChrome()
     if self._roleRow then self._roleRow:Hide() end
-    if self._hudTurn then self._hudTurn:Hide() end
-    if self._hudLeft then self._hudLeft:Hide() end
-    if self._hudClue then self._hudClue:Hide() end
-    if self._historyBox then self._historyBox:Hide() end
-    if self._noticeFS then self._noticeFS:SetText("") end
-    if self._historyFS then self._historyFS:SetText("") end
+    if self._noticeFS then self:_SetNotice("idle", "") end
+    if self._headFS then self:_SetHead("") end
     self._lastTurn = nil
-    if self._turnFlash then self._turnFlash:SetAlpha(0) end
-    if self._logoTex then
-        self._logoTex:ClearAllPoints()
-        self._logoTex:SetSize(CFG.logo_w, CFG.logo_h)
-        self._logoTex:SetPoint("CENTER", self._fieldFrame, "CENTER", CFG.logo_ofs_x,
-            CFG.logo_ofs_y)
-        self._logoTex:Show()
-    end
+    if self._logoTex then self._logoTex:Show() end
     if self._lobbyPanel then self._lobbyPanel:Hide() end
     if self._startBtn and self._startBtn.SetLabel then
         self._startBtn:SetLabel(loc.btn_start)
@@ -760,9 +909,9 @@ function R:Render()
     if v.state == "IDLE" then
         self:EnterIdleState()
         if v.notice == "nomp" then
-            self._noticeFS:SetText(loc.hud_nomp)
+            self:_SetNotice("idle", loc.hud_nomp)
         elseif v.notice == "joinhint" then
-            self._noticeFS:SetText(loc.hud_joinhint)
+            self:_SetNotice("idle", loc.hud_joinhint)
         end
         return
     end
@@ -772,12 +921,11 @@ function R:Render()
     if self._modePicker then self._modePicker:SetEnabled(false) end
 
     if v.state == "LOBBY" then
-        if self._gold then self._gold:Hide() end
+        self:_StopFx()
+        self._gameKey = nil
+        self:_SetHead("")
+        if self._hud then self._hud:Hide() end
         if self._boardHolder then self._boardHolder:Hide() end
-        if self._hudTurn then self._hudTurn:Hide() end
-        if self._hudLeft then self._hudLeft:Hide() end
-        if self._hudClue then self._hudClue:Hide() end
-        if self._historyBox then self._historyBox:Hide() end
         if self._clueRow then self._clueRow:Hide() end
         if self._roleRow then self._roleRow:Hide() end
         if self._lobbyPanel then self._lobbyPanel:Show() end
@@ -815,16 +963,14 @@ function R:Render()
                 end
             end
         end
+        local hint = v.isHost and loc.hud_lobby_host or loc.hud_lobby_guest
         if v.notice == "groups" then
-            self._noticeFS:SetText(loc.hud_groups_need)
+            hint = loc.hud_groups_need
         elseif v.notice == "start-fail" then
-            self._noticeFS:SetText(loc.hud_start_fail)
-        else
-            self._noticeFS:SetText(v.isHost and loc.hud_lobby_host or loc.hud_lobby_guest)
+            hint = loc.hud_start_fail
         end
-        local lobbySet = ArcadiaNexus.SI7_WordSets and ArcadiaNexus.SI7_WordSets:GetOptions() or {}
         local setName = (loc["wordset_" .. string.lower((v.pub and v.pub.wordSet) or "AZEROTH")] or "Azeroth")
-        self._noticeFS:SetText(self._noticeFS:GetText() .. "\n" .. string.format(loc.hud_lobby_set, setName))
+        self:_SetNotice("lobby", hint .. "\n" .. string.format(loc.hud_lobby_set, setName))
         if self._startBtn and self._startBtn.SetLabel then
             self._startBtn:SetLabel(loc.btn_exit)
         end
@@ -832,41 +978,50 @@ function R:Render()
     end
 
     if self._lobbyPanel then self._lobbyPanel:Hide() end
-    if self._gold then self._gold:Show() end
     if self._boardHolder then self._boardHolder:Show() end
-    if self._hudTurn then self._hudTurn:Show() end
-    if self._hudLeft then self._hudLeft:Show() end
-    if self._hudClue then self._hudClue:Show() end
-    if self._historyBox then self._historyBox:Show() end
+    if self._hud then self._hud:Show() end
 
     local pub = v.pub
     local Logic = ArcadiaNexus.SI7_Logic
-    if self._lastTurn and self._lastTurn ~= pub.turn and self._turnPulse then
-        self._turnPulse:Stop()
-        self._turnFlash:SetAlpha(0)
-        self._turnPulse:Play()
-    end
+    if self._lastTurn and self._lastTurn ~= pub.turn then self:_FlashHead() end
     self._lastTurn = pub.turn
+
+    -- Gestempelt wird nur, was seit dem letzten Bild derselben Partie neu aufgedeckt ist, und nur vor Zuschauern.
+    local gameKey = GameKey(v)
+    local before = gameKey == self._gameKey and self._lastMask or nil
+    if not before then self:_StopFx() end
+    self._gameKey, self._lastMask = gameKey, pub.mask or ""
+    if not self.frame:IsVisible() then before = nil end
     for i = 1, 25 do
         local id = pub.ids and pub.ids[i]
         local word = id and Logic.Word(id, pub.wordSet, v.locale) or ""
         local mask = pub.mask and pub.mask:sub(i, i) or "."
-        local spyC = v.key and v.key:sub(i, i) or nil
-        PaintCell(self._cells[i], word, mask, spyC)
+        local cell = self._cells[i]
+        self:_PaintCell(cell, word, mask, v.key and v.key:sub(i, i) or nil, v.canGuess)
         -- Immer aktiv lassen, damit der Karten-Tooltip auch fuer Spione,
         -- wartende Spieler und bereits belegte Felder erreichbar bleibt.
         -- Engine:Guess prueft Zug, Rolle und Maskierung selbst; ein Klick auf
         -- eine nicht erlaubte Karte kann daher keinen Spielzustand aendern.
-        self._cells[i]:Enable()
+        cell:Enable()
+        if before and SEALS[mask] and before:sub(i, i) == "." then self:_Stamp(cell, mask) end
     end
 
     local neutral = ArcadiaNexus.SI7_WordSets and ArcadiaNexus.SI7_WordSets:IsNeutral(pub.wordSet)
     local teamName = loc[(neutral and "team_neutral_" or "team_") .. (pub.turn or "R")] or pub.turn
     local phaseKey = "hud_phase_" .. (pub.phase or "C")
-    self._hudTurnFS:SetText(string.format(loc.hud_turn, teamName) .. " · " .. (loc[phaseKey] or ""))
-    self._hudLeftFS:SetText(string.format(neutral and loc.hud_left_neutral or loc.hud_left, pub.red or 0, pub.blue or 0))
+    if v.state == "FINISHED" and pub.winner then
+        self:_SetHead(loc[(neutral and "go_win_neutral_" or "go_win_") .. (pub.winner == "B" and "B" or "R")])
+    else
+        self:_SetHead(string.format(loc.hud_turn, teamName) .. " · " .. (loc[phaseKey] or ""))
+    end
+    for team, sign in pairs(self._signs) do
+        sign.name:SetText(loc[(neutral and "team_neutral_" or "team_") .. team] or "")
+        FitLine(sign.name, 58, 11, 8)
+        sign.count:SetText(tostring((team == "R" and pub.red or pub.blue) or 0))
+    end
     local nTxt = (pub.n == 0 and pub.phase == "G") and "∞" or tostring(pub.n or 0)
-    self._hudClueFS:SetText(string.format(loc.hud_clue, pub.clue ~= "" and pub.clue or "—", nTxt))
+    self._clueFS:SetText(string.format(loc.hud_clue, pub.clue ~= "" and pub.clue or "—", nTxt))
+    FitLine(self._clueFS, CFG.note_text, 13, 10)
     local actionTeam = loc[(neutral and "team_neutral_" or "team_") .. (pub.lastTeam or "")] or ""
     local history = ""
     if pub.lastKind == "C" then
@@ -876,11 +1031,22 @@ function R:Render()
     elseif pub.lastKind == "P" then
         history = string.format(loc.hud_history_pass, actionTeam)
     end
-    if self._historyFS then self._historyFS:SetText(history) end
+    self._historyFS:SetText(history)
+    FitLine(self._historyFS, CFG.note_text, 10, 8)
+
+    -- Eigene Rolle: hell am eigenen Zug, sonst abgedunkelt.
+    local roleArt = ROLE_ART[v.seat or 0]
+    self._roleTex:SetShown(roleArt ~= nil)
+    if roleArt then
+        local light = (v.state == "PLAYING" and v.team ~= pub.turn) and CFG.role_dim or 1
+        SetArt(self._roleTex, roleArt)
+        self._roleTex:SetVertexColor(light, light, light)
+    end
 
     if self._roleBtns then
         for i, btn in ipairs(self._roleBtns) do
             if btn.SetLabel then btn:SetLabel(loc[(neutral and "role_neutral_" or "role_") .. i] or "") end
+            FitButton(btn, 98, 11, 9)
             local on = (i == (v.seat or 0))
             if btn.glow then btn.glow:SetAlpha(on and 0.45 or 0) end
             if btn.text then
@@ -894,6 +1060,7 @@ function R:Render()
     end
 
     local roleName = loc[(neutral and "role_neutral_" or "role_") .. tostring(v.seat or 1)] or ""
+    local area = (v.mode == "hotseat" or v.duo) and "roles" or "play"
     local feedback = v.notice and loc[v.notice]
     if v.mode == "solo_ai" and v.notice ~= "solo_blocked" then
         local language = v.locale == "deDE" and "DE" or "EN"
@@ -904,16 +1071,24 @@ function R:Render()
         if pub.lastKind == "P" and v.aiReason then
             message = message .. "\n" .. (loc["solo_" .. v.aiReason] or "")
         end
+        local note = v.partnerNote
+        if note and v.state == "PLAYING" then
+            if note.reason == "ambiguous_clue" and #note.words > 1 and note.clue then
+                message = message .. "\n" .. string.format(loc.solo_partner_tied, note.clue, table.concat(note.words, ", "))
+            else
+                message = message .. "\n" .. (loc["solo_" .. tostring(note.reason)] or "")
+            end
+        end
         if v.notice and v.notice ~= "solo_ai" then message=message .. "\n" .. (loc[v.notice] or "") end
-        self._noticeFS:SetText(message)
+        self:_SetNotice(area, message)
     elseif feedback then
-        self._noticeFS:SetText(feedback)
+        self:_SetNotice(area, feedback)
     elseif v.canClue then
-        self._noticeFS:SetText(string.format(loc.hud_view_clue, roleName))
+        self:_SetNotice(area, string.format(loc.hud_view_clue, roleName))
     elseif v.canGuess then
-        self._noticeFS:SetText(string.format(loc.hud_view_guess, roleName))
+        self:_SetNotice(area, string.format(loc.hud_view_guess, roleName))
     else
-        self._noticeFS:SetText(string.format(loc.hud_view_wait, roleName))
+        self:_SetNotice(area, string.format(loc.hud_view_wait, roleName))
     end
     self._clueRow:Show()
     if v.mode == "solo_ai" and not v.spy then
@@ -956,11 +1131,28 @@ function R:Render()
     end
 end
 
+--- Partie zu Ende. Im Mehrspieler kommt der Dialog sofort, in Solo und Hotseat nach result_t. War er für diese Partie
+--- schon offen (gescheitertes „Nochmal“), kommt er ohne Aufschub wieder.
 function R:ShowGameOver()
-    self:_EnsureNavigationAboveResult()
     local Eng = Engine()
     if not Eng then return end
     local v = Eng:GetView()
+    local key = GameKey(v)
+    self.state = "FINISHED"
+    _resultGuard:Cancel()
+    if (v.mode ~= "solo_ai" and v.mode ~= "hotseat") or self._resultKey == key then
+        self:_OpenResult(Eng, v)
+        return
+    end
+    _resultGuard:After(CFG.result_t, function()
+        local now = Eng:GetView()
+        if now.state ~= "FINISHED" or now.mode ~= v.mode or GameKey(now) ~= key then return end
+        R._resultKey = key
+        R:_OpenResult(Eng, now)
+    end)
+end
+
+function R:_OpenResult(Eng, v)
     local loc = L()
     local pub = v.pub
     local winner = pub and pub.winner
@@ -984,7 +1176,6 @@ function R:ShowGameOver()
     else
         lines = { reason, won and loc.go_mp_win or loc.go_mp_loss }
     end
-    self.state = "FINISHED"
     ArcadiaNexus.UI.ShowArcadeResult(self._fieldFrame, {
         isCurrent = v.mode == "solo_ai" and function()
             local current = Eng:GetView()
@@ -1031,7 +1222,43 @@ function R:ShowGameOver()
     })
 end
 
-ArcadiaNexus.RegisterGame({
+-- Abschluss-Verhalten für Core/GameRegistry.lua (Phase 2.7).
+local LIFECYCLE = {
+    leave = "StopGame",
+}
+
+-- Lobby-Texte für den Mehrspieler-Reiter (PLAN_AUDIT_2026-11-22, M-01). UI/Match/MatchBrowser_UI.lua kennt kein SI7
+-- mehr und fragt nur diese Felder (Vertrag in docs/Core/MinigameEntwicklung.md, „lobby“).
+local WORDSET_BY_CODE = { A = "AZEROTH", E = "EVERYDAY", N = "NATURE", T = "TRAVEL" }
+local function WordSetName(id)
+    return id and L()["wordset_" .. string.lower(id)] or id
+end
+local LOBBY = {
+    hint = function(v)
+        local loc = L()
+        if v.notice == "groups" then return loc.hud_groups_need end
+        if v.notice == "start-fail" then return loc.hud_start_fail end
+        local n = #(v.lobbyPlayers or {})
+        if n == 4 then return v.isHost and loc.hud_lobby_quad or loc.hud_lobby_quad_guest end
+        if n == 2 then return loc.hud_lobby_duo end
+        return v.isHost and loc.hud_lobby_host or loc.hud_lobby_guest
+    end,
+    info = function(v)
+        return string.format(L().hud_lobby_set, WordSetName((v.pub and v.pub.wordSet) or "AZEROTH"))
+    end,
+    groups = function()
+        local loc = L()
+        return { loc.btn_pair_a, loc.btn_pair_b }
+    end,
+    describe = function(extra)
+        -- Der Code kommt vom Host: Unbekanntes nicht anzeigen, es könnte beliebiger Text sein (Audit P14).
+        local set = extra and WORDSET_BY_CODE[extra.ws]
+        return set and string.format(L().hud_lobby_set, WordSetName(set)) or nil
+    end,
+}
+
+ArcadiaNexus.RegisterGame({ save = { slots = 0 }, lifecycle = LIFECYCLE, lobby = LOBBY,
+    gameOfDay = false,   -- gewertet wird nur im Mehrspieler (PLAN_HUB_FEINSCHLIFF E-HF3)
     id        = "SI7",
     label     = "Azeroth Intelligence",
     renderer  = "SI7_Renderer",
@@ -1039,6 +1266,7 @@ ArcadiaNexus.RegisterGame({
     container = "_si7Container",
     category   = "WORT",
     matchSeats = 4,
-    logo      = SI7_ASSETS.logo,
+    matchProto = ArcadiaNexus.SI7_Logic.GAME_PROTO,
+    logo      = LOGO,
     xp        = 10,
 })

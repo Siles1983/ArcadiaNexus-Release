@@ -8,8 +8,7 @@ local DB_KEY  = "BLOCKDROP"
 local P = ArcadiaNexus.Persistence
 local DEFAULTS = {
     difficulty   = "NORMAL",
-    theme        = "CLASSIC",
-    background   = "CLASSIC",
+    theme        = "CARGO",
     snd_move     = true,
     snd_rotate   = true,
     snd_line     = true,
@@ -24,7 +23,8 @@ end
 function S:Get(key)
     local db = GetDB()
     local v = db[key]
-    if v == nil then return DEFAULTS[key] end
+    -- Alte Sets (bis 1.2.4: CLASSIC, CLASSCOLORS, RAIDMARKER, REAGENTS) ergeben die Fracht
+    if v == nil or key == "theme" and v ~= "COLORS" then return DEFAULTS[key] end
     return v
 end
 
@@ -77,25 +77,21 @@ function S:DeleteSlot(slot)
     db.saves[slot] = nil
 end
 
-function S:ResetSlot(slot)
-    slot = tonumber(slot)
-    if not slot or slot < 1 or slot > S.MAX_SLOTS then return end
-    self:SaveSlot(slot, { level = 0, score = 0, lines = 0, midGame = nil })
-end
-
 function S:SaveMidGame(slot,midGame)
     if not midGame then return end
     self:SaveSlot(slot,{runId=midGame.runId,level=midGame.level,score=midGame.score,lines=midGame.lines,midGame=midGame})
 end
+--- Offenes Ergebnis sichern. true nur, wenn es wirklich abgelegt ist; ein fremder Wert bleibt unangetastet.
 function S:SavePending(data)
-    local db=GetDB(); db.pendingResults=db.pendingResults or {}; db.pendingResults[data.runId]=ArcadiaNexus.BLD_Logic:Copy(data)
+    local db=GetDB()
+    if db.pendingResults==nil then db.pendingResults={} end
+    if type(db.pendingResults)~="table" or type(data)~="table" or data.runId==nil then return false end
+    local ok,copy=pcall(function() return ArcadiaNexus.BLD_Logic:Copy(data) end)
+    if not ok or type(copy)~="table" then return false end
+    db.pendingResults[data.runId]=copy
+    return true
 end
 function S:GetPending() return GetDB().pendingResults or {} end
 function S:ClearPending(id) local db=GetDB(); if db.pendingResults then db.pendingResults[id]=nil end end
-
-function S:ClearMidGame(slot)
-    local save = self:LoadSlot(slot)
-    if save then save.midGame = nil end
-end
 
 -- Highscore-Verwaltung erfolgt ausschliesslich ueber ScoreManager (GAME_RESULT-Event).

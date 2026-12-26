@@ -11,6 +11,16 @@ ArcadiaNexus.RegisterAchievements({
 
     {
         id       = "AE_SEQUENCE",
+        -- Ältere Stände: Fortschritt auf die erreichte Stufe zurücksetzen (früher Persistence).
+        normalizeProgress = function(progress, unlocked)
+            if progress.ruleVersion == 2 then return end
+            progress.legacyCurrent = progress.current or 0
+            local tier, earned = 0, 0
+            for i, id in ipairs({ "AE_SEQUENCE_BRONZE", "AE_SEQUENCE_SILBER", "AE_SEQUENCE_GOLD" }) do
+                if unlocked[id] ~= nil then tier, earned = i, ({ 8, 15, 25 })[i] end
+            end
+            progress.tier, progress.current, progress.ruleVersion = tier, earned, 2
+        end,
         gameId   = "ARCADIASECHO",
         category = "GESCHICK",
         title_de = "Gedächtniskünstler",

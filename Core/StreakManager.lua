@@ -5,33 +5,15 @@
     Login-Streaks werden beim Login, der Tagesbonus in der Ergebnis-Pipeline verarbeitet.
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local SM = {}
 ArcadiaNexus.StreakManager = SM
 
--- Serielle Nummer eines lokalen Kalendertags (Gregorianischer Kalender).
--- GetServerTime liefert einen stabilen Unix-Zeitstempel; date("*t", ...)
--- ordnet ihn dem Kalendertag des Clients zu. Die serielle Nummer erlaubt
--- korrekte Differenzen auch über Monats-, Jahres- und Schaltjahrgrenzen.
+-- Serielle Nummer (JDN) des Realm-Kalendertags zu einem GetServerTime()-Zeitstempel. Bis 1.2.7 galt hier die Ortszeit
+-- des PCs; jetzt dieselbe Tagesgrenze wie Dailies und Spiel des Tages (Core/DayClock.lua, PLAN_AUDIT_2026-11-22 K-01).
+-- Die Einheit (JDN) ist unverändert, gespeicherte Werte wie lastFirstGameDay bleiben gültig.
 local function GetCalendarDay(timestamp)
-    if type(timestamp) ~= "number" or timestamp <= 0 then return nil end
-
-    local calendar = date("*t", timestamp)
-    if not calendar then return nil end
-
-    local year  = calendar.year
-    local month = calendar.month
-    local day   = calendar.day
-    local a = math.floor((14 - month) / 12)
-    local y = year + 4800 - a
-    local m = month + 12 * a - 3
-
-    return day
-        + math.floor((153 * m + 2) / 5)
-        + 365 * y
-        + math.floor(y / 4)
-        - math.floor(y / 100)
-        + math.floor(y / 400)
-        - 32045
+    return ArcadiaNexus.DayClock.DayOf(timestamp)
 end
 
 -- Ältere Speicherstände können den Bonus-Anspruch noch am Streak tragen.

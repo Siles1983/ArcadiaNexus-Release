@@ -18,6 +18,16 @@ ArcadiaNexus.RegisterAchievements({
     -- SHG_PROFIT: Gewinn-Zähler
     {
         id="SHG_PROFIT", gameId="SHELLGAME", category="GESCHICK",
+        -- Ältere Stände: Fortschritt auf die erreichte Stufe zurücksetzen (früher Persistence).
+        normalizeProgress = function(progress, unlocked)
+            if progress.ruleVersion == 2 then return end
+            progress.legacyCurrent = progress.current or 0
+            local tier, earned = 0, 0
+            for i, id in ipairs({ "SHG_PROFIT_BRONZE", "SHG_PROFIT_SILBER", "SHG_PROFIT_GOLD" }) do
+                if unlocked[id] ~= nil then tier, earned = i, ({ 1, 10, 25 })[i] end
+            end
+            progress.tier, progress.current, progress.legacyEarned, progress.ruleVersion = tier, earned, earned, 2
+        end,
         title_de="Scharfe Augen", title_en="Sharp Eyes",
         desc_de="Gewinne Runden im Gadgetzan Cup Shuffle.", desc_en="Win rounds in Gadgetzan Cup Shuffle.",
         icon="Interface\\Icons\\INV_Misc_Gem_Ruby_01",

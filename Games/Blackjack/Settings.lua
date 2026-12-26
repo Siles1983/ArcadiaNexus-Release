@@ -1,6 +1,6 @@
 -- ============================================================
 --  Blackjack – Settings.lua
---  Persistente Einstellungen via ArcadiaNexusDB
+--  Persistente Einstellungen über Persistence/GameSettingsStore (kein direkter DB-Zugriff)
 -- ============================================================
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -52,28 +52,25 @@ function S:GetAll()
 end
 
 
-S.MAX_SLOTS=3
-function S:EnsureMigration()
-    local db=GetDB()
-    if db.tableMigration==2 then return end
-    db.slots=db.slots or {}
-    if type(db.chips)=="number" and db.chips>=0 and db.chips<1073741823 and db.chips*2==math.floor(db.chips*2) then
-        local slot
-        for i=1,3 do if not db.slots[i] then slot=i; break end end
-        if not slot then return end
-        local count=tonumber(db.aiCount) or 0
-        if count~=math.floor(count) or count<0 or count>2 then count=0 end
-        local gs=ArcadiaNexus.BJ_Logic:NewGameState("table",count,db.chips)
-        gs.runId=ArcadiaNexus.LocalResults:NewRun("BLACKJACK"); gs.tableId=gs.runId; gs.legacyCapital=true
-        if gs.chips2<50 then gs.phase="GAMEOVER" end
-        db.slots[slot]=gs
+S.MAX_SLOTS=1
+--- Roadmap 1.25 (R2): nur noch ein Slot. Spielstände in höheren Slots fallen weg, außer dort wartet ein
+--- ungebuchtes Ergebnis (RESULT_PENDING) – das bleibt liegen, damit kein Ergebnis verloren geht.
+function S:TrimSlots()
+    local db=GetDB(); if type(db.slots)~="table" then return end
+    for i=S.MAX_SLOTS+1,3 do
+        local save=db.slots[i]
+        if save~=nil and not (type(save)=="table" and save.phase=="RESULT_PENDING") then db.slots[i]=nil end
     end
-    db.chips=nil; db.difficulty=nil; db.tableMigration=2
 end
-function S:LoadSlot(slot) self:EnsureMigration(); return GetDB().slots[slot] end
+--- Spielstand-Tabelle sicherstellen. Die frühere Umstellung alter chips-Felder (1.2.x) ist entfernt (Altformate Stufe A).
+function S:EnsureSlots()
+    local db=GetDB(); if type(db.slots)~="table" then db.slots={} end
+end
+function S:LoadSlot(slot) self:EnsureSlots(); self:TrimSlots(); return GetDB().slots[slot] end
 function S:SaveSlot(slot,save)
-    if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>3 then return false end
-    local db=GetDB(); db.slots=db.slots or {}; db.slots[slot]=save; return true
+    if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>S.MAX_SLOTS then return false end
+    local db=GetDB(); db.slots=db.slots or {}; db.slots[slot]=save
+    save.timestamp=time and time() or 0; return true -- Datum im Slot-Menü (Audit 1.3.0, N-034)
 end
 function S:DeleteSlot(slot)
     local E=ArcadiaNexus.BJ_Engine

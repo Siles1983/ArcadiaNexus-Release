@@ -3,8 +3,10 @@
     Symbol-Sektion (rechts) für TicTacToe und ArcadiaRows.
     Hintergrund-Optionen wurden entfernt: es gibt keine Themen-Hintergründe,
     nur Symbole. Layout: Sound | Symbole + Anleitung via GS.Build.
+    Das Set ist immer wählbar; Fraktion automatisch/von Hand gilt nur für das Fraktions-Set.
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.SymbolBackgroundSettings = ArcadiaNexus.SymbolBackgroundSettings or {}
 local SB = ArcadiaNexus.SymbolBackgroundSettings
 local UI = ArcadiaNexus.UI
@@ -19,7 +21,7 @@ function SB.BuildSymbolSection(content, innerW, S, L, yOff, measureOnly)
     local settings = S.GetAll and S:GetAll() or {}
     local ddW = math.max(80, (innerW or 200) - 24)
 
-    local cbSymAuto = UI.CreateCheckbox(content, L.sym_auto, 0, yOff)
+    local cbSymAuto = UI.CreateCheckbox(content, L.sym_auto, 0, yOff + 50)
     cbSymAuto:SetChecked(settings.symbolAutoDetect)
 
     local ddSymPlayer = UI.CreateSimpleDropdown(content, 0, yOff + 90, ddW, L.sym_player_label,
@@ -31,7 +33,8 @@ function SB.BuildSymbolSection(content, innerW, S, L, yOff, measureOnly)
         function(value) S:Set("player1Symbol", value) end
     )
 
-    local ddSymMode = UI.CreateSimpleDropdown(content, 0, yOff + 32, ddW, L.sym_set_label,
+    local ApplySymbolEnabled
+    local ddSymMode = UI.CreateSimpleDropdown(content, 0, yOff, ddW, L.sym_set_label,
         {
             { key = "STANDARD", label = L.sym_standard },
             { key = "FACTION",  label = L.sym_faction  },
@@ -39,31 +42,23 @@ function SB.BuildSymbolSection(content, innerW, S, L, yOff, measureOnly)
         function() return S:Get("symbolMode") end,
         function(value)
             S:Set("symbolMode", value)
-            local isFaction = (value == "FACTION")
-            ddSymPlayer:SetAlpha(isFaction and 1 or 0.4)
-            if isFaction then ddSymPlayer:SetEnabled(true)
-            else ddSymPlayer:SetEnabled(false) end
+            ApplySymbolEnabled()
         end
     )
 
-    local function ApplySymbolEnabled()
-        local autoDetect = S:Get("symbolAutoDetect")
-        if autoDetect then
-            ddSymMode:SetAlpha(0.4);   ddSymMode:SetEnabled(false)
-            ddSymPlayer:SetAlpha(0.4); ddSymPlayer:SetEnabled(false)
-        else
-            ddSymMode:SetAlpha(1); ddSymMode:SetEnabled(true)
-            local isFaction = (S:Get("symbolMode") == "FACTION")
-            ddSymPlayer:SetAlpha(isFaction and 1 or 0.4)
-            if isFaction then ddSymPlayer:SetEnabled(true)
-            else ddSymPlayer:SetEnabled(false) end
-        end
+    function ApplySymbolEnabled()
+        local isFaction = S:Get("symbolMode") == "FACTION"
+        local manual = isFaction and not S:Get("symbolAutoDetect")
+        cbSymAuto:SetAlpha(isFaction and 1 or 0.4)
+        cbSymAuto:SetEnabled(isFaction)
+        ddSymPlayer:SetAlpha(manual and 1 or 0.4)
+        ddSymPlayer:SetEnabled(manual)
     end
 
     ApplySymbolEnabled()
 
     cbSymAuto:SetScript("OnClick", function(self)
-        S:Set("symbolAutoDetect", self:GetChecked())
+        S:Set("symbolAutoDetect", self:GetChecked() and true or false)
         ApplySymbolEnabled()
     end)
 

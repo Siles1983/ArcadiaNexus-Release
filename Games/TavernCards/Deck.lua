@@ -61,16 +61,6 @@ function D:Draw(deck)
     return table.remove(deck, 1)
 end
 
-function D:DrawN(deck, n)
-    local drawn = {}
-    for _ = 1, n do
-        local c = self:Draw(deck)
-        if not c then break end
-        drawn[#drawn + 1] = c
-    end
-    return drawn
-end
-
 function D:RecycleDiscardIntoDraw(drawPile, discardPile, keepTop)
     if #drawPile > 0 or #discardPile <= 1 then return end
     local top = keepTop or discardPile[#discardPile]

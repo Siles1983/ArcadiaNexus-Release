@@ -1,8 +1,8 @@
 --[[
     Games/ArcadiaPairs/Logic.lua
 
-    Icon-Namen ohne Präfix; der Renderer hängt "Interface\\Icons\\" davor.
-    Jedes Deck: 32 Unikate für Hard.
+    Decks sind Listen von Motivnamen; das Bild dazu kennt SymbolResolver:GetMotif.
+    Jedes Deck: 32 Unikate für Hard. Die Reihenfolge ist Teil des Mehrspieler-Protokolls (Motivnummer).
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -14,123 +14,36 @@ local CONFIGS = {
     normal = { grid = 6, pairs = 18, timerSec = 180 },
     hard   = { grid = 8, pairs = 32, timerSec = 300 },
 }
+Logic.CONFIGS = CONFIGS -- nur lesen (Ergebnisvertrag Results.lua)
 
--- Nur der Icon-Name ohne Präfix wird gespeichert.
--- Im Renderer wird "Interface\\Icons\\" vorgehängt.
--- Jedes Deck braucht 32 Unikate (Hard). Namen: Retail-Pfade, die als Datei existieren.
+-- Solo-Wertung eines Siegs: Grundwert je Schwierigkeit × Paare / Züge, mindestens 1.
+-- Engine und Ergebnisvertrag rechnen mit derselben Funktion (PLAN_AUDIT_2026-11-22, K-14).
+local SOLO_BASE = { easy = 50, normal = 100, hard = 200 }
+function Logic.SoloScore(difficulty, pairs, moves)
+    local base = SOLO_BASE[difficulty] or 50
+    local pairsN = math.max(1, pairs or 1)
+    local movesN = math.max(pairsN, moves or pairsN)
+    return math.max(1, math.floor(base * pairsN / movesN))
+end
+
+local DECK_SIZE = 32
+local DEFAULT_DECK = "karazhan"
+
+local function Motifs(prefix)
+    local icons = {}
+    for i = 1, DECK_SIZE do icons[i] = string.format("%s%02d", prefix, i) end
+    return icons
+end
+
 local DECKS = {
-    classes = {
-        name = "Klassentreffen",
-        icons = {
-            "ClassIcon_Warrior",
-            "ClassIcon_Paladin",
-            "ClassIcon_Hunter",
-            "ClassIcon_Rogue",
-            "ClassIcon_Priest",
-            "ClassIcon_DeathKnight",
-            "ClassIcon_Shaman",
-            "ClassIcon_Mage",
-            "ClassIcon_Warlock",
-            "ClassIcon_Monk",
-            "ClassIcon_Druid",
-            "ClassIcon_DemonHunter",
-            "ClassIcon_Evoker",
-            "Ability_Warrior_Charge",
-            "Spell_Holy_SealOfMight",
-            "Ability_Hunter_AimedShot",
-            "Ability_Stealth",
-            "Spell_Holy_Heal",
-            "Spell_Shadow_DeathAndDecay",
-            "Spell_Nature_Lightning",
-            "Spell_Fire_FlameBolt",
-            "Spell_Shadow_DeathCoil",
-            "Ability_Monk_TigerPalm",
-            "Ability_Druid_CatForm",
-            "Ability_DemonHunter_FelRush",
-            "Ability_Evoker_LivingFlame",
-            "Spell_Frost_FrostBolt02",
-            "Spell_Holy_PowerWordShield",
-            "Ability_Warrior_BattleShout",
-            "Spell_Nature_StarFall",
-            "Spell_Arcane_Blink",
-            "Ability_Hunter_BeastTaming",
-        },
-    },
-    items = {
-        name = "Beute-Bucht",
-        icons = {
-            "INV_Potion_54",
-            "INV_Potion_81",
-            "INV_Potion_76",
-            "INV_Drink_05",
-            "INV_Misc_Food_19",
-            "INV_Misc_Food_32",
-            "INV_Scroll_08",
-            "INV_Misc_Rune_01",
-            "INV_Misc_Key_04",
-            "INV_Misc_Book_09",
-            "INV_Misc_Bag_08",
-            "INV_Pick_02",
-            "Trade_Engineering",
-            "Trade_Blacksmithing",
-            "Trade_Alchemy",
-            "Trade_Tailoring",
-            "INV_Misc_MonsterClaw_04",
-            "INV_Misc_MonsterFang_01",
-            "INV_Misc_Bone_HumanSkull_01",
-            "INV_Misc_MonsterTail_03",
-            "INV_Misc_Pelt_Wolf_01",
-            "INV_Misc_Horn_01",
-            "INV_Sword_39",
-            "INV_Axe_09",
-            "INV_Hammer_05",
-            "INV_Staff_13",
-            "INV_Shield_06",
-            "INV_Helmet_74",
-            "INV_Chest_Plate06",
-            "INV_Gauntlets_04",
-            "INV_Misc_Gem_Sapphire_02",
-            "INV_Misc_Gem_Ruby_02",
-        },
-    },
-    mounts = {
-        name = "Reise durch Azeroth",
-        icons = {
-            "Ability_Mount_RidingHorse",
-            "Ability_Mount_WhiteTiger",
-            "Ability_Mount_BlackPanther",
-            "Ability_Mount_JungleTiger",
-            "Ability_Mount_Raptor",
-            "Ability_Mount_Kodo_01",
-            "Ability_Mount_Kodo_03",
-            "Ability_Mount_WhiteDireWolf",
-            "Ability_Mount_BlackDireWolf",
-            "Ability_Mount_NightmareHorse",
-            "Ability_Mount_Undeadhorse",
-            "Ability_Mount_MechaStrider",
-            "Ability_Mount_MountainRam",
-            "Ability_Mount_RidingElekk",
-            "Ability_Mount_Cockatricemount",
-            "Ability_Mount_GriffonMount",
-            "Ability_Mount_Wyvern_01",
-            "Ability_Mount_WarHippogryph",
-            "Ability_Mount_Drake_Proto",
-            "Ability_Mount_Drake_Blue",
-            "Ability_Mount_FlyingCarpet",
-            "Spell_Arcane_PortalStormWind",
-            "Spell_Arcane_PortalOrgrimmar",
-            "Spell_Arcane_PortalDarnassus",
-            "Spell_Arcane_PortalIronForge",
-            "Spell_Arcane_PortalShattrath",
-            "INV_Misc_Map_01",
-            "Spell_Nature_AstralRecal",
-            "Ability_Druid_TravelForm",
-            "Ability_Druid_FlightForm",
-            "Spell_Nature_Swiftness",
-            "Ability_Hunter_Pathfinding",
-        },
-    },
+    karazhan = { name = "Karazhan",         icons = Motifs("ap_motif_") }, -- gemalte Fundstücke aus dem Turm
+    allstars = { name = "Arcadia-Allstars", icons = Motifs("ap_star_") },  -- Bilder anderer Spiele (_tools/gen_ap_allstars.py)
 }
+
+--- Gültiger Deck-Schlüssel; unbekannte und alte Werte (classes, items, mounts) ergeben das Standarddeck.
+function Logic.DeckKey(theme)
+    return DECKS[theme] and theme or DEFAULT_DECK
+end
 
 local function shuffle(t)
     return ArcadiaNexus.ArrayUtils.Shuffle(t)
@@ -138,10 +51,10 @@ end
 
 function Logic:NewGame(config)
     local difficulty  = config.difficulty  or "easy"
-    local theme       = config.theme       or "classes"
+    local theme       = Logic.DeckKey(config.theme)
     local timerActive = config.timerActive or false
     local cfg         = CONFIGS[difficulty] or CONFIGS.easy
-    local deck        = DECKS[theme]        or DECKS.classes
+    local deck        = DECKS[theme]
     local pairs       = cfg.pairs
     local gridSize    = cfg.grid
 
@@ -258,15 +171,13 @@ end
 
 function Logic:GetDeckList()
     return {
-        { key = "classes", name = DECKS.classes.name },
-        { key = "items",   name = DECKS.items.name   },
-        { key = "mounts",  name = DECKS.mounts.name  },
+        { key = "karazhan", name = DECKS.karazhan.name },
+        { key = "allstars", name = DECKS.allstars.name },
     }
 end
 
 function Logic:GetDeckIcons(theme)
-    local deck = DECKS[theme] or DECKS.classes
-    return deck.icons
+    return DECKS[Logic.DeckKey(theme)].icons
 end
 
 -- ============================================================
@@ -276,12 +187,13 @@ end
 -- ============================================================
 
 Logic.GAME_ID = "ARCADIAPAIRS"
-Logic.GAME_PROTO = 1
+-- 2 seit den gemalten Decks: Der Host lehnt ältere Versionen ab, sonst sähen sie falsche Karten.
+Logic.GAME_PROTO = 2
 Logic.MP_GRID = 4
 Logic.MP_N = 16
 
-local THEME_CODE = { classes = "c", items = "i", mounts = "m" }
-local THEME_FROM = { c = "classes", i = "items", m = "mounts" }
+local THEME_CODE = { karazhan = "k", allstars = "a" }
+local THEME_FROM = { k = "karazhan", a = "allstars" }
 
 local function Enc(n)
     n = tonumber(n) or 0
@@ -303,23 +215,22 @@ local function SetChar(s, i, ch)
 end
 
 function Logic.IconIndex(theme, icon)
-    local deck = DECKS[theme] or DECKS.classes
-    for i, name in ipairs(deck.icons) do
+    for i, name in ipairs(Logic:GetDeckIcons(theme)) do
         if name == icon then return i end
     end
     return 1
 end
 
 function Logic.IconName(theme, idx)
-    local deck = DECKS[theme] or DECKS.classes
-    return deck.icons[idx] or deck.icons[1]
+    local icons = Logic:GetDeckIcons(theme)
+    return icons[idx] or icons[1]
 end
 
 function Logic.EmptyPublic()
     local n = Logic.MP_N
     return {
         g = Logic.MP_GRID,
-        th = "c",
+        th = "k",
         st = string.rep("H", n),
         ic = string.rep("0", n),
         x = 0,
@@ -339,7 +250,7 @@ function Logic.EmptyPublic()
 end
 
 function Logic.DealMp(theme)
-    theme = theme or "classes"
+    theme = Logic.DeckKey(theme)
     local board = Logic:NewGame({
         difficulty = "easy",
         theme = theme,
@@ -352,7 +263,7 @@ function Logic.DealMp(theme)
         ic[i] = Enc(Logic.IconIndex(theme, board.cards[i].icon))
     end
     local pub = Logic.EmptyPublic()
-    pub.th = THEME_CODE[theme] or "c"
+    pub.th = THEME_CODE[theme]
     pub.g = board.grid
     pub.st = string.rep("H", n)
     pub.ic = string.rep("0", n)
@@ -442,7 +353,7 @@ function Logic.PackPublic(pub)
     if not pub then return {} end
     return {
         g = pub.g or Logic.MP_GRID,
-        th = pub.th or "c",
+        th = pub.th or "k",
         st = pub.st,
         ic = pub.ic,
         x = pub.x or 0,
@@ -509,7 +420,7 @@ end
 
 function Logic.BoardStateFromPublic(pub, localSeat)
     pub = pub or Logic.EmptyPublic()
-    local theme = THEME_FROM[pub.th] or "classes"
+    local theme = THEME_FROM[pub.th] or DEFAULT_DECK
     local grid = tonumber(pub.g) or Logic.MP_GRID
     local n = grid * grid
     local st, ic = pub.st or "", pub.ic or ""
@@ -571,8 +482,7 @@ function Logic.MatchOpts(engine)
         maxSeats = 2,
         newPublic = Logic.EmptyPublic,
         seedOnStart = function()
-            local theme = (engine and engine._mpTheme) or "classes"
-            return Logic.DealMp(theme)
+            return Logic.DealMp(engine and engine._mpTheme)
         end,
         packPublic = Logic.PackPublic,
         unpackPublic = Logic.UnpackPublic,

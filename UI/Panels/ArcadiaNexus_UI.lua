@@ -4,8 +4,8 @@
 
     Definiert: F-Tabelle + ArcadiaNexus.UI.GetF()
     Alle funktionalen Blöcke in Submodulen:
-      UI/TabsController.lua   – Tab-State, NexusTabs, BuildBottomTabs
-      UI/ContentPanel.lua     – SolidTex, CreateNexusScrollbar, BuildHeader,
+      UI/TabsController.lua   – Tab-State, ArcadiaNexus.UI.Tabs, ArcadiaNexus.UI.Tabs.BuildBottomTabs
+      UI/ContentPanel.lua     – SolidTex, ArcadiaNexus.UI.CreateNexusScrollbar, BuildHeader,
                                 BuildGotdBadge, BuildContentPanel
       UI/GamesPanel/            – FavMgr, GetCategoryGroups, BuildCategoryPanel,
                                 BuildSettingsCategoryPanel,
@@ -16,8 +16,8 @@
       UI/MinimapButton.lua    – CreateMinimapButton
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local UI_VERSION = "0.9.8"
-NexusTheme = "CLASSIC"
 
 -- Shell-Dimensionen: UI/Core/LayoutConfig.lua (ArcadiaNexus.Layout)
 

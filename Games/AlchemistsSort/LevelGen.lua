@@ -1,4 +1,5 @@
 -- Versioned, witnessed puzzles and cancellable generation jobs. No timers/UI.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 local G = {}; A.ALS_LevelGen=G
 G.BUDGET={stepEdges=64,stepMs=1.5,states=50000,edges=200000,cpuMs=250,waitMs=2000}

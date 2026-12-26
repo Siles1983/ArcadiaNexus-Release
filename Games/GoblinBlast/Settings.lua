@@ -76,15 +76,7 @@ end
 local function EnsureSaves(db)
     if not db.saves then db.saves = {} end
     if not db.activeSlot then db.activeSlot = 1 end
-    if not db.saves[1] and db.savedLevel then
-        db.saves[1] = PackProgress({
-            level = db.savedLevel, score = db.savedScore, lives = db.savedLives,
-            diff = db.savedDiff, radius = db.savedRadius, bombsMax = db.savedBombsMax,
-            time = db.savedTime, stats = db.savedStats,
-        })
-        db.savedLevel, db.savedScore, db.savedLives, db.savedDiff = nil, nil, nil, nil
-        db.savedRadius, db.savedBombsMax, db.savedTime, db.savedStats = nil, nil, nil, nil
-    end
+    -- Altformat savedLevel/… entfernt: die neue DB enthält keine Spielstände aus 1.2.x (Altformate Stufe A).
     return db.saves
 end
 
@@ -124,6 +116,87 @@ function S:DeleteSlot(slot)
     db.saves[slot] = nil
 end
 
+-- ── Kampagne ─────────────────────────────────────────────────
+-- db.slots[slot] = { difficulty, currentLevel, clearedLevel, stars, best = { [level] = { score, timeMs } },
+--                    run = laufendes Level (GB_Logic:SnapshotCampaign) oder nil, runId = run.runId, timestamp }
+-- runId steht oben, weil LocalResults:Prune nur dort nach geschützten Läufen sieht. Der Endlos-Lauf desselben
+-- Platzes bleibt in db.saves[slot]; Stände von vor der Kampagne laufen damit unverändert weiter.
+local function CampaignOpts() return { levelCount = ArcadiaNexus.GB_Levels:CampaignCount() } end
+
+local function ValidSlot(slot) return type(slot) == "number" and slot % 1 == 0 and slot >= 1 and slot <= S.MAX_SLOTS end
+
+function S:GetCampaign(slot)
+    local db = GetDB()
+    local c = ValidSlot(slot) and type(db.slots) == "table" and db.slots[slot] or nil
+    if type(c) ~= "table" or not ArcadiaNexus.GB_Logic.DIFFS[c.difficulty] then return nil end
+    ArcadiaNexus.CampaignProgress.Normalize(c, CampaignOpts())
+    if type(c.best) ~= "table" then c.best = {} end
+    if type(c.run) ~= "table" then c.run, c.runId = nil, nil end
+    return c
+end
+
+function S:NewCampaign(slot, difficulty)
+    if not ValidSlot(slot) or not ArcadiaNexus.GB_Logic.DIFFS[difficulty] then return false end
+    local db = GetDB()
+    if type(db.slots) ~= "table" then db.slots = {} end
+    db.slots[slot] = { difficulty = difficulty, currentLevel = 1, clearedLevel = 0, stars = {}, best = {}, timestamp = time() }
+    return true
+end
+
+function S:IsLevelUnlocked(slot, level)
+    local c = self:GetCampaign(slot)
+    return c ~= nil and ValidSlot(slot) and type(level) == "number" and level >= 1
+        and level <= ArcadiaNexus.GB_Levels:CampaignCount()
+        and ArcadiaNexus.CampaignProgress.IsLevelUnlocked(c, level, CampaignOpts())
+end
+
+function S:SaveCampaignRun(slot, run)
+    local c = self:GetCampaign(slot)
+    if not c then return end
+    c.run, c.runId, c.timestamp = run, run and run.runId or nil, time()
+end
+
+--- Beendetes Level eintragen; stats nur bei einem Sieg. Rückgabe: { stars, improved, newScore, newTime } oder nil.
+function S:FinishCampaignLevel(slot, level, stats, score)
+    local c = self:GetCampaign(slot)
+    if not c then return nil end
+    c.run, c.runId, c.timestamp = nil, nil, time()
+    if not stats then return nil end
+    local best = type(c.best[level]) == "table" and c.best[level] or {}
+    local record = { newScore = score > (best.score or 0), newTime = not best.timeMs or stats.timeMs < best.timeMs }
+    record.stars, record.improved = ArcadiaNexus.CampaignProgress.RecordLevel(c, level, stats.stars, CampaignOpts())
+    c.best[level] = { score = math.max(best.score or 0, score), timeMs = math.min(best.timeMs or stats.timeMs, stats.timeMs) }
+    return record
+end
+
+--- Sterne und Punkte der ganzen Kampagne eines Platzes, das übergebene Ergebnis schon eingerechnet.
+function S:CampaignTotals(slot, level, stars, score)
+    local c, sumStars, sumPoints = self:GetCampaign(slot), 0, 0
+    if not c then return 0, 0 end
+    for n = 1, ArcadiaNexus.GB_Levels:CampaignCount() do
+        local got = ArcadiaNexus.CampaignProgress.GetStars(c, n)
+        local points = type(c.best[n]) == "table" and c.best[n].score or 0
+        if n == level then got, points = math.max(got, stars), math.max(points, score) end
+        sumStars, sumPoints = sumStars + got, sumPoints + points
+    end
+    return sumStars, sumPoints
+end
+
+--- Was im Speichermenü zu einem Platz steht: Kampagne und Endlos-Lauf. nil, wenn beides fehlt.
+function S:GetSlotOverview(slot)
+    local campaign, endless = self:GetCampaign(slot), self:LoadSlot(slot)
+    if not campaign and not endless then return nil end
+    return { campaign = campaign, endless = endless,
+        timestamp = math.max(campaign and campaign.timestamp or 0, type(endless) == "table" and endless.timestamp or 0) }
+end
+
+--- Platz ganz leeren (Löschen im Speichermenü).
+function S:ClearSlot(slot)
+    self:DeleteSlot(slot)
+    local db = GetDB()
+    if type(db.slots) == "table" and ValidSlot(slot) then db.slots[slot] = nil end
+end
+
 -- New runs write their validated actual world instead of a fabricated checkpoint.
 function S:ResetSlot(slot,config)
     config=config or {difficulty=self:Get("difficulty")}
@@ -141,8 +214,15 @@ function S:ClearProgress(slot)
     self:DeleteSlot(slot or self:GetActiveSlot())
 end
 
+--- Offenes Ergebnis sichern. true nur, wenn es wirklich abgelegt ist; ein fremder Wert bleibt unangetastet.
 function S:SavePending(data)
-    local db=GetDB(); db.pendingResults=db.pendingResults or {}; db.pendingResults[data.runId]=ArcadiaNexus.GB_Logic:Copy(data)
+    local db=GetDB()
+    if db.pendingResults==nil then db.pendingResults={} end
+    if type(db.pendingResults)~="table" or type(data)~="table" or data.runId==nil then return false end
+    local ok,copy=pcall(function() return ArcadiaNexus.GB_Logic:Copy(data) end)
+    if not ok or type(copy)~="table" then return false end
+    db.pendingResults[data.runId]=copy
+    return true
 end
 function S:GetPending() return GetDB().pendingResults or {} end
 function S:ClearPending(id) local db=GetDB(); if db.pendingResults then db.pendingResults[id]=nil end end

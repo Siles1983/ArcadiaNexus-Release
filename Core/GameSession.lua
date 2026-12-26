@@ -13,6 +13,8 @@
       bool      = GameSession:IsCurrent(gameId, sessionId)
       GameSession:HandleRendererHide(gameId, engine, fn)
 
+    Ereignisse (EventBus): GAME_SESSION_BEGIN, GAME_SESSION_END (gameId, sessionId)
+
     Status: "PLAYING" | "PAUSED" (keine aktive Session = gestoppt)
     Save-and-Pause speichert den Spielstand und beendet die globale Session
     danach; PAUSED ist nur ein temporaerer Laufzeitstatus.
@@ -31,6 +33,13 @@ end
 
 local function LogDebug(msg)
     if GH_LogDebug then GH_LogDebug("GameSession", msg) end
+end
+
+--- Neutrale Ereignisse für die UI (z. B. Fokusmodus): GAME_SESSION_BEGIN / GAME_SESSION_END (gameId, sessionId).
+--- Nach der Zustandsänderung gefeuert; Listener-Fehler isoliert der EventBus.
+local function Notify(event, gameId, sessionId)
+    local bus = ArcadiaNexus.EventBus
+    if bus and bus.Emit then bus:Emit(event, gameId, sessionId) end
 end
 
 function GS:_Matches(gameId, sessionId)
@@ -59,11 +68,13 @@ function GS:Begin(gameId, opts)
             end
             LogWarn("Begin('" .. tostring(gameId) .. "') ersetzt verwaiste Session " ..
                 tostring(self._current.sessionId))
-            self._current = nil
+            -- Derselbe Abschluss wie ForceEnd (PLAN_AUDIT_2026-11-22, K-05): ReleaseConfirm und GAME_SESSION_END,
+            -- sonst bekommt z. B. der Fokusmodus zweimal BEGIN ohne END.
+            self:ForceEnd()
         elseif opts.force then
             LogWarn("ForceBegin('" .. tostring(gameId) .. "') überschreibt Session " ..
                 tostring(self._current.sessionId) .. " (" .. tostring(self._current.gameId) .. ")")
-            self._current = nil
+            self:ForceEnd() -- K-05
         else
             if self:ResumeSaveBlocked(self._current.sessionId) then
                 LogWarn("Begin('" .. tostring(gameId) .. "') abgelehnt – ungesicherter Spielstand")
@@ -97,6 +108,7 @@ function GS:Begin(gameId, opts)
         startTime = GetTime(),
     }
     LogDebug("Begin " .. tostring(gameId) .. " session " .. tostring(self._nextSessionId))
+    Notify("GAME_SESSION_BEGIN", gameId, self._nextSessionId)
     return self._nextSessionId
 end
 
@@ -151,6 +163,7 @@ function GS:End(gameId, sessionId)
     self._current = nil
     local GR = ArcadiaNexus.GameRegistry
     if GR and GR.ReleaseConfirm then GR.ReleaseConfirm(endedGame, endedSession) end
+    Notify("GAME_SESSION_END", endedGame, endedSession)
     return true
 end
 
@@ -159,6 +172,7 @@ function GS:ForceEnd()
     self._current = nil
     local GR = ArcadiaNexus.GameRegistry
     if cur and GR and GR.ReleaseConfirm then GR.ReleaseConfirm(cur.gameId, cur.sessionId) end
+    if cur then Notify("GAME_SESSION_END", cur.gameId, cur.sessionId) end
 end
 
 function GS:GetCurrent()
@@ -177,11 +191,6 @@ function GS:IsCurrent(gameId, sessionId)
     return self:_Matches(gameId, sessionId)
 end
 
-function GS:IsActiveGame(gameId)
-    if not self._current then return false end
-    if gameId and self._current.gameId ~= gameId then return false end
-    return true
-end
 
 --- Gescheiterter Speicherversuch dieser Session. Gilt für Hide und Leave,
 --- bis eine neue Navigation oder das Öffnen des Hubs den Versuch freigibt.
@@ -227,13 +236,14 @@ function GS:HandleRendererHide(gameId, engine, fn)
         returned = fn(engine)
     end, function(err) return tostring(err) end)
     if not ok or returned == false then
+        if not ok and GH_LogError then GH_LogError("GameSession", "Renderer-OnHide: " .. tostring(result)) end
         if engine._sessionId then
             self:MarkResumeFailed(sessionId)
-        else
-            NoteHideCleanup(gameId, sessionId, "engine")
+            return "blocked"
         end
-        if not ok and GH_LogError then GH_LogError("GameSession", "Renderer-OnHide: " .. tostring(result)) end
-        return "blocked"
+        local GR = ArcadiaNexus.GameRegistry
+        local recovered = GR and GR.RecoverClosedSession and GR.RecoverClosedSession(gameId, sessionId)
+        return recovered and "clear" or "blocked"
     end
     if engine._sessionId then return "blocked" end
     local idleOk = IdleLeftRenderer(gameId, sessionId)

@@ -19,17 +19,6 @@ local function BuildHoverHighlight(row)
     hl:SetAllPoints(row)
     hl:Hide()
 
-    local function MakeHLTex(l, r, t, b, pt, ox, oy)
-        local tx = hl:CreateTexture(nil, "OVERLAY", nil, 2)
-        tx:SetTexture(hlTex); tx:SetBlendMode("ADD")
-        tx:SetSize(16, 16); tx:SetPoint(pt, hl, pt, ox, oy)
-        tx:SetTexCoord(l, r, t, b)
-    end
-
-    MakeHLTex(0.06640625, 0,          0.4375,  0.65625, "TOPLEFT",     -1,  2)
-    MakeHLTex(0.06640625, 0,          0.65625, 0.4375,  "BOTTOMLEFT",  -1, -2)
-    MakeHLTex(0,          0.06640625, 0.4375,  0.65625, "TOPRIGHT",     1,  2)
-    MakeHLTex(0,          0.06640625, 0.65625, 0.4375,  "BOTTOMRIGHT",  1, -2)
 
     local tTL = hl:CreateTexture(nil, "OVERLAY", nil, 2); tTL:SetTexture(hlTex); tTL:SetBlendMode("ADD"); tTL:SetSize(16, 16); tTL:SetPoint("TOPLEFT", hl, "TOPLEFT", -1, 2)
     local tTR = hl:CreateTexture(nil, "OVERLAY", nil, 2); tTR:SetTexture(hlTex); tTR:SetBlendMode("ADD"); tTR:SetSize(16, 16); tTR:SetPoint("TOPRIGHT", hl, "TOPRIGHT", 1, 2)
@@ -131,13 +120,13 @@ local function GetRowPool()
                 if row._achCollapse then row._achCollapse() end
                 row:Hide()
                 row:ClearAllPoints()
-                row:SetScript("OnMouseDown", nil)
+                row:SetScript("OnMouseUp", nil)
                 row:SetScript("OnEnter", nil)
                 row:SetScript("OnLeave", nil)
                 row._achIsExpanded = false
                 row._achTierBuilt  = false
                 if row._achTierContainer then
-                    ArcadiaNexus.AchUI_H.ResetExpandedTiers(row._achTierContainer)
+                    ArcadiaNexus.AchUI_H.ReleaseTierShields(row._achTierContainer)
                     row._achTierContainer:Hide()
                 end
                 if row._achHl then row._achHl:Hide() end
@@ -168,8 +157,12 @@ function R.Make(group, parentFrame, W, yOff, onHeightChanged)
     local anyUnlocked = (highestIdx > 0)
     local allUnlocked = (highestIdx == #tiers)
 
+    -- Aufgeklappt: Wappenreihe unter der Beschreibung, der Balken der nächsten Stufe hängt am
+    -- unteren Rand und rutscht mit (PLAN_ERFOLGE_WAPPEN Schritt 3).
+    -- E-EW5: Eine einzelne Stufe ist nicht aufklappbar; Heldentaten bleiben es (Datum im Wappen).
+    local expandable = #tiers > 1 or (group.retired and #tiers > 0)
     local collapsedH = H.ROW_H
-    local expandedH  = H.ROW_H + H.TIER_PADDING + #tiers * H.TIER_ROW_H + H.TIER_PADDING
+    local expandedH  = H.ROW_H + H.TIER_ROW_EXTRA
     local textX      = H.PAD + H.ICON_FRAME_SZ + 12
     local textW      = W - textX - H.SHIELD_SPACE
 
@@ -229,8 +222,7 @@ function R.Make(group, parentFrame, W, yOff, onHeightChanged)
         local lastTier = tiers[highestIdx]
         local ts = lastTier and unlocked[lastTier.id]
         if type(ts)=="number" and ts > 0 then
-            local d = date("*t", ts)
-            dateStr = string.format("%02d.%02d.%02d", d.day, d.month, d.year % 100)
+            dateStr = ArcadiaNexus.Format.Date(ts)
         end
     end
 
@@ -243,11 +235,13 @@ function R.Make(group, parentFrame, W, yOff, onHeightChanged)
     end
 
     row._achTierContainer:ClearAllPoints()
-    row._achTierContainer:SetPoint("TOPLEFT",  row, "TOPLEFT",  0, -collapsedH)
-    row._achTierContainer:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -collapsedH)
-    row._achTierContainer:SetHeight(expandedH - collapsedH)
+    row._achTierContainer:SetPoint("TOPLEFT",  row, "TOPLEFT",  textX, -H.TIER_ROW_TOP)
+    row._achTierContainer:SetPoint("TOPRIGHT", row, "TOPRIGHT", -H.SHIELD_SPACE, -H.TIER_ROW_TOP)
+    row._achTierContainer:SetHeight(H.TIER_SHIELD_SZ)
 
     local function SetPM(expanded)
+        if not expandable then row._achPmTex:Hide(); return end
+        row._achPmTex:Show()
         local lx = anyUnlocked and 0 or 0.5
         local rx = anyUnlocked and 0.5 or 1
         if expanded then
@@ -258,17 +252,24 @@ function R.Make(group, parentFrame, W, yOff, onHeightChanged)
     end
 
     local function Expand()
-        if row._achIsExpanded then return end
+        if row._achIsExpanded or not expandable then return end
+        -- Erst die Wappen bauen, dann Zustand und Höhe festschreiben: Ein Fehler lässt die Zeile zugeklappt und
+        -- bedienbar, bereits geholte Wappen gehen zurück in den Pool.
+        if not row._achTierBuilt then
+            local ok, err = pcall(H.BuildTierShields, row._achTierContainer, group, unlocked, progress, row)
+            if not ok then
+                H.ReleaseTierShields(row._achTierContainer)
+                if GH_LogError then GH_LogError("Achievements", tostring(group.id) .. ": " .. tostring(err)) end
+                return
+            end
+            row._achTierBuilt = true
+        end
         row._achIsExpanded = true
         SetPM(true)
         row._achTitle:SetTextColor(titleColorCollapsed[1], titleColorCollapsed[2], titleColorCollapsed[3])
         row._achDesc:SetTextColor(descColorCollapsed[1], descColorCollapsed[2], descColorCollapsed[3])
         row:SetHeight(expandedH)
         row._achTierContainer:Show()
-        if not row._achTierBuilt then
-            H.BuildExpandedTiers(row._achTierContainer, group, textX, unlocked, progress)
-            row._achTierBuilt = true
-        end
         if onHeightChanged then onHeightChanged(expandedH - collapsedH) end
     end
 
@@ -288,11 +289,16 @@ function R.Make(group, parentFrame, W, yOff, onHeightChanged)
     SetPM(false)
 
     row:EnableMouse(true)
-    row:SetScript("OnMouseDown", function(_, button)
-        if button == "LeftButton" then
-            if row._achIsExpanded then Collapse() else Expand() end
-        end
-    end)
+    -- OnMouseUp statt OnMouseDown: So ist die Zeile ein Ziel des Gamepad-Fokus (Kreuz = Aufklappen).
+    if expandable then
+        row:SetScript("OnMouseUp", function(_, button)
+            if button == "LeftButton" then
+                if row._achIsExpanded then Collapse() else Expand() end
+            end
+        end)
+    else
+        row:SetScript("OnMouseUp", nil)
+    end
 
     row:SetScript("OnEnter", function(self)
         row._achHl:Show()

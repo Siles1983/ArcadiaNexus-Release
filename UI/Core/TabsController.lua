@@ -10,18 +10,21 @@
         UI/LayoutConfig.lua
 
     Öffentliche API:
-        NexusTabState
-        NexusTabs.SetActive(id)
-        NexusTabs.GetActive()
-        NexusTabs.IsActive(id)
-        NexusTabs.OnTabChanged(cb)
-        NexusTabs.RefreshPanelVisibility()
-        NexusTabs.RefreshTabButtons()
-        NexusTabs.RebuildBottomTabs()
-        NexusTabs.SetFrameRefs(F)
-        BuildBottomTabs(parent)
+        ArcadiaNexus.UI.TabState
+        ArcadiaNexus.UI.Tabs.SetActive(id, gameId?, groupId?)
+        ArcadiaNexus.UI.Tabs.GetActive()
+        ArcadiaNexus.UI.Tabs.IsActive(id)
+        ArcadiaNexus.UI.Tabs.OnTabChanged(cb)
+        ArcadiaNexus.UI.Tabs.RefreshPanelVisibility()
+        ArcadiaNexus.UI.Tabs.GetContentMode()          ("sidebar" | "full" | "center", PLAN_SPIELEBIBLIOTHEK Schritt 4)
+        ArcadiaNexus.UI.Tabs.RefreshTabButtons()
+        ArcadiaNexus.UI.Tabs.RebuildBottomTabs()
+        ArcadiaNexus.UI.Tabs.SetFrameRefs(F)
+        ArcadiaNexus.UI.Tabs.BuildBottomTabs(parent)
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
+ArcadiaNexus.UI = ArcadiaNexus.UI or {}
 local _L = nil
 local function L(key)
     if not _L then _L = ArcadiaNexus.GetLocaleTable("UI") end
@@ -33,13 +36,29 @@ local Layout = ArcadiaNexus.Layout
 -- ============================================================
 -- STATE
 -- ============================================================
-NexusTabState = {
+ArcadiaNexus.UI.TabState = {
     activeTab              = "GAMES",
     activeCategory         = nil,
     activeSettingsCategory = nil,
-    activeScoreGame        = "TICTACTOE",
+    activeScoreGame        = nil, -- erstes sichtbares Spiel mit Bestenliste, siehe GetActiveScoreGame (U-16)
     activeAchCategory      = "ZUSAMMENFASSUNG",
 }
+
+--- Aktives Spiel der Bestenliste. Ohne Auswahl das erste sichtbare Spiel mit Bestenliste in Registrierungsreihenfolge
+--- (PLAN_ARCHITEKTUR_PAKET9 Schritt 4, U-16; bis 1.2.7 fest "TICTACTOE" im UI-Kern).
+function ArcadiaNexus.UI.GetActiveScoreGame()
+    local state = ArcadiaNexus.UI.TabState
+    if state.activeScoreGame then return state.activeScoreGame end
+    local GR, LR = ArcadiaNexus.GameRegistry, ArcadiaNexus.LeaderboardRegistry
+    local first = nil
+    if GR and GR.Iterate then
+        GR.Iterate(GR.FILTER_SIDEBAR, function(info)
+            if not first and (not (LR and LR.GetSchema) or LR.GetSchema(info.id)) then first = info.id end
+        end)
+    end
+    state.activeScoreGame = first
+    return first
+end
 
 local tabCBs = {}
 local F = {}
@@ -47,9 +66,9 @@ local F = {}
 -- ============================================================
 -- TAB-API
 -- ============================================================
-NexusTabs = {}
+ArcadiaNexus.UI.Tabs = {}
 
-function NexusTabs.SetFrameRefs(refs)
+function ArcadiaNexus.UI.Tabs.SetFrameRefs(refs)
     F = refs
     F.tabBtns = F.tabBtns or {}
 end
@@ -62,7 +81,7 @@ local function StopAllGames()
     end
     return true
 end
-NexusTabs.StopAllGames = StopAllGames
+ArcadiaNexus.UI.Tabs.StopAllGames = StopAllGames
 
 local function LeaveActiveGame()
     if not _G.ArcadiaNexus then return true end
@@ -72,7 +91,7 @@ local function LeaveActiveGame()
     end
     return true
 end
-NexusTabs.LeaveActiveGame = LeaveActiveGame
+ArcadiaNexus.UI.Tabs.LeaveActiveGame = LeaveActiveGame
 
 local function ResolveTabLabel(tab)
     if tab.labelKey then
@@ -93,16 +112,20 @@ local function DefaultRefreshVisibility(tab, active)
     end
 end
 
-function NexusTabs.SetActive(id)
+--- Reiter wechseln. `gameId` (optional): Der Reiter öffnet gleich die Seite dieses Spiels (SETTINGS, SCOREBOARD,
+--- ACHIEVEMENTS) oder das Spiel selbst (GAMES); er bekommt die ID als drittes Argument von onBeforeSelect/onSelect.
+--- `groupId` (optional, nur ACHIEVEMENTS): Erfolgsgruppe, die dort aufgeklappt wird, viertes Argument. Das Ziel reist mit
+--- der Rückfrage einer laufenden Partie mit und verfällt, wenn sie abgelehnt wird; nie vorher in einem Feld merken (N-020).
+function ArcadiaNexus.UI.Tabs.SetActive(id, gameId, groupId)
     local Shell = ArcadiaNexus.MatchShell
-    if Shell and Shell.ShouldDeferTab and Shell.ShouldDeferTab(id) then
+    if Shell and Shell.ShouldDeferTab and Shell.ShouldDeferTab(id, gameId, groupId) then
         return
     end
     local TR = ArcadiaNexus.TabRegistry
     local tab = TR and TR.GetById(id)
     if not tab then return end
 
-    if NexusTabState.activeTab == id and not tab.alwaysActivate then return end
+    if ArcadiaNexus.UI.TabState.activeTab == id and not tab.alwaysActivate and not gameId then return end
 
     local Nav = ArcadiaNexus.UI and ArcadiaNexus.UI.Navigation
     if Nav and not Nav._pass and Nav.Request({
@@ -111,60 +134,80 @@ function NexusTabs.SetActive(id)
         purpose = "leave",
         run = function()
             Nav._pass = true
-            NexusTabs.SetActive(id)
+            ArcadiaNexus.UI.Tabs.SetActive(id, gameId, groupId)
             Nav._pass = false
         end,
     }) then
         return
     end
 
-    local prevId = NexusTabState.activeTab
+    local prevId = ArcadiaNexus.UI.TabState.activeTab
     local prevTab = TR.GetById(prevId)
     local GS = ArcadiaNexus.GameSession
     if GS and GS.ReleaseResumeFailure then GS:ReleaseResumeFailure() end
 
     if tab.onBeforeSelect then
-        pcall(tab.onBeforeSelect, tab, prevTab)
+        ArcadiaNexus.SafeCall("TabsController onBeforeSelect " .. tostring(tab.id), tab.onBeforeSelect, tab, prevTab, gameId, groupId)
     end
 
     if prevTab and prevTab.onDeselect and prevId ~= id then
-        local ran, proceed = pcall(prevTab.onDeselect, prevTab, tab)
+        local ran, proceed = ArcadiaNexus.SafeCall("TabsController onDeselect " .. tostring(prevTab.id), prevTab.onDeselect, prevTab, tab)
         if not ran or proceed == false then return end
     end
 
-    NexusTabState.activeTab = id
-    NexusTabs.RefreshPanelVisibility()
-    NexusTabs.RefreshTabButtons()
+    ArcadiaNexus.UI.TabState.activeTab = id
+    ArcadiaNexus.UI.Tabs.RefreshPanelVisibility()
+    ArcadiaNexus.UI.Tabs.RefreshTabButtons()
 
     for _, cb in ipairs(tabCBs) do
         cb(id, prevId)
     end
 
     if tab.onSelect then
-        pcall(tab.onSelect, tab, prevTab)
+        ArcadiaNexus.SafeCall("TabsController onSelect " .. tostring(tab.id), tab.onSelect, tab, prevTab, gameId, groupId)
     end
 end
 
-function NexusTabs.GetActive()  return NexusTabState.activeTab end
-function NexusTabs.IsActive(id) return NexusTabState.activeTab == id end
-function NexusTabs.OnTabChanged(cb)
+function ArcadiaNexus.UI.Tabs.GetActive()  return ArcadiaNexus.UI.TabState.activeTab end
+function ArcadiaNexus.UI.Tabs.IsActive(id) return ArcadiaNexus.UI.TabState.activeTab == id end
+function ArcadiaNexus.UI.Tabs.OnTabChanged(cb)
     if type(cb) == "function" then table.insert(tabCBs, cb) end
 end
 
 -- ============================================================
 -- PANEL-SICHTBARKEIT
 -- ============================================================
-function NexusTabs.RefreshPanelVisibility()
+
+--- Ankerart des Inhaltsbereichs für einen Reiter (PLAN_SPIELEBIBLIOTHEK Schritt 4): tab.contentMode (Text oder
+--- Funktion(state) → "sidebar" | "full" | "center"), sonst aus hasSidebar.
+local function ContentMode(tab)
+    if not tab then return "full" end
+    local mode = tab.contentMode
+    if type(mode) == "function" then
+        local ok, r = ArcadiaNexus.SafeCall("TabsController", mode, ArcadiaNexus.UI.TabState)
+        mode = ok and r or nil
+    end
+    if mode == "sidebar" or mode == "full" or mode == "center" then return mode end
+    return tab.hasSidebar and "sidebar" or "full"
+end
+
+--- Ankerart des aktiven Reiters.
+function ArcadiaNexus.UI.Tabs.GetContentMode()
+    local TR = ArcadiaNexus.TabRegistry
+    return ContentMode(TR and TR.GetById(ArcadiaNexus.UI.TabState.activeTab))
+end
+
+function ArcadiaNexus.UI.Tabs.RefreshPanelVisibility()
     local TR = ArcadiaNexus.TabRegistry
     if not TR then return end
 
-    local activeId = NexusTabState.activeTab
+    local activeId = ArcadiaNexus.UI.TabState.activeTab
     local activeTab = TR.GetById(activeId)
 
     for _, tab in ipairs(TR.GetAll()) do
         local active = tab.id == activeId
         if tab.refreshVisibility then
-            pcall(tab.refreshVisibility, active, F, NexusTabState)
+            ArcadiaNexus.SafeCall("TabsController refreshVisibility " .. tostring(tab.id), tab.refreshVisibility, active, F, ArcadiaNexus.UI.TabState)
         else
             DefaultRefreshVisibility(tab, active)
         end
@@ -172,15 +215,13 @@ function NexusTabs.RefreshPanelVisibility()
 
     if F.content then
         F.content:ClearAllPoints()
-        local hasSidebar = activeTab and activeTab.hasSidebar
-        local x, y = Layout.GetContentTopLeft(hasSidebar)
-        F.content:SetPoint("TOPLEFT", F.main, "TOPLEFT", x, y)
-        F.content:SetPoint("BOTTOMRIGHT", F.main, "BOTTOMRIGHT",
-            -Layout.content.rightInset, Layout.GetBottomContentOffset())
+        local left, top, right, bottom = Layout.GetContentAnchors(ContentMode(activeTab))
+        F.content:SetPoint("TOPLEFT", F.main, "TOPLEFT", left, top)
+        F.content:SetPoint("BOTTOMRIGHT", F.main, "BOTTOMRIGHT", right, bottom)
     end
 
     if F.contentLabelFS and activeTab and activeTab.getContentLabel then
-        local ok, label = pcall(activeTab.getContentLabel, NexusTabState)
+        local ok, label = ArcadiaNexus.SafeCall("TabsController getContentLabel " .. tostring(activeTab.id), activeTab.getContentLabel, ArcadiaNexus.UI.TabState)
         if ok and label then
             F.contentLabelFS:SetText(label)
         end
@@ -190,9 +231,9 @@ end
 -- ============================================================
 -- TAB-BUTTON REFRESH
 -- ============================================================
-function NexusTabs.RefreshTabButtons()
+function ArcadiaNexus.UI.Tabs.RefreshTabButtons()
     for _, btn in ipairs(F.tabBtns or {}) do
-        local active = btn.tabID == NexusTabState.activeTab
+        local active = btn.tabID == ArcadiaNexus.UI.TabState.activeTab
 
         if btn.tLeftA  then btn.tLeftA:SetShown(active)     end
         if btn.tMidA   then btn.tMidA:SetShown(active)      end
@@ -315,27 +356,14 @@ local function CreateTabButton(parent, tab, tabW, spacing, index, startX)
     labelFS:SetTextColor(0.60, 0.50, 0.35)
     btn.labelFS = labelFS
 
-    btn:SetScript("OnEnter", function(self)
-        if NexusTabs.IsActive(self.tabID) then return end
-        if NexusTooltip_Show then
-            NexusTooltip_Show(self,
-                "TOOLTIP_TAB_" .. self.tabID .. "_TITLE",
-                "TOOLTIP_TAB_" .. self.tabID .. "_BODY")
-        end
-    end)
-
-    btn:SetScript("OnLeave", function()
-        if NexusTooltip_Hide then NexusTooltip_Hide() end
-    end)
-
     btn:SetScript("OnClick", function(self)
-        NexusTabs.SetActive(self.tabID)
+        ArcadiaNexus.UI.Tabs.SetActive(self.tabID)
     end)
 
     return btn
 end
 
-function BuildBottomTabs(parent)
+function ArcadiaNexus.UI.Tabs.BuildBottomTabs(parent)
     F.tabBtns = F.tabBtns or {}
 
     local TR = ArcadiaNexus.TabRegistry
@@ -350,10 +378,13 @@ function BuildBottomTabs(parent)
         table.insert(F.tabBtns, btn)
     end
 
-    NexusTabs.RefreshTabButtons()
+    ArcadiaNexus.UI.Tabs.RefreshTabButtons()
 end
 
-function NexusTabs.RebuildBottomTabs()
+-- K-02: TabRegistry meldet neue Hub-Reiter per Ereignis.
+if ArcadiaNexus.Engine and ArcadiaNexus.Engine.On then ArcadiaNexus.Engine:On("HUB_TABS_CHANGED", function() ArcadiaNexus.UI.Tabs.RebuildBottomTabs() end) end
+
+function ArcadiaNexus.UI.Tabs.RebuildBottomTabs()
     if not F.main then return end
 
     for _, btn in ipairs(F.tabBtns or {}) do
@@ -361,5 +392,5 @@ function NexusTabs.RebuildBottomTabs()
     end
     F.tabBtns = {}
 
-    BuildBottomTabs(F.main)
+    ArcadiaNexus.UI.Tabs.BuildBottomTabs(F.main)
 end

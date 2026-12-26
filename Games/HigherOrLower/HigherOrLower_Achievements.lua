@@ -34,9 +34,9 @@ ArcadiaNexus.RegisterAchievements({
           return (prog and prog.current or 0) + 1
       end,
       tiers = {
-          { id="HOL_STREAK5_BRONZE", tierName="Bronze", target=1, xp=20, desc_de="Einmal Serie 5+.",    desc_en="Serie 5+ once."   },
-          { id="HOL_STREAK5_SILBER", tierName="Silber", target=3, xp=40, desc_de="Dreimal Serie 5+.",   desc_en="Serie 5+ thrice." },
-          { id="HOL_STREAK5_GOLD",   tierName="Gold",   target=7, xp=65, desc_de="Siebenmal Serie 5+!", desc_en="Serie 5+ 7 times!" },
+          { id="HOL_STREAK5_BRONZE", tierName="Bronze", target=1, xp=20, desc_de="Einmal Serie 5+.",    desc_en="Streak 5+ once."   },
+          { id="HOL_STREAK5_SILBER", tierName="Silber", target=3, xp=40, desc_de="Dreimal Serie 5+.",   desc_en="Streak 5+ thrice." },
+          { id="HOL_STREAK5_GOLD",   tierName="Gold",   target=7, xp=65, desc_de="Siebenmal Serie 5+!", desc_en="Streak 5+ 7 times!" },
       },
     },
 
@@ -50,8 +50,8 @@ ArcadiaNexus.RegisterAchievements({
           return math.min(Increment(db,"HOL_STREAK10"),3)
       end,
       tiers = {
-          { id="HOL_STREAK10_BRONZE", tierName="Bronze", target=1, xp=35, desc_de="Einmal Serie 10+.",   desc_en="Serie 10+ once."        },
-          { id="HOL_STREAK10_SILBER", tierName="Silber", target=3, xp=65, desc_de="Dreimal Serie 10+.",  desc_en="Serie 10+ three times."  },
+          { id="HOL_STREAK10_BRONZE", tierName="Bronze", target=1, xp=35, desc_de="Einmal Serie 10+.",   desc_en="Streak 10+ once."        },
+          { id="HOL_STREAK10_SILBER", tierName="Silber", target=3, xp=65, desc_de="Dreimal Serie 10+.",  desc_en="Streak 10+ three times."  },
 
       },
     },
@@ -109,5 +109,45 @@ ArcadiaNexus.RegisterAchievements({
       },
     },
 
+
+})
+
+-- Stillgelegte Achievements (Heldentaten): eingefrorene Metadaten, IDs unverändert.
+-- Früher in Core/AchievementArchive.lua (Phase 2.8).
+ArcadiaNexus.RegisterAchievements({
+    { id="HOL_HARDMODE", gameId="HIGHERORLOWER", category="KARTEN", retired=true, gameLabel="Higher or Lower", retiredVersion=2,
+      retiredReason_de="Die alte Schwierigkeitsvariante Schwer wurde entfernt.", retiredReason_en="The old Hard difficulty has been removed.",
+      title_de="Joker-Jäger", title_en="Joker Hunter",
+      desc_de="Gewinne auf Schwer.", desc_en="Win on Hard.",
+      icon="Interface\\Icons\\INV_Misc_Dice_02",
+      tiers = {
+          { id="HOL_HARDMODE_BRONZE", tierName="Bronze", target=1,  xp=25, desc_de="Einmal auf Schwer.",   desc_en="Win once on Hard."       },
+          { id="HOL_HARDMODE_SILBER", tierName="Silber", target=5,  xp=55, desc_de="Fünfmal auf Schwer.",  desc_en="Win five times on Hard."  },
+          { id="HOL_HARDMODE_GOLD",   tierName="Gold",   target=10, xp=85, desc_de="Zehnmal auf Schwer!",  desc_en="Win ten times on Hard!"   },
+      },
+    },
+
+    { id="HOL_HARDSTREAK", gameId="HIGHERORLOWER", category="KARTEN", retired=true, gameLabel="Higher or Lower", retiredVersion=2,
+      retiredReason_de="Die alte Schwierigkeitsvariante Schwer wurde entfernt.", retiredReason_en="The old Hard difficulty has been removed.",
+      title_de="Joker-Trotzer", title_en="Joker Defier",
+      desc_de="Streak 7+ auf Schwer.", desc_en="Reach streak 7+ on Hard.",
+      icon="Interface\\Icons\\INV_Misc_Dice_01",
+      tiers = {
+          { id="HOL_HARDSTREAK_BRONZE", tierName="Bronze", target=1, xp=40, desc_de="Einmal Streak 7+ auf Schwer.",   desc_en="Streak 7+ on Hard once."       },
+          { id="HOL_HARDSTREAK_SILBER", tierName="Silber", target=3, xp=70, desc_de="Dreimal Streak 7+ auf Schwer.",  desc_en="Streak 7+ on Hard three times." },
+          { id="HOL_HARDSTREAK_GOLD",   tierName="Gold",   target=5, xp=95, desc_de="Fünfmal Streak 7+ auf Schwer!",  desc_en="Streak 7+ on Hard five times!"  },
+      },
+    },
+
+    { id="HOL_STREAK10_LEGACY_GOLD",retiredProgressSource="HOL_STREAK10",gameId="HIGHERORLOWER",category="KARTEN",retired=true,
+      gameLabel="Higher or Lower",retiredVersion=2,
+      retiredReason_de="Die alte Schwierigkeitsvariante Schwer wurde entfernt.",
+      retiredReason_en="The old Hard difficulty has been removed.",
+      title_de="Unfehlbar",title_en="Infallible",
+      desc_de="Erreiche Streak 10+.",desc_en="Reach a streak of 10 or more.",
+      icon="Interface\\Icons\\Spell_Holy_BorrowedTime",
+      tiers={{id="HOL_STREAK10_GOLD",tierName="Gold",target=4,xp=90,
+        desc_de="Davon mindestens eine Streak auf Schwer!",desc_en="Complete at least one of them on Hard!"}},
+    },
 
 })

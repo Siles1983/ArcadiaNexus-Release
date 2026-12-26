@@ -1,60 +1,52 @@
 -- ============================================================
 --  Darkmoon Pinball – Renderer.lua
---  Viewport, Debug-Tisch, Input, Result. Keine Spielregeln.
+--  Zelt des Dunkelmond-Jahrmarkts (docs/GDD/DarkmoonPinball/01_GDD.md, Stufe 1). Keine Spielregeln.
+--
+--  Von hinten nach vorn: Zelt mit gemalten Schildern, Schrift und Ausrufer, Spielfeld mit Bauteilen und Effekten,
+--  Kantenleisten, Rahmen. Tilt, Pause, Speichermenü und Dialoge liegen darüber.
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.DMP_Renderer = {}
 local R = ArcadiaNexus.DMP_Renderer
 
 local GAME_ID = "DARKMOON_PINBALL"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 
-local ASSETS = "Interface\\AddOns\\ArcadiaNexus\\Games\\DarkmoonPinball\\assets\\"
 local MASK_TEX = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
-local WORLD_W, WORLD_H = 280, 440
-local GOLD_PAD = 2
-local MARGIN_Y = 5
 
 local CFG = {
-    field_w = WORLD_W,
-    field_h = WORLD_H,
-    field_ofs_x = 0,
-    field_ofs_y = 15,
-    worldScale = 1,
-    gold_pad = GOLD_PAD,
-    border_path = ASSETS .. "border\\border_dp",
-    border_w = 800, border_h = 552, border_ofs_x = 0, border_ofs_y = 16, border_alpha = 1,
-    bg_path     = ASSETS .. "background\\background_dp",
-    bg_w        = 765, bg_h = 512, bg_ofs_x = 0, bg_ofs_y = 10, bg_alpha = 1,
-    logo_path   = ASSETS .. "logo\\logo_dp",
-    logo_w      = 350, logo_h = 350, logo_ofs_x = 0, logo_ofs_y = 16, logo_alpha = 1,
-    hud_left_x = -232,
-    hud_right_x = 232,
-    hud_stat_y1 = 70,
-    hud_stat_y2 = 32,
-    hud_score_w = 148, hud_score_h = 28, hud_score_alpha = 0.75,
-    hud_balls_w = 148, hud_balls_h = 28, hud_balls_alpha = 0.75,
-    hud_combo_w = 148, hud_combo_h = 28, hud_combo_alpha = 0.75,
-    hud_mission_w = 200, hud_mission_h = 24, hud_mission_y = -10, hud_mission_alpha = 0.82,
+    worldScale = 1.1,                  -- Welt 280 x 440 → 308 x 484 px, füllt die Öffnung in der Höhe
+    field_w = 308, field_h = 484,
+    win_w = 560, win_h = 484,          -- Öffnung des Fensters, mittig auf der Leinwand
+    frame_w = 620, frame_h = 514,
+    logo = 300,
+    -- Gemalte Schilder: links, oben, rechts, unten ab der Ecke der Öffnung
+    signs = {
+        score   = { 5, 20, 121, 60 },
+        balls   = { 5, 66, 121, 106 },
+        combo   = { 439, 20, 555, 60 },
+        mission = { 439, 72, 555, 168 },
+        status  = { 439, 174, 555, 238 },
+    },
+    barker_x = 3, barker_y = 317, barker = 120,   -- Ecke links oben; die Sohlen stehen auf der gemalten Kiste
+    cheer_time = 2,                    -- Sekunden Jubel, danach ruft er wieder aus
+    roll_time = 0.25,                  -- Missionstafel rollt ab
+    done_time = 1.6,                   -- Missionstafel leuchtet gold
     btn_w = 144, btn_h = 32,
     dd_w = 160,
     eye_x = 140, eye_y = 76, eye_s = 44,
 }
 
-local function ApplyFieldLayout()
-    local layout = ArcadiaNexus.Layout
-    local canvasH = (layout and layout.gameDesign and layout.gameDesign.height) or 498
-    CFG.gold_pad = GOLD_PAD
-    CFG.field_h = canvasH - 2 * MARGIN_Y - 2 * GOLD_PAD
-    CFG.worldScale = CFG.field_h / WORLD_H
-    CFG.field_w = WORLD_W * CFG.worldScale
-end
+-- Ebenen über dem Spielfeld. Sprites 3, Auge 4, Effekte 12; Tilt 35 und Pause 40 liegen über dem Rahmen.
+local LEVEL = { edge = 18, border = 20 }
 
-local function WS()
-    return CFG.worldScale or 1
-end
+local function WS() return CFG.worldScale end
 
-ApplyFieldLayout()
+local function AssetGet(kind, state) return ArcadiaNexus.DMP_Assets.Get(kind, state) end
+
+--- Nur für eigene Bilder: Client-Symbole vertragen diese Angaben nicht.
+local function SetArt(tex, path) tex:SetTexture(path, "CLAMP", "CLAMP", "TRILINEAR") end
 
 R.state = "IDLE"
 
@@ -76,13 +68,13 @@ local function FormatScore(n)
 end
 
 function R:Init()
-    ApplyFieldLayout()
     self:_CreateMainFrame()
-    self:_CreateBackground()
+    self:_CreateWindow()
     self:_CreateField()
-    self:_CreateBorderTex()
+    self:_CreateBorder()
     self:_CreateLogo()
     self:_CreateHUD()
+    self:_CreateBarker()
     self:_CreateKeyFrame()
     self:_CreateControls()
     self:_CreateSlotMenu()
@@ -94,8 +86,8 @@ end
 
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
         outerName = "ArcadiaNexus_DMP_Container",
@@ -117,34 +109,60 @@ function R:_CreateMainFrame()
     end)
 end
 
-function R:_PlaceDecor(frame, w, h, ox, oy)
-    frame:SetSize(w, h)
-    frame:SetPoint("CENTER", self._canvas, "CENTER", ox or 0, oy or 0)
-end
-
-function R:_CreateBackground()
+--- Zelt mit gemalten Schildern. Dahinter liegen alle Zustandsbilder einmal verdeckt: So wartet kein Wechsel auf eine Datei.
+function R:_CreateWindow()
     local canvas = self._canvas
     if not canvas then return end
-    local bg = canvas:CreateTexture(nil, "BACKGROUND", nil, -8)
-    bg:SetTexture(CFG.bg_path)
-    bg:SetSize(CFG.bg_w, CFG.bg_h)
-    bg:SetPoint("CENTER", canvas, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    bg:SetAlpha(CFG.bg_alpha)
-    self._bgTex = bg
+    local win = CreateFrame("Frame", nil, canvas)
+    win:SetSize(CFG.win_w, CFG.win_h)
+    win:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+    win:SetFrameLevel(canvas:GetFrameLevel() + 1)
+    self._window = win
+    for _, kind in ipairs({ "bumper", "target", "light", "flipper", "kickback", "lane", "arrow", "barker" }) do
+        for _, path in pairs(ArcadiaNexus.DMP_Assets[kind]) do
+            local tex = win:CreateTexture(nil, "BACKGROUND", nil, -8)
+            SetArt(tex, path)
+            tex:SetSize(32, 32)
+            tex:SetPoint("CENTER", win, "CENTER", 0, 0)
+        end
+    end
+    local tent = win:CreateTexture(nil, "BACKGROUND", nil, 0)
+    SetArt(tent, AssetGet("window", "tent"))
+    tent:SetAllPoints(win)
 end
 
-function R:_CreateBorderTex()
-    local canvas = self._canvas
-    if not canvas then return end
-    local border = CreateFrame("Frame", nil, canvas)
-    self:_PlaceDecor(border, CFG.border_w, CFG.border_h, CFG.border_ofs_x, CFG.border_ofs_y)
-    border:SetFrameLevel((canvas.GetFrameLevel and canvas:GetFrameLevel() or 1) + 2)
-    local tex = border:CreateTexture(nil, "OVERLAY")
-    tex:SetTexture(CFG.border_path)
-    tex:SetAllPoints(border)
-    tex:SetAlpha(CFG.border_alpha)
-    self._borderFrame = border
-    self._borderTex = tex
+local function Bar(parent, layer, x, y, w, h, r, g, b)
+    local tex = parent:CreateTexture(nil, layer)
+    tex:SetTexture(WHITE)
+    tex:SetVertexColor(r, g, b, 1)
+    tex:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -y)
+    tex:SetSize(w, h)
+end
+
+--- Gemalter Rahmen, außerhalb der Öffnung deckend. Er liegt über dem Spielfeld, damit
+--- beim Wackeln nichts übersteht; an den Seiten des Spielfelds decken zwei Leisten den Spalt.
+function R:_CreateBorder()
+    local canvas, field, win = self._canvas, self._fieldFrame, self._window
+    if not canvas or not field then return end
+    local bf = CreateFrame("Frame", nil, canvas)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+    bf:SetFrameLevel(field:GetFrameLevel() + LEVEL.border)
+    self._borderFrame = bf
+    self._borderTex = bf:CreateTexture(nil, "ARTWORK")
+    SetArt(self._borderTex, ArcadiaNexus.DMP_Assets.window.frame)
+    self._borderTex:SetAllPoints(bf)
+
+    local w, h = CFG.win_w, CFG.win_h
+    local edges = CreateFrame("Frame", nil, win)
+    edges:SetAllPoints(win)
+    edges:SetFrameLevel(field:GetFrameLevel() + LEVEL.edge)
+    for _, x in ipairs({ (w - CFG.field_w) / 2, (w + CFG.field_w) / 2 }) do
+        Bar(edges, "ARTWORK", x - 3, 0, 6, h, 0.10, 0.06, 0.06)
+        Bar(edges, "OVERLAY", x - 1, 0, 2, h, 0.72, 0.53, 0.24)
+    end
+    edges:Hide()
+    self._edges = edges
 end
 
 function R:_CreateField()
@@ -152,7 +170,7 @@ function R:_CreateField()
     if not canvas then return end
     local field = CreateFrame("Frame", nil, canvas)
     field:SetSize(CFG.field_w, CFG.field_h)
-    field:SetPoint("CENTER", canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
+    field:SetPoint("CENTER", canvas, "CENTER", 0, 0)
     field:SetFrameLevel((canvas.GetFrameLevel and canvas:GetFrameLevel() or 1) + 8)
     local fill = field:CreateTexture(nil, "BACKGROUND")
     fill:SetAllPoints(field)
@@ -168,20 +186,6 @@ function R:_CreateField()
     self._spr = {}
     self._sprUsed = 0
 
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateGoldGridFrame then
-        self._goldGrid = UI.CreateGoldGridFrame(canvas, field, { pad = CFG.gold_pad or GOLD_PAD, fillAlpha = 0 })
-    end
-
-    self._dbgLayer = CreateFrame("Frame", nil, field)
-    self._dbgLayer:SetAllPoints(field)
-    self._dbgLayer:SetFrameLevel(field:GetFrameLevel() + 7)
-    self._dbgLayer:Hide()
-    self._dbgSeg = {}
-    self._dbgCirc = {}
-    self._dbgUsedSeg = 0
-    self._dbgUsedCirc = 0
-
     local s = WS()
     self._eyeLayer = CreateFrame("Frame", nil, field)
     self._eyeLayer:SetAllPoints(field)
@@ -190,18 +194,18 @@ function R:_CreateField()
     local sclera = eyeLayer:CreateTexture(nil, "ARTWORK", nil, 1)
     sclera:SetSize(CFG.eye_s * s, CFG.eye_s * s)
     sclera:SetPoint("CENTER", field, "TOPLEFT", CFG.eye_x * s, -CFG.eye_y * s)
-    sclera:SetTexture(ASSETS .. "sprites\\eye_sclera")
+    sclera:SetTexture(AssetGet("eye", "sclera"))
     sclera:Hide()
     self._eyeSclera = sclera
     local pupil = eyeLayer:CreateTexture(nil, "ARTWORK", nil, 2)
     pupil:SetSize(CFG.eye_s * 0.42 * s, CFG.eye_s * 0.42 * s)
-    pupil:SetTexture(ASSETS .. "sprites\\eye_pupil")
+    pupil:SetTexture(AssetGet("eye", "pupil"))
     pupil:Hide()
     self._eyePupil = pupil
     local lid = eyeLayer:CreateTexture(nil, "ARTWORK", nil, 3)
     lid:SetSize(CFG.eye_s * s, CFG.eye_s * s)
     lid:SetPoint("CENTER", field, "TOPLEFT", CFG.eye_x * s, -CFG.eye_y * s)
-    lid:SetTexture(ASSETS .. "sprites\\eye_lid")
+    lid:SetTexture(AssetGet("eye", "lid"))
     lid:Hide()
     self._eyeLid = lid
     self._eyeLookX, self._eyeLookY = 0, 0
@@ -212,76 +216,118 @@ function R:_CreateField()
 end
 
 function R:_CreateLogo()
-    local UI = ArcadiaNexus.UI
-    if not UI or not UI.CreateGameLogo or not self._canvas then return end
-    self._logoTex = UI.CreateGameLogo(self._canvas, CFG.logo_path, {
-        w = CFG.logo_w, h = CFG.logo_h,
-        x = CFG.logo_ofs_x, y = CFG.logo_ofs_y,
-        alpha = CFG.logo_alpha,
-    })
+    if not self._window then return end
+    self._logoTex = ArcadiaNexus.UI.CreateGameLogo(self._window, AssetGet("window", "logo"), { w = CFG.logo, h = CFG.logo })
+end
+
+--- Schrift auf einem gemalten Schild: oben klein die Beschriftung, darunter der Wert. Das Mausfeld trägt den Tooltip.
+function R:_CreateSign(name, onEnter)
+    local q = CFG.signs[name]
+    local box = CreateFrame("Frame", nil, self._window)
+    box:SetFrameLevel(self._window:GetFrameLevel() + 2)
+    box:SetSize(q[3] - q[1], q[4] - q[2])
+    box:SetPoint("TOPLEFT", self._window, "TOPLEFT", q[1], -q[2])
+    local label = box:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    label:SetPoint("TOP", box, "TOP", 0, -6)
+    label:SetTextColor(0.80, 0.66, 0.46)
+    local value = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    value:SetWidth(q[3] - q[1] - 12)
+    value:SetPoint("TOP", box, "TOP", 0, -18)
+    value:SetJustifyH("CENTER")
+    box:EnableMouse(true)
+    box:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(box, "ANCHOR_RIGHT")
+        onEnter()
+        GameTooltip:Show()
+    end)
+    box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    box:Hide()
+    return box, value, label
 end
 
 function R:_CreateHUD()
-    local canvas = self._canvas
-    local UI = ArcadiaNexus.UI
-    if not canvas or not UI or not UI.CreateHudStatBox then return end
-    self._scoreBox, self._scoreFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_score_w, h = CFG.hud_score_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_left_x, y = CFG.hud_stat_y1,
-        alpha = CFG.hud_score_alpha,
-        shown = false,
-    })
-    self._ballsBox, self._ballsFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_balls_w, h = CFG.hud_balls_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_left_x, y = CFG.hud_stat_y2,
-        alpha = CFG.hud_balls_alpha,
-        shown = false,
-    })
-    self._comboBox, self._comboFS = UI.CreateHudStatBox(canvas, {
-        w = CFG.hud_combo_w, h = CFG.hud_combo_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.hud_right_x, y = CFG.hud_stat_y1,
-        alpha = CFG.hud_combo_alpha,
-        shown = false,
-    })
-    local missionParent = self._fieldFrame or canvas
-    self._missionBox, self._missionFS = UI.CreateHudStatBox(missionParent, {
-        w = CFG.hud_mission_w, h = CFG.hud_mission_h,
-        point = "TOP", relativePoint = "TOP",
-        x = 0, y = CFG.hud_mission_y,
-        alpha = CFG.hud_mission_alpha,
-        shown = false,
-        font = "GameFontNormalSmall",
-    })
-    self._statusBox,self._statusFS=UI.CreateHudStatBox(canvas,{w=148,h=50,point="CENTER",relativePoint="CENTER",
-        x=CFG.hud_right_x,y=25,alpha=.75,shown=false,font="GameFontNormalSmall"})
-    local function tooltip(box,key)
-        if not box then return end
-        box:EnableMouse(true)
-        box:SetScript("OnEnter",function()
-            GameTooltip:SetOwner(box,"ANCHOR_RIGHT"); GameTooltip:SetText(Loc()[key],1,.82,.3,1,true); GameTooltip:Show()
-        end)
-        box:SetScript("OnLeave",function() GameTooltip:Hide() end)
-    end
-    tooltip(self._comboBox,"guide_5"); tooltip(self._ballsBox,"guide_4")
-    tooltip(self._statusBox,"guide_6")
-    if self._missionBox then
-        self._missionBox:EnableMouse(true)
-        self._missionBox:SetScript("OnEnter",function()
-            local gs=ArcadiaNexus.DMP_Engine.gameState; if not gs then return end
-            local L=Loc(); GameTooltip:SetOwner(self._missionBox,"ANCHOR_RIGHT")
-            GameTooltip:SetText(L.lbl_mission,1,.82,.3)
-            for _,m in ipairs(gs.def.missionDefinitions or {}) do
-                GameTooltip:AddLine((L["dmp_"..m.id] or m.id)..": "..m.need.." / "..m.time.."s",1,1,1,true)
-                GameTooltip:AddLine((L["dmp_power_"..(m.reward or "")] or m.reward or "").." / "..FormatScore(m.score or 0),.8,.8,.8,true)
-            end
-            GameTooltip:Show()
-        end)
-        self._missionBox:SetScript("OnLeave",function() GameTooltip:Hide() end)
-    end
+    if not self._window then return end
+    local L = Loc()
+    local function Guide(key) return function() GameTooltip:SetText(L[key], 1, .82, .3, 1, true) end end
+    local label
+    self._scoreBox, self._scoreFS, label = self:_CreateSign("score", Guide("guide_5"))
+    label:SetText(L.lbl_score)
+    self._ballsBox, self._ballsFS, label = self:_CreateSign("balls", Guide("guide_4"))
+    label:SetText(L.lbl_budget .. " / " .. L.lbl_active)
+    self._comboBox, self._comboFS, label = self:_CreateSign("combo", Guide("guide_5"))
+    label:SetText(L.lbl_combo)
+    self._missionBox, self._missionFS, label = self:_CreateSign("mission", function()
+        local gs = ArcadiaNexus.DMP_Engine.gameState
+        GameTooltip:SetText(L.lbl_mission, 1, .82, .3)
+        for _, m in ipairs(gs and gs.def.missionDefinitions or {}) do
+            GameTooltip:AddLine((L["dmp_"..m.id] or m.id)..": "..m.need.." / "..m.time.."s", 1, 1, 1, true)
+            GameTooltip:AddLine((L["dmp_power_"..(m.reward or "")] or m.reward or "").." / "..FormatScore(m.score or 0), .8, .8, .8, true)
+        end
+    end)
+    label:SetText(L.lbl_mission)
+    self._missionFS:SetSpacing(5)
+    self._statusBox, self._statusFS = self:_CreateSign("status", Guide("guide_6"))
+    self._statusFS:SetFontObject("GameFontNormalSmall")
+    self._statusFS:ClearAllPoints()
+    self._statusFS:SetPoint("CENTER", self._statusBox, "CENTER", 0, 0)
+    self._statusFS:SetSpacing(2)
 
+    local glow = self._missionBox:CreateTexture(nil, "ARTWORK")
+    glow:SetTexture(AssetGet("fx", "glow"))
+    glow:SetBlendMode("ADD")
+    glow:SetVertexColor(1, 0.72, 0.25, 1)
+    glow:SetAllPoints(self._missionBox)
+    glow:Hide()
+    self._missionGlow = glow
+    self:_ResetBoard()
+end
+
+-- ============================================================
+-- Ausrufer: call (ruft aus), cheer (jubelt 2 s), despair (Tilt bis zur nächsten Kugel, Spielende)
+-- ============================================================
+function R:_CreateBarker()
+    if not self._window then return end
+    local holder = CreateFrame("Frame", nil, self._window)
+    holder:SetAllPoints(self._window)
+    holder:SetFrameLevel(self._window:GetFrameLevel() + 2)
+    self._barker = holder:CreateTexture(nil, "ARTWORK")
+    self._barker:SetSize(CFG.barker, CFG.barker)
+    self._barker:SetPoint("TOPLEFT", self._window, "TOPLEFT", CFG.barker_x, -CFG.barker_y)
+    self:_SetMood("call")
+end
+
+function R:_SetMood(mood)
+    if self._mood == mood or not self._barker then return end
+    self._mood = mood
+    SetArt(self._barker, AssetGet("barker", mood))
+end
+
+function R:_TickBarker(gs, dt)
+    self._cheerT = math.max(0, (self._cheerT or 0) - dt)
+    if self.state == "GAMEOVER" or gs and gs.tilted then
+        self._cheerT = 0
+        self:_SetMood("despair")
+    else
+        self:_SetMood(self._cheerT > 0 and "cheer" or "call")
+    end
+end
+
+--- Missionstafel: Text rollt beim Start ab, nach dem Abschluss leuchtet sie gold.
+function R:_ResetBoard()
+    self._rollT, self._doneT, self._doneId = 0, 0, nil
+    self:_TickBoard(0)
+end
+
+function R:_TickBoard(dt)
+    if not self._missionFS then return end
+    self._rollT = math.max(0, self._rollT - dt)
+    self._doneT = math.max(0, self._doneT - dt)
+    local roll, done = self._rollT / CFG.roll_time, self._doneT / CFG.done_time
+    self._missionFS:ClearAllPoints()
+    self._missionFS:SetPoint("TOP", self._missionBox, "TOP", 0, 16 * roll - 28)
+    self._missionFS:SetAlpha(1 - roll)
+    self._missionGlow:SetShown(done > 0)
+    self._missionGlow:SetAlpha(0.6 * done)
 end
 
 function R:_CreateKeyFrame()
@@ -290,15 +336,19 @@ function R:_CreateKeyFrame()
     local kf = CreateFrame("Frame", nil, field)
     kf:SetAllPoints(field)
     kf:EnableKeyboard(false)
-    kf:SetPropagateKeyboardInput(true)
+    ArcadiaNexus.UI.SetKeyPropagation(kf, true)
     local keys={A="LEFT_DOWN",LEFT="LEFT_DOWN",D="RIGHT_DOWN",RIGHT="RIGHT_DOWN",SPACE="LAUNCH",
-        Q="NUDGE_LEFT",E="NUDGE_RIGHT",W="NUDGE_UP",P="PAUSE",F8="DEBUG",ESCAPE="EXIT"}
+        Q="NUDGE_LEFT",E="NUDGE_RIGHT",W="NUDGE_UP",P="PAUSE",ESCAPE="EXIT"}
     kf:SetScript("OnKeyDown",function(frame,key)
         local E=ArcadiaNexus.DMP_Engine
         local command=keys[key]
-        if key=="F8" and not (ArcadiaNexus.IsDevMode and ArcadiaNexus.IsDevMode()) then command=nil end
-        local focused=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
-        frame:SetPropagateKeyboardInput(not (command and not focused and E and (E.state=="PLAYING" or E.state=="PAUSED")))
+        local focused=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() or E and E:DialogOpen()
+        -- Dev-Tasten (z. B. F8) übernimmt nur ein angemeldetes Dev-Addon (PLAN_DEVMODE Schritt 7).
+        if not focused and ArcadiaNexus.DevKey and ArcadiaNexus.DevKey(GAME_ID, key) then
+            ArcadiaNexus.UI.SetKeyPropagation(frame, false)
+            return
+        end
+        ArcadiaNexus.UI.SetKeyPropagation(frame, not (command and not focused and E and (E.state=="PLAYING" or E.state=="PAUSED")))
         if command and E then E:HandleKey(command,key) end
     end)
     kf:SetScript("OnKeyUp",function(_,key)
@@ -423,14 +473,17 @@ function R:FlashScreen(r, g, b)
     if not tex then return end
     tex:SetColorTexture(r or 1, g or 0.2, b or 0.2, 0.35)
     tex:Show()
-    local guard = ArcadiaNexus.DMP_Engine and ArcadiaNexus.DMP_Engine._timerGuard
-    if guard then
-        guard:After(0.12, function()
-            if tex then tex:Hide() end
-        end)
-    else
-        tex:Hide()
-    end
+    -- Eigener Guard (PLAN_AUDIT_2026-11-22, G-13): Die Pause bricht den Spiel-Guard ab, der Blitz blieb dann stehen.
+    self._flashGuard = self._flashGuard or ArcadiaNexus.TimerGuard.New()
+    self._flashGuard:Cancel()
+    self._flashGuard:After(0.12, function()
+        if tex then tex:Hide() end
+    end)
+end
+
+function R:_ClearFlash()
+    if self._flashGuard then self._flashGuard:Cancel() end
+    if self._flashTex then self._flashTex:Hide() end
 end
 
 function R:_SetTableArtShown(shown)
@@ -440,15 +493,15 @@ function R:_SetTableArtShown(shown)
     if self._sprLayer then
         if shown then self._sprLayer:Show() else self._sprLayer:Hide() end
     end
+    if self._edges then self._edges:SetShown(shown) end
     if not shown then
         self:_HideSprites()
         self:_HideEye()
-        self:_HideDebug()
     end
 end
 
 function R:_SetHudShown(shown)
-    local boxes = { self._scoreBox, self._ballsBox, self._comboBox, self._missionBox, self._goldGrid }
+    local boxes = { self._scoreBox, self._ballsBox, self._comboBox, self._missionBox, self._statusBox }
     for i = 1, #boxes do
         local b = boxes[i]
         if b then
@@ -457,13 +510,18 @@ function R:_SetHudShown(shown)
     end
 end
 
+--- Punktzahlen, Ringe und Schweif zeichnet nur der Takt. Steht er, bliebe das letzte Bild stehen; _DrawFx zeigt sie wieder.
+function R:_HideFx()
+    if self._fxLayer then self._fxLayer:Hide() end
+    if self._bannerFS then self._bannerFS:Hide() end
+end
+
 function R:EnterIdleState()
     self.state = "IDLE"
     local L = Loc()
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     self:_SetHudShown(false)
     self:_SetTableArtShown(false)
-    self:_HideDebug()
     if self._pauseOv then self._pauseOv:Hide() end
     if self._tiltOv then self._tiltOv:Hide() end
     -- A result-dialog retry starts a fresh session before the old flash timer
@@ -485,7 +543,6 @@ function R:EnterIdleState()
     if self._tableDdAnchor then self._tableDdAnchor:Show() end
     self:_SyncTableControl()
     if self._slotMenu then self._slotMenu:Hide() end
-    if self._statusBox then self._statusBox:Hide() end
     if self._logoTex then self._logoTex:Show() end
     self:_HideEye()
     self._trail = {}
@@ -496,10 +553,14 @@ function R:EnterIdleState()
     self._jackpotPulseT = 0
     self._multiballPulseT = 0
     self._shakeAmp = 0
-    if self._bannerFS then self._bannerFS:Hide() end
+    self._cheerT = 0
+    self:_SetMood("call")
+    self:_ResetBoard()
+    self:_HideFx()
+    self._bannerT = 0
     if self._fieldFrame and self._canvas then
         self._fieldFrame:ClearAllPoints()
-        self._fieldFrame:SetPoint("CENTER", self._canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
+        self._fieldFrame:SetPoint("CENTER", self._canvas, "CENTER", 0, 0)
     end
 end
 
@@ -536,12 +597,16 @@ function R:OnGameStarted(gs)
     self._trail = {}
     self._pops = {}
     self._rings = {}
+    self._cheerT = 0
+    self:_ResetBoard()
     self:_ApplyPlayfield(gs and gs.def and gs.def.theme)
     self:UpdateView(gs)
 end
 
 function R:ShowPause()
     self.state="PAUSED"
+    self:_ClearFlash()
+    self:_HideFx()
     local L = Loc()
     if self._pauseFS then self._pauseFS:SetText(L.state_paused or "Pause") end
     if self._pauseOv then self._pauseOv:Show() end
@@ -565,6 +630,7 @@ function R:HidePause()
     self.state="PLAYING"
     local L = Loc()
     if self._pauseOv then self._pauseOv:Hide() end
+    if self._bannerFS and (self._bannerT or 0) > 0 then self._bannerFS:Show() end
     if self._pauseBtn then self._pauseBtn:SetLabel(L.btn_pause or "Pause") end
 end
 
@@ -620,68 +686,47 @@ function R:UpdateHUD(gs)
     if self._scoreBox then self._scoreBox:SetShown(hud.score ~= false) end
     if self._ballsBox then self._ballsBox:SetShown(hud.balls ~= false) end
     if self._comboBox then self._comboBox:SetShown(hud.combo ~= false) end
-    if self._scoreFS then
-        self._scoreFS:SetText((L.lbl_score or "Score") .. ": " .. FormatScore(gs and gs.score or 0))
-        self._scoreFS:SetTextColor(1.0, 0.84, 0.36)
-    end
-    if self._ballsFS then
-        self._ballsFS:SetText(L.lbl_budget..": "..tostring(gs.ballsRemaining).." / "..L.lbl_active..": "..tostring(ArcadiaNexus.DMP_Logic.LiveCount(gs)))
-        self._ballsFS:SetTextColor(0.93, 0.86, 0.70)
-    end
-    if self._comboFS then
-        local hot = gs and ((gs.combo or 0) >= 3 or gs.multiball)
-        self._comboFS:SetText((L.lbl_combo or "Combo")..": "..tostring(gs.combo or 0).." / x"..ArcadiaNexus.DMP_Logic:ScoreMultiplier(gs))
-        self._comboFS:SetTextColor(hot and 0.88 or 0.72, hot and 0.62 or 0.54, 1.0)
-    end
-    if self._statusFS then
-        local warn=gs.tilted and L.state_tilt or gs.tiltWarn>0 and (L.lbl_tilt.." "..gs.tiltWarn) or ""
-        if gs.devRun then warn=L.dev_run..(warn~="" and " / "..warn or "") end
-        local save=gs.ballSaveT>0 and L.lbl_ball_save.." "..math.ceil(gs.ballSaveT).."s" or gs.outlaneSaveT>0 and L.lbl_outlane_save.." "..math.ceil(gs.outlaneSaveT).."s" or ""
-        if gs.shield then save=save..(save~="" and " / " or "")..L.dmp_power_shield end
-        local sides=(gs.kickbackArmed.left and L.side_left or "")..(gs.kickbackArmed.right and L.side_right or "")
-        local kick=sides~="" and L.lbl_kickback.." "..sides or ""
-        self._statusFS:SetText(warn.."\n"..save.."\n"..kick)
-        self._statusFS:SetTextColor(1,gs.tiltWarn>0 and .4 or .82,.3)
-        self._statusBox:Show()
-    end
-    if self._missionFS then
-        local text = ""
-        if gs and gs.tilted then
-            text = L.state_tilt or "TILT"
-        elseif gs and gs.mission then
-            local m = gs.mission
-            local name = L["dmp_" .. m.id] or m.id
-            text = name .. "  " .. tostring(m.have or 0) .. "/" .. tostring(m.need or 0)
-                .. "  " .. tostring(math.ceil(m.t or 0)) .. "s"
-        elseif gs and gs.multiball then
-            text = L.dmp_multiballs or "Multiball"
-        elseif gs and gs.ballSaveT and gs.ballSaveT > 0 then
-            text = (L.lbl_ball_save or "Ball Save") .. "  " .. tostring(math.ceil(gs.ballSaveT)) .. "s"
-        elseif gs and gs.outlaneSaveT and gs.outlaneSaveT > 0 then
-            text = L.lbl_outlane_save or "Save"
-        elseif gs and gs.kickbackArmed and (gs.kickbackArmed.left or gs.kickbackArmed.right) then
-            text = L.lbl_kickback or "Kickback"
-        elseif gs and gs.tiltWarn and gs.tiltWarn > 0 then
-            text = (L.lbl_tilt or "Tilt") .. " " .. tostring(gs.tiltWarn)
-        end
-        self._missionFS:SetText(text)
-        if gs and gs.tilted then
-            self._missionFS:SetTextColor(1.0, 0.34, 0.24)
-        elseif gs and (gs.multiball or gs.mission) then
-            self._missionFS:SetTextColor(1.0, 0.80, 0.34)
-        else
-            self._missionFS:SetTextColor(0.88, 0.72, 1.0)
-        end
-        if self._missionBox then
-            if hud.mission ~= false and text ~= "" then self._missionBox:Show() else self._missionBox:Hide() end
-        end
-    end
-end
+    if self._missionBox then self._missionBox:SetShown(hud.mission ~= false) end
+    if self._statusBox then self._statusBox:Show() end
+    if not self._scoreFS then return end
+    local score = FormatScore(gs.score or 0)
+    self._scoreFS:SetFontObject(#score > 11 and "GameFontNormal" or "GameFontNormalLarge")
+    self._scoreFS:SetText(score)
+    self._scoreFS:SetTextColor(1.0, 0.84, 0.36)
+    self._ballsFS:SetText(tostring(gs.ballsRemaining) .. " / " .. tostring(ArcadiaNexus.DMP_Logic.LiveCount(gs)))
+    self._ballsFS:SetTextColor(0.95, 0.89, 0.75)
+    local hot = (gs.combo or 0) >= 3 or gs.multiball
+    self._comboFS:SetText(tostring(gs.combo or 0) .. " / x" .. ArcadiaNexus.DMP_Logic:ScoreMultiplier(gs))
+    self._comboFS:SetTextColor(hot and 1.0 or 0.86, hot and 0.80 or 0.72, hot and 0.34 or 1.0)
 
-local function AssetGet(kind, state)
-    local A = ArcadiaNexus.DMP_Assets
-    if A and A.Get then return A.Get(kind, state) end
-    return nil
+    -- Status: nur belegte Zeilen, höchstens vier
+    local lines = {}
+    if gs.devRun then lines[#lines + 1] = L.dev_run end
+    if gs.tilted then lines[#lines + 1] = L.state_tilt
+    elseif gs.tiltWarn > 0 then lines[#lines + 1] = L.lbl_tilt .. " " .. gs.tiltWarn end
+    if gs.ballSaveT > 0 then lines[#lines + 1] = L.lbl_ball_save .. " " .. math.ceil(gs.ballSaveT) .. "s"
+    elseif gs.outlaneSaveT > 0 then lines[#lines + 1] = L.lbl_outlane_save .. " " .. math.ceil(gs.outlaneSaveT) .. "s" end
+    if gs.shield then lines[#lines + 1] = L.dmp_power_shield end
+    local sides = (gs.kickbackArmed.left and L.side_left or "") .. (gs.kickbackArmed.right and L.side_right or "")
+    if sides ~= "" then lines[#lines + 1] = L.lbl_kickback .. " " .. sides end
+    self._statusFS:SetText(table.concat(lines, "\n", 1, math.min(#lines, 4)))
+    self._statusFS:SetTextColor(1, (gs.tilted or gs.tiltWarn > 0) and .4 or .82, .3)
+
+    local text, r, g, b = L.mission_none, 0.62, 0.52, 0.44
+    if gs.tilted then
+        text, r, g, b = L.state_tilt, 1.0, 0.34, 0.24
+    elseif gs.mission then
+        local m = gs.mission
+        text = (L["dmp_" .. m.id] or m.id) .. "\n" .. (m.have or 0) .. " / " .. (m.need or 0) .. "\n" .. math.ceil(m.t or 0) .. "s"
+        r, g, b = 1.0, 0.80, 0.34
+    elseif self._doneT > 0 then
+        text = (L["dmp_" .. tostring(self._doneId)] or L.lbl_mission) .. "\n" .. L.mission_done
+        r, g, b = 1.0, 0.90, 0.55
+    elseif gs.multiball then
+        text, r, g, b = L.dmp_multiballs, 1.0, 0.80, 0.34
+    end
+    self._missionFS:SetText(text)
+    self._missionFS:SetTextColor(r, g, b)
 end
 
 local function HitState(gs, id, idle, hit1, hit2)
@@ -711,7 +756,7 @@ function R:_Spr(path, x, y, w, h, rot, a, mirrorX, color)
         tex = self._sprLayer:CreateTexture(nil, "ARTWORK")
         self._spr[self._sprUsed] = tex
     end
-    tex:SetTexture(path)
+    if tex._path ~= path then tex._path = path; SetArt(tex, path) end
     if tex.SetTexCoord then
         if mirrorX then tex:SetTexCoord(1, 0, 0, 1) else tex:SetTexCoord(0, 1, 0, 1) end
     end
@@ -926,78 +971,45 @@ local function Acquire(list, used, parent)
     return tex
 end
 
-function R:_HideDebug()
-    if self._dbgLayer then self._dbgLayer:Hide() end
-    if self._dbgInfoFS then self._dbgInfoFS:Hide() end
-    for i = 1, #(self._dbgSeg or {}) do
-        self._dbgSeg[i]:Hide()
+-- ============================================================
+-- DEV-LESESCHNITTSTELLE (PLAN_DEVMODE Schritt 6)
+-- Die Collider-Anzeige liegt im Dev-Addon (ArcadiaNexusEditors/Dev/PinballOverlay.lua) und liest nur hierüber.
+-- Vertrag (bleibt bei Umbauten stabil, Test _tools/tests/dmp_renderer.lua):
+--   R:DevView(gs) → nil ohne Spielfeld oder Spielstand, sonst
+--   { field = Spielfeld-Frame, scale = Weltmaßstab (Welt → Pixel), ring = Textur für Kreise (oder nil),
+--     segs  = { { ax=, ay=, bx=, by=, r=, g=, b=, a= }, … },  -- Linien in Weltkoordinaten (TOPLEFT, y nach unten)
+--     circs = { { x=, y=, rad=, r=, g=, b=, a= }, … },       -- Kreise in Weltkoordinaten
+--     info  = { speed, substeps, lastHitId } }         -- erste Kugel, Teilschritte, letzter Kontakt
+--   Farben deuten den Spielzustand (scharf, leuchtend, aktiv) wie bis 1.2.6. Jeder Aufruf liefert neue Tabellen.
+-- ============================================================
+function R:DevView(gs)
+    if not self._fieldFrame or type(gs) ~= "table" or not gs.def then return nil end
+    local segs, circs = {}, {}
+    local function seg(ax, ay, bx, by, r, g, b, a)
+        segs[#segs + 1] = { ax = ax, ay = ay, bx = bx, by = by, r = r, g = g, b = b, a = a or 0.9 }
     end
-    for i = 1, #(self._dbgCirc or {}) do
-        self._dbgCirc[i]:Hide()
+    local function circ(x, y, rad, r, g, b, a)
+        circs[#circs + 1] = { x = x, y = y, rad = rad, r = r, g = g, b = b, a = a or 0.85 }
     end
-    self._dbgUsedSeg = 0
-    self._dbgUsedCirc = 0
-end
-
-function R:_DrawSeg(ax, ay, bx, by, r, g, b, a)
-    self._dbgUsedSeg = self._dbgUsedSeg + 1
-    local tex = Acquire(self._dbgSeg, self._dbgUsedSeg, self._dbgLayer)
-    local dx, dy = bx - ax, by - ay
-    local len = math.sqrt(dx * dx + dy * dy)
-    if len < 1 then len = 1 end
-    local s = WS()
-    tex:ClearAllPoints()
-    tex:SetSize(len * s, 2 * s)
-    tex:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", (ax + bx) * 0.5 * s, -((ay + by) * 0.5 * s))
-    tex:SetVertexColor(r, g, b, a or 0.9)
-    if tex.SetRotation then
-        tex:SetRotation(-math.atan2(dy, dx))
-    end
-end
-
-function R:_DrawCirc(x, y, rad, r, g, b, a)
-    self._dbgUsedCirc = self._dbgUsedCirc + 1
-    local tex = Acquire(self._dbgCirc, self._dbgUsedCirc, self._dbgLayer)
-    local s = WS()
-    local d = rad * 2 * s
-    tex:SetTexture(AssetGet("fx", "ring") or WHITE)
-    if tex.SetTexCoord then tex:SetTexCoord(0, 1, 0, 1) end
-    tex:ClearAllPoints()
-    tex:SetSize(d, d)
-    tex:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", x * s, -y * s)
-    tex:SetVertexColor(r, g, b, a or 0.85)
-    if tex.SetRotation then tex:SetRotation(0) end
-end
-
-function R:_DrawTable(gs)
-    local S = ArcadiaNexus.DMP_Settings
-    local show = not S or S:Get("debugOverlay") ~= false
-    if not show or not gs or not self._dbgLayer then
-        self:_HideDebug()
-        return
-    end
-    self._dbgLayer:Show()
-    self._dbgUsedSeg = 0
-    self._dbgUsedCirc = 0
     local def = gs.def
     for i = 1, #def.walls do
         local w = def.walls[i]
-        self:_DrawSeg(w.ax, w.ay, w.bx, w.by, 0.75, 0.7, 0.45, 0.95)
+        seg(w.ax, w.ay, w.bx, w.by, 0.75, 0.7, 0.45, 0.95)
     end
     if def.slingshots then
         for i = 1, #def.slingshots do
             local s = def.slingshots[i]
-            self:_DrawSeg(s.ax, s.ay, s.bx, s.by, 0.95, 0.55, 0.25, 0.95)
+            seg(s.ax, s.ay, s.bx, s.by, 0.95, 0.55, 0.25, 0.95)
         end
     end
     local d = def.drain
     if d.points and #d.points >= 3 then
         for i = 1, #d.points - 1 do
             local a, b = d.points[i], d.points[i + 1]
-            self:_DrawSeg(a.x, a.y, b.x, b.y, 0.9, 0.2, 0.25, 0.8)
+            seg(a.x, a.y, b.x, b.y, 0.9, 0.2, 0.25, 0.8)
         end
     else
-        self:_DrawSeg(d.x1, d.y1, d.x2, d.y2, 0.9, 0.2, 0.25, 0.8)
+        seg(d.x1, d.y1, d.x2, d.y2, 0.9, 0.2, 0.25, 0.8)
     end
     if def.outlanes then
         for i = 1, #def.outlanes do
@@ -1007,8 +1019,8 @@ function R:_DrawTable(gs)
             local save = (gs.outlaneSaveT or 0) > 0
             local r, g, b = 0.85, 0.25, 0.2
             if armed or save then r, g, b = 0.25, 0.9, 0.4 end
-            self:_DrawSeg(o.x1, o.y1, o.x2, o.y1, r, g, b, enabled and 0.9 or 0.18)
-            self:_DrawSeg(o.x1, o.y2, o.x2, o.y2, r, g, b, enabled and 0.55 or 0.11)
+            seg(o.x1, o.y1, o.x2, o.y1, r, g, b, enabled and 0.9 or 0.18)
+            seg(o.x1, o.y2, o.x2, o.y2, r, g, b, enabled and 0.55 or 0.11)
         end
     end
     if def.inlanes then
@@ -1018,16 +1030,16 @@ function R:_DrawTable(gs)
             local armed = gs.kickbackArmed and gs.kickbackArmed[o.side]
             local r, g, b = 0.4, 0.7, 1
             if armed then r, g, b = 0.3, 1, 0.55 end
-            self:_DrawSeg(o.x1, o.y1, o.x2, o.y1, r, g, b, enabled and 0.85 or 0.18)
+            seg(o.x1, o.y1, o.x2, o.y1, r, g, b, enabled and 0.85 or 0.18)
         end
     end
     for i = 1, #def.bumpers do
         local b = def.bumpers[i]
         local lit = gs.bumperLit and gs.bumperLit[b.id]
         if lit then
-            self:_DrawCirc(b.x, b.y, b.r, 0.85, 0.55, 1, 0.95)
+            circ(b.x, b.y, b.r, 0.85, 0.55, 1, 0.95)
         else
-            self:_DrawCirc(b.x, b.y, b.r, 0.55, 0.35, 0.95, 0.7)
+            circ(b.x, b.y, b.r, 0.55, 0.35, 0.95, 0.7)
         end
     end
     if def.ramps then
@@ -1037,8 +1049,8 @@ function R:_DrawTable(gs)
             local pulse = 0.55 + 0.35 * math.abs(math.sin((gs.elapsed or 0) * 7))
             local lit = gs.rampQual and r.side and gs.rampQual[r.side]
             local a = lit and pulse or 0.85
-            self:_DrawSeg(r.x1, r.y1, r.x2, r.y1, 0.45, 0.85, 1, enabled and a or 0.18)
-            self:_DrawSeg(r.x1, r.y2, r.x2, r.y2, 0.45, 0.85, 1, enabled and a * 0.6 or 0.11)
+            seg(r.x1, r.y1, r.x2, r.y1, 0.45, 0.85, 1, enabled and a or 0.18)
+            seg(r.x1, r.y2, r.x2, r.y2, 0.45, 0.85, 1, enabled and a * 0.6 or 0.11)
         end
     end
     if def.targets then
@@ -1047,36 +1059,36 @@ function R:_DrawTable(gs)
             local lit = gs.targetLit and gs.targetLit[t.id]
             local r, g, b = 0.95, 0.7, 0.25
             if lit then r, g, b = 1, 0.95, 0.4 end
-            self:_DrawCirc(t.x, t.y, t.r, r, g, b, 0.8)
+            circ(t.x, t.y, t.r, r, g, b, 0.8)
         end
     end
     if def.lock then
         local lk = def.lock
         local enabled = DeviceEnabled(gs, lk)
         local a = (gs.mission and gs.mission.id == "arcane_lock") and 0.95 or 0.55
-        self:_DrawSeg(lk.x1, lk.y1, lk.x2, lk.y1, 0.75, 0.4, 1, enabled and a or 0.18)
-        self:_DrawSeg(lk.x1, lk.y2, lk.x2, lk.y2, 0.75, 0.4, 1, enabled and a * 0.6 or 0.11)
+        seg(lk.x1, lk.y1, lk.x2, lk.y1, 0.75, 0.4, 1, enabled and a or 0.18)
+        seg(lk.x1, lk.y2, lk.x2, lk.y2, 0.75, 0.4, 1, enabled and a * 0.6 or 0.11)
     end
     if def.jackpot then
         local jp = def.jackpot
         local enabled = DeviceEnabled(gs, jp)
         local a = gs.multiball and 1 or 0.4
-        self:_DrawSeg(jp.x1, jp.y1, jp.x2, jp.y1, 1, 0.85, 0.25, enabled and a or 0.18)
-        self:_DrawSeg(jp.x1, jp.y2, jp.x2, jp.y2, 1, 0.85, 0.25, enabled and a * 0.6 or 0.11)
+        seg(jp.x1, jp.y1, jp.x2, jp.y1, 1, 0.85, 0.25, enabled and a or 0.18)
+        seg(jp.x1, jp.y2, jp.x2, jp.y2, 1, 0.85, 0.25, enabled and a * 0.6 or 0.11)
     end
     if def.kickers then
         for i = 1, #def.kickers do
             local k = def.kickers[i]
-            self:_DrawCirc(k.x, k.y, k.r, 0.95, 0.55, 0.2, DeviceEnabled(gs, k) and 0.7 or 0.16)
+            circ(k.x, k.y, k.r, 0.95, 0.55, 0.2, DeviceEnabled(gs, k) and 0.7 or 0.16)
         end
     end
     if def.posts then
         for i = 1, #def.posts do
             local p = def.posts[i]
-            self:_DrawCirc(p.x, p.y, p.r, 0.6, 0.6, 0.65, 0.8)
+            circ(p.x, p.y, p.r, 0.6, 0.6, 0.65, 0.8)
         end
     end
-    for i = 1, #gs.flippers do
+    for i = 1, #(gs.flippers or {}) do
         local f = gs.flippers[i]
         local tx = f.px + math.cos(f.angle) * f.length
         local ty = f.py + math.sin(f.angle) * f.length
@@ -1084,40 +1096,30 @@ function R:_DrawTable(gs)
         local active = enabled and math.abs((f.angle or 0) - (f.restAngle or 0)) > 0.08
         local r, g, b = 0.95, 0.82, 0.35
         if active then r, g, b = 1, 0.95, 0.55 end
-        self:_DrawSeg(f.px, f.py, tx, ty, r, g, b, enabled and 1 or 0.25)
-        self:_DrawCirc(f.px, f.py, 3, 1, 0.9, 0.4, enabled and 1 or 0.25)
-        self:_DrawCirc(tx, ty, f.radius, r, g, b, enabled and 0.7 or 0.18)
+        seg(f.px, f.py, tx, ty, r, g, b, enabled and 1 or 0.25)
+        circ(f.px, f.py, 3, 1, 0.9, 0.4, enabled and 1 or 0.25)
+        circ(tx, ty, f.radius, r, g, b, enabled and 0.7 or 0.18)
     end
-    for i = 1, #gs.balls do
+    for i = 1, #(gs.balls or {}) do
         local ball = gs.balls[i]
         if ball and ball.active then
-            self:_DrawCirc(ball.x, ball.y, ball.r, 0.95, 0.95, 1, ball.locked and 0.45 or 1)
+            circ(ball.x, ball.y, ball.r, 0.95, 0.95, 1, ball.locked and 0.45 or 1)
             if not ball.locked then
                 local sp = math.sqrt((ball.vx or 0) ^ 2 + (ball.vy or 0) ^ 2)
                 if sp > 40 then
                     local s = 18 / sp
-                    self:_DrawSeg(ball.x, ball.y, ball.x - ball.vx * s, ball.y - ball.vy * s, 0.6, 0.85, 1, 0.55)
+                    seg(ball.x, ball.y, ball.x - ball.vx * s, ball.y - ball.vy * s, 0.6, 0.85, 1, 0.55)
                 end
             end
         end
     end
-    if self._dbgInfoFS then
-        local b = gs.balls and gs.balls[1]
-        local sp = 0
-        if b then sp = math.sqrt((b.vx or 0) ^ 2 + (b.vy or 0) ^ 2) end
-        self._dbgInfoFS:SetText(string.format(
-            "v %.0f  sub %d  hit %s",
-            sp, gs.lastSubsteps or 1, tostring(gs.debug and gs.debug.lastHitId or "")
-        ))
-        self._dbgInfoFS:Show()
-    end
-    for i = self._dbgUsedSeg + 1, #self._dbgSeg do
-        self._dbgSeg[i]:Hide()
-    end
-    for i = self._dbgUsedCirc + 1, #self._dbgCirc do
-        self._dbgCirc[i]:Hide()
-    end
-    if not show and self._dbgInfoFS then self._dbgInfoFS:Hide() end
+    local first = gs.balls and gs.balls[1]
+    local speed = first and math.sqrt((first.vx or 0) ^ 2 + (first.vy or 0) ^ 2) or 0
+    return {
+        field = self._fieldFrame, scale = WS(), ring = AssetGet("fx", "ring"),
+        segs = segs, circs = circs,
+        info = { speed = speed, substeps = gs.lastSubsteps or 1, lastHitId = gs.debug and gs.debug.lastHitId or nil },
+    }
 end
 
 function R:_CreateFx()
@@ -1143,11 +1145,6 @@ function R:_CreateFx()
     banner:SetTextColor(0.95, 0.8, 1)
     banner:Hide()
     self._bannerFS = banner
-    local info = field:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    info:SetPoint("BOTTOMLEFT", field, "BOTTOMLEFT", 8, 6)
-    info:SetTextColor(0.7, 0.72, 0.8)
-    info:Hide()
-    self._dbgInfoFS = info
 end
 
 function R:_Shake(amp)
@@ -1196,12 +1193,15 @@ function R:OnFx(act, gs)
             self._pops[#self._pops + 1] = Fx.Popup(ball.x, ball.y, L.lbl_kickback or "Save", 0.4, 1, 0.5)
         end
     elseif t == "mission_start" then
+        if not reduced then self._rollT = CFG.roll_time end
         self._bannerT = Fx.BANNER_TTL
         if self._bannerFS then
             self._bannerFS:SetText(L["dmp_" .. (act.id or "")] or act.id or "")
             self._bannerFS:Show()
         end
     elseif t == "mission_complete" then
+        self._cheerT = CFG.cheer_time
+        self._doneT, self._doneId = CFG.done_time, act.id
         self._bannerT = Fx.BANNER_TTL
         if self._bannerFS then
             self._bannerFS:SetText((L["dmp_" .. (act.id or "")] or L.lbl_mission or "Mission") .. "!")
@@ -1209,6 +1209,7 @@ function R:OnFx(act, gs)
         end
         self:_Shake(1.2)
     elseif t == "multiball_start" then
+        self._cheerT = CFG.cheer_time
         self._multiballPulseT = 1.15
         self._eyePulseT = (def and def.theme == "darkmoon") and 0.95 or 0
         self._bannerT = Fx.BANNER_TTL
@@ -1218,6 +1219,7 @@ function R:OnFx(act, gs)
         end
         self:_Shake(2.4)
     elseif t == "jackpot" or t == "super_jackpot" then
+        self._cheerT = CFG.cheer_time
         self._jackpotPulseT = (t == "super_jackpot") and 1.15 or 0.72
         self._eyePulseT = (def and def.theme == "darkmoon") and self._jackpotPulseT or 0
         self._bannerT = Fx.BANNER_TTL * 0.7
@@ -1250,7 +1252,7 @@ function R:_DrawFx(gs, dt)
     end
     if self._fieldFrame then
         self._fieldFrame:ClearAllPoints()
-        self._fieldFrame:SetPoint("CENTER", self._canvas, "CENTER", CFG.field_ofs_x + ox, CFG.field_ofs_y + oy)
+        self._fieldFrame:SetPoint("CENTER", self._canvas, "CENTER", ox, oy)
     end
     if self._bannerT and self._bannerT > 0 then
         self._bannerT = self._bannerT - dt
@@ -1410,10 +1412,11 @@ function R:_TickEye(dt)
 end
 
 function R:UpdateView(gs, dt)
+    self:_TickBarker(gs, dt or 0)
+    self:_TickBoard(dt or 0)
     self:UpdateHUD(gs)
     self:_DrawSprites(gs)
     self:_DrawTextFields(gs)
-    self:_DrawTable(gs)
     self:_DrawFx(gs, dt or 0)
     self:_TickEye(dt or 0)
     if self._tiltOv then
@@ -1428,7 +1431,7 @@ function R:UpdateView(gs, dt)
     end
 end
 
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 3 },
     id        = "DARKMOON_PINBALL",
     label     = "Darkmoon Pinball",
     renderer  = "DMP_Renderer",
@@ -1437,6 +1440,26 @@ ArcadiaNexus.RegisterGame({
     category  = "ARCADE",
     logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\DarkmoonPinball\\assets\\logo\\logo_dp",
     xp        = 10,
+    -- Gamepad (Roadmap 1.5, Schritt 6): dieselben Befehle wie die Tastatur (E:HandleKey, eigenes Token je Taste).
+    -- Abschuss gehalten: Loslassen schießt (wie die Leertaste).
+    input = {
+        actions = {
+            { id = "FLIP_LEFT",   key = "LEFT",  pad = "PADLSHOULDER", hold = true, labelKey = "pad_action_flip_left" },
+            { id = "FLIP_RIGHT",  key = "RIGHT", pad = "PADRSHOULDER", hold = true, labelKey = "pad_action_flip_right" },
+            { id = "LAUNCH",      key = "SPACE", pad = "PAD1",         hold = true, labelKey = "pad_action_plunger" },
+            { id = "NUDGE_LEFT",  key = "Q",     pad = "PADDLEFT",     labelKey = "pad_action_nudge_left" },
+            { id = "NUDGE_RIGHT", key = "E",     pad = "PADDRIGHT",    labelKey = "pad_action_nudge_right" },
+            { id = "NUDGE_UP",    key = "W",     pad = "PADDUP",       labelKey = "pad_action_nudge_up" },
+            { id = "PAUSE",       key = "P",     pad = "PADFORWARD",   labelKey = "pad_action_pause" },
+        },
+        send = function(key, down)
+            local E = ArcadiaNexus.DMP_Engine
+            local command = ({ LEFT = "LEFT_DOWN", RIGHT = "RIGHT_DOWN", SPACE = "LAUNCH", Q = "NUDGE_LEFT",
+                E = "NUDGE_RIGHT", W = "NUDGE_UP", P = "PAUSE" })[key]
+            if not (command and E) then return end
+            if down then E:HandleKey(command, "PAD:" .. key) else E:HandleKey("RELEASE", "PAD:" .. key) end
+        end,
+    },
 })
 
 function R:_SyncTableControl()
@@ -1456,8 +1479,7 @@ function R:_CreateSlotMenu()
         end,
         isPaused=function(save) return type(save)=="table" end,
         onNewGame=function(slot) A.DMP_Engine:StartGame({mode="new",slot=slot}) end,
-        onContinue=function(slot) A.DMP_Engine:StartGame({mode="continue",slot=slot}) end,
-        onCancel=function() R:EnterIdleState() end})
+        onContinue=function(slot) A.DMP_Engine:StartGame({mode="continue",slot=slot}) end})
 end
 function R:EnterSlotMenu()
     self:EnterIdleState(); self.state="MENU"

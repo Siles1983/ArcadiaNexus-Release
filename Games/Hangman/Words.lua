@@ -1,6 +1,6 @@
 -- Hangman puzzle registry, validation and repeat-safe selection.
 
-ArcadiaNexus = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.HGM_Words = {}
 local W = ArcadiaNexus.HGM_Words
 

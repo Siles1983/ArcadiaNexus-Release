@@ -22,13 +22,6 @@ C.BACK_THEMES = {
     horde    = BASE .. "cardsback\\gb_horde",
 }
 
-C.COLOR_RGB = {
-    GREEN  = { 0.2, 0.85, 0.3 },
-    BLUE   = { 0.2, 0.5, 1.0 },
-    RED    = { 0.95, 0.25, 0.2 },
-    YELLOW = { 1.0, 0.85, 0.1 },
-}
-
 function C:GetCardTexture(card)
     if not card then return nil end
     if card.type == "WILD"  then return BASE .. "special\\wild_choice" end

@@ -80,8 +80,15 @@ function E:StartGame(config)
     if not self.activeGame or self.activeGame.board~=b or self._generation~=gen then return true end
     PlaySNK("start"); ArcadiaNexus.Engine:Emit("SNK_GAME_STARTED",b); return true
 end
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, P2).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+
 function E:_Tick(dt)
     if self.state~="PLAYING" or not self.activeGame then return end
+    if self:DialogOpen() then self:_Neutralize(); return end
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:Pause("FOCUS"); return end
     if type(dt)~="number" or dt~=dt or dt<0 then return end
     if dt>.25 then self:Pause("STALL"); return end
@@ -109,12 +116,16 @@ function E:_Finish(result)
     if not b or b.terminal then return end
     b.terminal=true; b.alive=false; b.state=result=="WIN" and "WON" or "LOST"
     self.state="GAMEOVER"; self:_StopLoop(); self:_Neutralize()
-    local S=ArcadiaNexus.SNK_Settings; S:DeleteSlot(self.activeSlot)
+    local S=ArcadiaNexus.SNK_Settings; local slot=self.activeSlot
     -- Session bleibt bis SaveAndPause/StopGame, damit der Ergebnisdialog beim Verlassen schließt.
     local data={gameId=GAME_ID,difficulty=b.difficulty,ruleVersion=2,runId=b.runId,score=b.score,result=result,
         stats={length=#b.snake,fruitsEaten=b.fruitsEaten}}
-    b.resultData=data; S:SavePending(data); local gen=self._generation
-    ArcadiaNexus.Engine:Emit("GAME_RESULT",data); if data.processed then S:ClearPending(b.runId) end
+    -- Erst das Ergebnis sichern, dann den Spielstand löschen (Roadmap 1.25, Schritt 2).
+    b.resultData=data; local saved=S:SavePending(data); local gen=self._generation
+    if saved then S:DeleteSlot(slot) end
+    ArcadiaNexus.Engine:Emit("GAME_RESULT",data)
+    if data.processed then S:ClearPending(b.runId); if not saved then S:DeleteSlot(slot) end
+    elseif not saved and GH_LogError then GH_LogError("Snake","Ergebnis nicht gesichert, Spielstand bleibt erhalten") end
     if not self.activeGame or self.activeGame.board~=b or self._generation~=gen then return end
     if result=="LOSS" then PlaySNK("die") end
     Call(result=="WIN" and "OnGameWon" or "OnGameLost",b,data.newHighscore==true)
@@ -144,6 +155,7 @@ function E:HandleKeyDown(key,token)
     token=token or key; self._held,self._blocked=self._held or {},self._blocked or {}
     if self._held[token] then return end
     self._held[token]=true; if self._blocked[token] then return end
+    if self:DialogOpen() then self:_Neutralize(); return end
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_Neutralize(); self:Pause("FOCUS"); return end
     if key=="ESCAPE" then self:StopGame(); return elseif key=="P" then self:TogglePause(); return end
     if self.state~="PLAYING" then self._blocked[token]=true; return end
@@ -154,10 +166,6 @@ function E:HandleKeyUp(key,token)
     self._held[token]=nil; self._blocked[token]=nil
 end
 function E:HandleKey(key) self:HandleKeyDown(key); self:HandleKeyUp(key) end
-function E:HandlePadButton(btn,pressed)
-    local key=({PADLEFT="LEFT",PADRIGHT="RIGHT",PADUP="UP",PADDOWN="DOWN",PAD4="P",PADFORWARD="P",PADBACK="ESCAPE"})[btn]
-    if key then if pressed then self:HandleKeyDown(key,btn) else self:HandleKeyUp(key,btn) end end
-end
 function E:SaveAndPause()
     self:_FreezeClock(); self:_SaveProgress(); self:_StopLoop(); self:_Neutralize()
     local sid=self._sessionId; self._sessionId=nil

@@ -56,10 +56,6 @@ function R:GetPlayableCards(hand, gs)
     return list
 end
 
-function R:HasPlayableCard(hand, gs)
-    return #self:GetPlayableCards(hand, gs) > 0
-end
-
 function R:HandPoints(hand)
     local total = 0
     for _, card in ipairs(hand) do

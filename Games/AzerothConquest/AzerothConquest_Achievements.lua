@@ -29,19 +29,17 @@ ArcadiaNexus.RegisterAchievements({
     {
         id="AC_PERFECT", gameId="AZEROTHCONQUEST", category="STRATEGIE",
         title_de="Scharfschütze der Meere", title_en="Naval Sharpshooter",
-        desc_de="Versenke alle Schiffe ohne Fehlschuss.", desc_en="Sink all ships without missing.",
+        desc_de="Gewinne mit hoher Trefferquote.", desc_en="Win with a high hit rate.",
         icon=132329, -- Ability_TrueShot
-        condition = function(data, db)
+        condition = function(data)
             if data.gameId ~= "AZEROTHCONQUEST" or data.result ~= "WIN" then return 0 end
-            if (data.stats and data.stats.misses or 999) ~= 0 then return 0 end
-            local prog = db.achievements and db.achievements.progress
-                         and db.achievements.progress["AC_PERFECT"]
-            return (prog and prog.current or 0) + 1
+            -- Trefferquote in Prozent (Siles, 2026-12-19). Vorher: Siege ganz ohne Fehlschuss, das war praktisch unmöglich.
+            return math.floor(data.stats and data.stats.hitRate or 0)
         end,
         tiers = {
-            { id="AC_PERFECT_BRONZE", tierName="Bronze", target=1, xp=35, desc_de="Einmal ohne Fehlschuss.",  desc_en="Win without missing."       },
-            { id="AC_PERFECT_SILBER", tierName="Silber", target=3, xp=55, desc_de="Dreimal ohne Fehlschuss.", desc_en="Win 3 times without missing." },
-            { id="AC_PERFECT_GOLD",   tierName="Gold",   target=5, xp=80, desc_de="Fünfmal ohne Fehlschuss.", desc_en="Win 5 times without missing." },
+            { id="AC_PERFECT_BRONZE", tierName="Bronze", target=35, xp=35, desc_de="Sieg mit mindestens 35 % Treffern.", desc_en="Win with at least 35% hits." },
+            { id="AC_PERFECT_SILBER", tierName="Silber", target=40, xp=55, desc_de="Sieg mit mindestens 40 % Treffern.", desc_en="Win with at least 40% hits." },
+            { id="AC_PERFECT_GOLD",   tierName="Gold",   target=45, xp=80, desc_de="Sieg mit mindestens 45 % Treffern!", desc_en="Win with at least 45% hits!" },
         },
     },
 })

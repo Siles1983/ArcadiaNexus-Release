@@ -1,4 +1,5 @@
 -- German Hangman puzzle answers and clues.
+local ArcadiaNexus = _G.ArcadiaNexus
 local W = ArcadiaNexus.HGM_Words
 if not W then return end
 

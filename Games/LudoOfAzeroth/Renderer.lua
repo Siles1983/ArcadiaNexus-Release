@@ -1,112 +1,71 @@
 --[[
     Ludo of Azeroth – Renderer.lua
-    Asset-Hintergrund, 3D-NPC-Figuren, Positions-Kalibrierung.
+    Spielzeugladen: gemaltes Brett, geschnitzte Figuren, Holzwürfel, Spielzeugmacherin. Lagen der Felder: Positions.lua.
+    Konzept: docs/GDD/LudoOfAzeroth/01_GDD.md
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.LOA_Renderer = {}
 local R = ArcadiaNexus.LOA_Renderer
 
+local ASSETS = "Interface\\AddOns\\ArcadiaNexus\\Games\\LudoOfAzeroth\\assets\\"
+local LOGO   = ASSETS .. "loa_logo"
+local FONT   = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+
+-- Maße in Spiel-px. Lagen im Fenster gelten ab der Ecke oben links der Öffnung (560 × 436).
 local CFG = {
-    field_w         = 602,
-    field_h         = 498,
-    field_ofs_x     = 0,
-    field_ofs_y     = 0,
-    bg_w            = 480, --480
-    bg_h            = 480, --480
-    bg_ofs_x        = 0,
-    bg_ofs_y        = 15,
-    bg_alpha        = 1.0,
-    bg2_w           = 790,
-    bg2_h           = 550,
-    bg2_ofs_x       = 0,
-    bg2_ofs_y       = 15,
-    bg2_alpha       = 1.0,
-    border_w        = 795,
-    border_h        = 547,
-    border_ofs_x    = 0,
-    border_ofs_y    = 17,
-    border_alpha    = 1.0,
-    logo_w          = 360,
-    logo_h          = 280,
-    logo_x          = 0,
-    logo_y          = 30,
-    logo_alpha      = 1.0,
-    piece_model_w   = 44,
-    piece_model_h   = 56,
-    hit_size        = 20,
-    -- Nur der Zielfeld-Pfeil. Positiv schiebt ihn nach oben. Figurenanker bleiben.
-    target_dy       = -16,
-    stack_gap_x     = 16,
-    dev_mark_size   = 10,
-    dice_w          = 40,
-    dice_h          = 40,
-    dice_scene_size = 250,
-    dice_icon_size  = 35,
-    dice_result_font = 32,
-    max_piece_models = 16,
-    dd_w            = 120,
-    btn_w           = 144,
-    btn_h           = 32,
-    status_left_point  = "TOPRIGHT",
-    status_left_rel    = "TOPRIGHT",
-    status_left_x      = -88,
-    status_left_y      = -515,
-    status_right_point = "TOPRIGHT",
-    status_right_rel   = "TOPRIGHT",
-    status_right_x     = 50,
-    status_right_y     = -535,
-    status_right_w     = 320,
-    hud_w           = 315,
-    hud_h           = 50,
-    hud_x           = 83.5,
-    hud_y           = -256.5,
-    hud_alpha       = 0.75,
-    hud_pad         = 8,
+    canvas_w = 600, canvas_h = 498,
+    field_x  = 20,  field_y  = 36, field_w = 560, field_h = 436,
+    frame_w  = 620, frame_h  = 514,
+    head_y   = 236,                        -- Kopfzeile, ab Mitte der Leinwand
+    logo_w   = 300, logo_h   = 300, logo_x = 217, logo_y = 218,
+
+    disc     = 36,                         -- Bild eines Felds
+    piece    = 40,  lift     = 4,          -- Figur steht so viel über der Feldmitte
+    ring     = 1.15, raise   = 2,          -- ziehbare Figur: Ring um den Sockel, leicht angehoben
+    hit      = 38,
+    arrow    = 32,  arrow_bob = 4, arrow_min_y = 20,
+    max_pieces = 16,
+
+    side_x   = 495,                        -- Mitte der rechten Spalte
+    turn_y1  = 23,  turn_y2  = 41,
+    score_y  = 108, score_step = 21, score_icon = 20, score_icon_x = 464, score_text_x = 505,
+    dice     = 72,  dice_glow = 118,
+    tries_y1 = 246, tries_y2 = 258,
+    host_y   = 425, host     = 130,        -- Tischkante der Spielzeugmacherin
+
+    step_hop = 6,   start_hop = 14,        -- Sprunghöhe je Feld und aus dem Haus
+    dust_t   = 0.45, dust    = 60,
+    glow_t   = 0.70, glow    = 90,
+    mood_t   = 1.5,  result_t = 0.8,
+    breath   = 0.02, breath_t = 3.2,
+
+    dd_w = 120, btn_w = 144, btn_h = 32,
 }
 
-local LOA_PATH = "Interface\\AddOns\\ArcadiaNexus\\Games\\LudoOfAzeroth\\assets\\"
-local LOA_ASSETS = {
-    background = LOA_PATH .. "background\\background_loa",
-    background2 = LOA_PATH .. "background\\background_loa02",
-    border     = LOA_PATH .. "border\\loa_border",
-    logo       = LOA_PATH .. "logo\\logo_loa",
-}
+-- Figuren derselben Farbe auf einem Feld: Größe, Klickfläche, Versatz
+local PAIR = { size = 32, hit_w = 18, hit_h = 32, { -9, 0 }, { 9, 0 } }
+local QUAD = { size = 22, hit_w = 18, hit_h = 18, { -9, -9 }, { 9, -9 }, { -9, 9 }, { 9, 9 } }
+local STACK = { { size = CFG.piece, hit_w = CFG.hit, hit_h = CFG.hit, { 0, 0 } }, PAIR, QUAD, QUAD }
 
-local function AssetExists(path)
-    if C_Texture and C_Texture.GetFileIDFromPath then
-        return C_Texture.GetFileIDFromPath(path) ~= 0
-    end
-    return nil
-end
+local START = { 31, 1, 21, 11 }            -- Startfeld je Volk auf dem Weg
+local PRELOAD = { "loa_host_cheer", "loa_host_sad", "loa_arrow", "loa_arrow_hit", "loa_ring", "loa_fx_glow", "loa_fx_dust",
+    "loa_dice_1", "loa_dice_2", "loa_dice_3", "loa_dice_4", "loa_dice_5", "loa_dice_6" }
 
 R.frame           = nil
 R._canvas         = nil
 R._fieldFrame     = nil
-R._bgFallback     = nil
-R._bgTex          = nil
-R._borderFrame    = nil
-R._borderTex      = nil
-R._logoTex        = nil
-R._logoFallback   = nil
-R._assetsOk       = nil
+R._boardLayer     = nil
 R._playLayer      = nil
-R._debugOverlay   = nil
-R._devPosLayer    = nil
-R._devPosMarkers  = {}
-R._diceFrame      = nil
-R._diceScene      = nil
-R._diceActor      = nil
-R._diceIcon       = nil
-R._diceResultFS   = nil
+R._logoTex        = nil
 R._diceBtn        = nil
+R._diceTex        = nil
 R._pieceModels    = {}
 R._pieceHitBtns   = {}
 R._highlights     = {}
 R.state           = "IDLE"
 R._game           = nil
 R._running        = false
-R._validMoveIdxs  = {}
 R._initialized    = false
 R._controlsFrame  = nil
 R._startBtn       = nil
@@ -114,11 +73,31 @@ R._colorDropdown  = nil
 R._countDropdown  = nil
 R._lastColor      = nil
 R._lastAiCount    = nil
-R.statusLeft      = nil
-R.statusRight     = nil
+
+local _moodGuard   = ArcadiaNexus.TimerGuard.New()
+local _resultGuard = ArcadiaNexus.TimerGuard.New()
 
 local function L()
     return ArcadiaNexus.GetLocaleTable("LOA")
+end
+
+local function Theme()
+    return ArcadiaNexus.LOA_Themes:GetTheme()
+end
+
+local function SetArt(tex, name) tex:SetTexture(ASSETS .. name, "CLAMP", "CLAMP", "TRILINEAR") end
+
+local function Art(parent, layer, name, sub)
+    local tex = parent:CreateTexture(nil, layer, nil, sub)
+    if name then SetArt(tex, name) end
+    return tex
+end
+
+local function Label(parent, size, color)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    fs:SetFont(FONT, size, "")
+    if color then fs:SetTextColor(color[1], color[2], color[3]) end
+    return fs
 end
 
 -- ============================================================
@@ -129,11 +108,6 @@ function R:Init()
     self._initialized = true
     self:_EnsureBuilt()
     self:EnterIdleState()
-
-    local Dbg = ArcadiaNexus.LOA_Debug
-    if Dbg then Dbg:Init(self) end
-
-
 end
 
 function R:_EnsureBuilt()
@@ -141,94 +115,43 @@ function R:_EnsureBuilt()
     if not self.frame then return end
 
     self:_CreateFieldFrame()
-    self:_CreateBackground()
-    self:_CreateBorder()
-    self:_CreateLogo()
-    self:_CreatePlayLayer()
+    self:_CreateBoard()
     self:_CreatePiecePool()
     self:_CreateDiceButton()
-    self:_CreateDebugOverlay()
-    self:_CreateDevPosLayer()
-    self:RefreshDevPosOverlay()
+    self:_CreateSigns()
+    self:_CreateHost()
+    self:_CreateBorder()
     self:_CreateControls()
-    self:CreateStatusBar()
     self:_CreateSlots()
-    self:_UpdateAssetWarning()
 end
 
-function R:_UpdateAssetWarning()
-    local bgOk     = AssetExists(LOA_ASSETS.background)
-    local borderOk = AssetExists(LOA_ASSETS.border)
-    local logoOk   = AssetExists(LOA_ASSETS.logo)
-    self._assetsOk = (bgOk ~= false) and (logoOk ~= false)
-
-    if bgOk == false or borderOk == false or logoOk == false then
-        local missing = {}
-        if bgOk == false then missing[#missing+1] = "background/background_loa.tga" end
-        if borderOk == false then missing[#missing+1] = "border/loa_border.tga" end
-        if logoOk == false then missing[#missing+1] = "logo/logo_loa.tga" end
-        print("|cffff8800[LOA]|r Asset fehlt: " .. table.concat(missing, ", ")
-            .. " -> Games/LudoOfAzeroth/assets/  dann /reload")
-        if self._logoFallback and self.state == "IDLE" then
-            self._logoFallback:Show()
-            if self._logoTex then self._logoTex:Hide() end
-        end
-    else
-        if self._logoFallback then self._logoFallback:Hide() end
-        if self._logoTex and self.state == "IDLE" then
-            self:_SetLogoVisible(true)
-        end
-    end
-end
-
+--- Felder, Figuren und Pfeil; Theke und Spielzeugmacherin bleiben auch in der Startansicht stehen.
 function R:_SetBoardVisible(visible)
-    if self._fieldFrame then
-        if visible then self._fieldFrame:Show()
-        else self._fieldFrame:Hide() end
-    end
+    if self._boardLayer then self._boardLayer:SetShown(visible) end
 end
 
 function R:_SetLogoVisible(visible)
-    if self._assetsOk == false then
-        if self._logoTex      then self._logoTex:Hide() end
-        if self._logoFallback then
-            if visible then self._logoFallback:Show()
-            else self._logoFallback:Hide() end
-        end
-        return
-    end
-    if self._logoTex then
-        if visible then self._logoTex:Show()
-        else self._logoTex:Hide() end
-    end
-    if self._logoFallback then self._logoFallback:Hide() end
+    if self._logoTex then self._logoTex:SetShown(visible) end
 end
 
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
 
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
         outerName = "ArcadiaNexus_LOA_Container",
-        designW   = 600,
-        designH   = 498,
+        designW   = CFG.canvas_w,
+        designH   = CFG.canvas_h,
     })
     local f = viewport.outer
     f:Hide()
     self.frame = f
     self._canvas = viewport.canvas
-    if _G.ArcadiaNexus then _G.ArcadiaNexus._loaContainer = f end
+    ArcadiaNexus._loaContainer = f
 
-    f:SetScript("OnShow", function()
-        R:_EnsureBuilt()
-        R:_UpdateAssetWarning()
-        R:RefreshDevPosOverlay()
-        local Npc = ArcadiaNexus.LOA_NpcData
-        if Npc then Npc:WarmupCache() end
-    end)
-
+    f:SetScript("OnShow", function() R:_EnsureBuilt() end)
     f:SetScript("OnHide", function()
         ArcadiaNexus.GameSession:HandleRendererHide("LOA", ArcadiaNexus.LOA_Engine, function(E)
             if E.activeGame then
@@ -240,325 +163,305 @@ end
 
 function R:_CreateFieldFrame()
     if self._fieldFrame then return end
-    local pf = CreateFrame("Frame", nil, self._canvas)
-    pf:SetSize(CFG.field_w, CFG.field_h)
-    pf:SetPoint("CENTER", self._canvas, "CENTER", CFG.field_ofs_x, CFG.field_ofs_y)
-    self._fieldFrame = pf
-end
+    local field = CreateFrame("Frame", nil, self._canvas)
+    field:SetSize(CFG.field_w, CFG.field_h)
+    field:SetPoint("TOPLEFT", self._canvas, "TOPLEFT", CFG.field_x, -CFG.field_y)
+    self._fieldFrame = field
 
-function R:_CreateBackground()
-    if self._bgFallback then return end
-    local pf = self._fieldFrame
-    if not pf then return end
+    -- Vorab laden: einmal verdeckt hinter der deckenden Theke, so wartet kein Wechsel auf eine Datei.
+    for _, name in ipairs(PRELOAD) do
+        local tex = Art(field, "BACKGROUND", name, -8)
+        tex:SetSize(64, 64)
+        tex:SetPoint("CENTER", field, "CENTER", 0, 0)
+    end
+    Art(field, "BACKGROUND", "loa_table", 0):SetAllPoints(field)
 
-    local fallback = pf:CreateTexture(nil, "BACKGROUND", nil, -2)
-    fallback:SetTexture("Interface\\Buttons\\WHITE8X8")
-    fallback:SetSize(CFG.bg_w, CFG.bg_h)
-    fallback:SetPoint("CENTER", pf, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    fallback:SetVertexColor(0.14, 0.11, 0.08, 1)
-    fallback:Show()
-    self._bgFallback = fallback
+    self._logoTex = ArcadiaNexus.UI.CreateGameLogo(field, LOGO, {
+        w = CFG.logo_w, h = CFG.logo_h, x = CFG.logo_x - CFG.field_w / 2, y = CFG.field_h / 2 - CFG.logo_y,
+    })
 
-    local tex2 = self._canvas:CreateTexture(nil, "BACKGROUND", nil, -8)
-    tex2:SetTexture(LOA_ASSETS.background2)
-    tex2:SetSize(CFG.bg2_w, CFG.bg2_h)
-    tex2:SetPoint("CENTER", self._canvas, "CENTER", CFG.bg2_ofs_x, CFG.bg2_ofs_y)
-    tex2:SetAlpha(CFG.bg2_alpha)
-    tex2:Show()
-    self._bg2Tex = tex2
-
-    local tex = pf:CreateTexture(nil, "ARTWORK", nil, 0)
-    tex:SetTexture(LOA_ASSETS.background)
-    tex:SetSize(CFG.bg_w, CFG.bg_h)
-    tex:SetPoint("CENTER", pf, "CENTER", CFG.bg_ofs_x, CFG.bg_ofs_y)
-    tex:SetAlpha(CFG.bg_alpha)
-    self._bgTex = tex
-end
-
-function R:_CreateBorder()
-    if self._borderFrame then return end
-    local pf = self._fieldFrame
-    if not pf then return end
-
-    local borderFrame = CreateFrame("Frame", nil, self._canvas)
-    borderFrame:SetSize(CFG.border_w, CFG.border_h)
-    borderFrame:SetPoint("CENTER", pf, "CENTER", CFG.border_ofs_x, CFG.border_ofs_y)
-    borderFrame:SetFrameLevel(pf:GetFrameLevel() + 20)
-
-    local tex = borderFrame:CreateTexture(nil, "OVERLAY", nil, 1)
-    tex:SetTexture(LOA_ASSETS.border)
-    tex:SetAllPoints(borderFrame)
-    tex:SetAlpha(CFG.border_alpha)
-
-    self._borderFrame = borderFrame
-    self._borderTex   = tex
-end
-
-function R:_CreateLogo()
-    if self._logoTex or self._logoFallback then return end
-    local parent = self._canvas
-    if not parent then return end
-
-    local fallback = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    fallback:SetPoint("CENTER", parent, "CENTER", CFG.logo_x, CFG.logo_y)
-    fallback:SetText("|cffffd700Ludo of Azeroth|r")
-    fallback:Hide()
-    self._logoFallback = fallback
-
-    local UI = ArcadiaNexus.UI
-    if UI and UI.CreateGameLogo then
-        self._logoTex = UI.CreateGameLogo(
-            parent,
-            LOA_ASSETS.logo,
-            {
-                w     = CFG.logo_w,
-                h     = CFG.logo_h,
-                x     = CFG.logo_x,
-                y     = CFG.logo_y,
-                alpha = CFG.logo_alpha,
-            }
-        )
+    -- Namen der Völker auf den Schildchen über und unter den Häusern
+    local Pos, board = ArcadiaNexus.LOA_Positions, ArcadiaNexus.LOA_Board
+    for color = 1, 4 do
+        local a, b = Pos:GetBase(color, 1), Pos:GetBase(color, 2)
+        local fs = Label(field, 12, Theme().text[color])
+        fs:SetPoint("CENTER", field, "TOPLEFT", (a.x + b.x) / 2, -Pos:Cell(1, color <= 2 and 1 or 11).y)
+        fs:SetText(board:GetFactionName(color))
     end
 end
 
-function R:_CreatePlayLayer()
-    if self._playLayer then return end
-    local layer = CreateFrame("Frame", nil, self._fieldFrame)
-    layer:SetAllPoints(self._fieldFrame)
-    layer:SetFrameLevel(self._fieldFrame:GetFrameLevel() + 5)
+--- 72 Felder. Start-, Ziel- und Hausfelder sind grau gemalt und werden in der Volksfarbe getönt.
+function R:_CreateBoard()
+    if self._boardLayer then return end
+    local field = self._fieldFrame
+    local board = CreateFrame("Frame", nil, field)
+    board:SetAllPoints(field)
+    board:SetFrameLevel(field:GetFrameLevel() + 1)
+    self._boardLayer = board
+
+    local Pos, tints = ArcadiaNexus.LOA_Positions, Theme().fields
+    self._discs = {}
+    local function Disc(name, pos, color)
+        local tex = Art(board, "BACKGROUND", name)
+        tex:SetSize(CFG.disc, CFG.disc)
+        tex:SetPoint("CENTER", board, "TOPLEFT", pos.x, -pos.y)
+        if color then tex:SetVertexColor(tints[color][1], tints[color][2], tints[color][3]) end
+        self._discs[#self._discs + 1] = tex
+        return tex
+    end
+
+    local startOf = {}
+    for color, index in ipairs(START) do startOf[index] = color end
+    for i = 1, 40 do
+        local color, pos = startOf[i], Pos:GetMain(i)
+        local tex = Disc(color and "loa_field_start" or "loa_field", pos, color)
+        if color then                      -- Der gemalte Pfeil zeigt nach oben, im Spiel in Laufrichtung.
+            local ahead = Pos:GetMain(i % 40 + 1)
+            tex:SetRotation(math.atan2(pos.x - ahead.x, pos.y - ahead.y))
+        end
+    end
+    for color = 1, 4 do
+        for slot = 1, 4 do
+            Disc("loa_field_goal", Pos:GetHome(color, slot), color)
+            Disc("loa_field_house", Pos:GetBase(color, slot), color)
+        end
+    end
+
+    local layer = CreateFrame("Frame", nil, board)
+    layer:SetAllPoints(board)
+    layer:SetFrameLevel(board:GetFrameLevel() + 1)
     self._playLayer = layer
+
+    -- Staub und Schein liegen über allen Figuren
+    local fx = CreateFrame("Frame", nil, layer)
+    fx:SetAllPoints(layer)
+    fx:SetFrameLevel(layer:GetFrameLevel() + 40)
+    self._fxFrame = fx
+    self._fx = {}
+    for kind, name in pairs({ dust = "loa_fx_dust", glow = "loa_fx_glow" }) do
+        local holder = CreateFrame("Frame", nil, fx)
+        holder:SetSize(CFG[kind], CFG[kind])
+        holder:EnableMouse(false)
+        holder:Hide()
+        holder.tex = Art(holder, "ARTWORK", name)
+        holder.tex:SetPoint("CENTER", holder, "CENTER", 0, 0)
+        self._fx[kind] = holder
+    end
+    self._fx.glow.tex:SetBlendMode("ADD")
 end
 
 function R:_CreatePiecePool()
     if #self._pieceModels > 0 then return end
     local layer = self._playLayer
-    for i = 1, CFG.max_piece_models do
-        local model = CreateFrame("PlayerModel", nil, layer)
-        model:SetSize(CFG.piece_model_w, CFG.piece_model_h)
-        model:SetFrameLevel(layer:GetFrameLevel() + 2)
-        model:EnableMouse(false)
-        if model.SetKeepModelOnHide then model:SetKeepModelOnHide(true) end
-        model:Hide()
-        self._pieceModels[i] = model
+    for i = 1, CFG.max_pieces do
+        local piece = CreateFrame("Frame", nil, layer)
+        piece:EnableMouse(false)
+        piece:Hide()
+        piece.ring = Art(piece, "BACKGROUND", "loa_ring")
+        piece.ring:SetPoint("CENTER", piece, "CENTER", 0, 0)
+        piece.ring:Hide()
+        piece.art = Art(piece, "ARTWORK")
+        self._pieceModels[i] = piece
 
         local hit = CreateFrame("Button", nil, layer)
-        hit:SetSize(CFG.hit_size, CFG.hit_size)
-        hit:SetFrameLevel(layer:GetFrameLevel() + 4)
-        hit:Hide()
-        hit.pieceIdx = nil
         hit:EnableMouse(true)
-        local hl = hit:CreateTexture(nil, "OVERLAY")
-        hl:SetAllPoints()
-        hl:SetTexture("Interface\\Buttons\\WHITE8X8")
-        hl:SetVertexColor(1, 1, 0.3, 0.45)
-        hl:Hide()
-        hit.hl = hl
+        hit:Hide()
+        hit.hl = piece.ring                -- Marke für den Gamepad-Fokus: sichtbar = ziehbar
         self._pieceHitBtns[i] = hit
     end
 end
 
 function R:_CreateDiceButton()
-    if self._diceFrame then return end
-    local layer = self._playLayer
-    local Dice  = ArcadiaNexus.LOA_Dice
-
-    local btn = CreateFrame("Button", nil, layer)
-    btn:SetSize(CFG.dice_w, CFG.dice_h)
-    btn:SetFrameLevel(layer:GetFrameLevel() + 6)
+    if self._diceBtn then return end
+    local field = self._fieldFrame
+    local btn = CreateFrame("Button", nil, field)
+    btn:SetSize(CFG.dice, CFG.dice)
+    btn:SetFrameLevel(field:GetFrameLevel() + 3)
+    self:PositionAtFrame(btn, ArcadiaNexus.LOA_Positions:GetDice())
     btn:Hide()
 
-    local hl = btn:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints()
-    hl:SetTexture("Interface\\Buttons\\WHITE8X8")
-    hl:SetVertexColor(1, 1, 0.4, 0.35)
+    -- Goldener Schein: Der Würfel wartet auf dich.
+    local glow = Art(btn, "BACKGROUND", "loa_fx_glow")
+    glow:SetSize(CFG.dice_glow, CFG.dice_glow)
+    glow:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    glow:SetBlendMode("ADD")
+    glow:SetVertexColor(1, 0.72, 0.28)
+    glow:SetAlpha(0.55)
+    glow:Hide()
+    self._diceGlow = glow
 
-    btn:SetScript("OnClick", function()
-        ArcadiaNexus.LOA_Engine:HandleRollClick()
-    end)
+    local tex = Art(btn, "ARTWORK")
+    tex:SetSize(CFG.dice, CFG.dice)
+    tex:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    self._diceTex = tex
 
-    -- Keep the hit target compact while allowing the non-interactive 3D
-    -- viewport to extend beyond it.
-    btn:SetClipsChildren(false)
-
-    local scene
-    local ok, created = pcall(CreateFrame, "ModelScene", nil, btn, "ModelSceneFrameTemplate")
-    scene = ok and created or CreateFrame("ModelScene", nil, btn)
-    scene:SetSize(CFG.dice_scene_size, CFG.dice_scene_size)
-    scene:SetPoint("CENTER", btn, "CENTER")
-    scene:SetFrameLevel(btn:GetFrameLevel() + 1)
-    scene:EnableMouse(false)
-    scene:Hide()
-
-    local iconLayer = CreateFrame("Frame", nil, btn)
-    iconLayer:SetSize(CFG.dice_icon_size, CFG.dice_icon_size)
-    iconLayer:SetPoint("CENTER")
-    iconLayer:SetFrameLevel(btn:GetFrameLevel() + 5)
-
-    local icon = iconLayer:CreateTexture(nil, "ARTWORK")
-    icon:SetAllPoints(iconLayer)
-    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    if Dice then
-        Dice:ShowIcon(icon, ArcadiaNexus.LOA_Themes:GetTheme(), 1)
-    else
-        icon:SetTexture("Interface\\Icons\\Ability_Rogue_RollTheBones")
-        icon:Show()
-    end
-
-    -- Eigene Ebene über der 2D-Würfeltextur, sonst überdeckt das Icon die Zahl.
-    local resultLayer = CreateFrame("Frame", nil, btn)
-    resultLayer:SetAllPoints(btn)
-    resultLayer:SetFrameLevel(btn:GetFrameLevel() + 10)
-    resultLayer:EnableMouse(false)
-
-    local resultFS = resultLayer:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    resultFS:SetPoint("CENTER", btn, "CENTER", 0, 2)
-    resultFS:SetDrawLayer("OVERLAY", 7)
-    local fontPath = resultFS:GetFont()
-    resultFS:SetFont(fontPath, CFG.dice_result_font, "OUTLINE")
-    resultFS:SetTextColor(1, 0.88, 0.15)
-    resultFS:SetShadowOffset(2, -2)
-    resultFS:Hide()
-
-    self._diceFrame    = btn
-    self._diceBtn      = btn
-    self._diceScene    = scene
-    self._diceActor    = nil
-    self._diceIcon     = icon
-    self._diceResultFS = resultFS
+    btn:SetScript("OnClick", function() ArcadiaNexus.LOA_Engine:HandleRollClick() end)
+    btn:SetScript("OnEnter", function() glow:SetAlpha(0.9) end)
+    btn:SetScript("OnLeave", function() glow:SetAlpha(0.55) end)
+    self._diceBtn = btn
 end
 
-function R:_CreateDebugOverlay()
-    if self._debugOverlay then return end
-    local pf = self._fieldFrame
-    local ov = CreateFrame("Button", nil, pf)
-    ov:SetAllPoints(pf)
-    ov:SetFrameLevel(pf:GetFrameLevel() + 100)
-    ov:EnableMouse(true)
-    ov:Hide()
-    ov:RegisterForClicks("AnyUp")
-    ov:SetScript("OnClick", function()
-        local Dbg = ArcadiaNexus.LOA_Debug
-        if Dbg and Dbg.active then
-            Dbg:OnFieldClick(pf)
-        end
-    end)
-    self._debugOverlay = ov
+--- Die Schilder sind in der Theke gemalt, hier kommen nur Schrift und kleine Figuren darauf.
+function R:_CreateSigns()
+    if self._signs then return end
+    local field = self._fieldFrame
+    local signs = CreateFrame("Frame", nil, field)
+    signs:SetAllPoints(field)
+    signs:SetFrameLevel(field:GetFrameLevel() + 2)
+    signs:Hide()
+    self._signs = signs
+
+    local cream = { 0.94, 0.88, 0.75 }
+    local function Line(size, y)
+        local fs = Label(signs, size, cream)
+        fs:SetPoint("CENTER", signs, "TOPLEFT", CFG.side_x, -y)
+        return fs
+    end
+    self._whoFS     = Line(13, CFG.turn_y1)
+    self._factionFS = Line(13, CFG.turn_y2)
+    self._triesFS   = Line(11, CFG.tries_y1)
+    self._sixesFS   = Line(11, CFG.tries_y2)
+
+    self._scoreRows = {}
+    for i = 1, 4 do
+        local icon = Art(signs, "ARTWORK")
+        icon:SetSize(CFG.score_icon, CFG.score_icon)
+        self._scoreRows[i] = { icon = icon, fs = Label(signs, 14) }
+    end
 end
 
-function R:SetDebugOverlay(enabled)
-    if self._debugOverlay then
-        if enabled then
-            self._debugOverlay:Show()
-            self:_SetBoardVisible(true)
-        else
-            self._debugOverlay:Hide()
-            if self.state == "IDLE" and not self:_IsDevPosOverlayActive() then
-                self:_SetBoardVisible(false)
-            end
-        end
-    end
-    self:RefreshDevPosOverlay()
+--- Gemalter Rahmen aus lackiertem Spielzeugholz, darin die Kopfzeile.
+function R:_CreateBorder()
+    if self._borderFrame then return end
+    local canvas = self._canvas
+    local bf = CreateFrame("Frame", nil, canvas)
+    bf:SetSize(CFG.frame_w, CFG.frame_h)
+    bf:SetPoint("CENTER", canvas, "CENTER", 0, 0)
+    bf:SetFrameLevel(self._fxFrame:GetFrameLevel() + 5)
+    self._borderFrame = bf
+
+    Art(bf, "ARTWORK", "loa_frame"):SetAllPoints(bf)
+
+    self._headFS = Label(bf, 15, { 0.94, 0.88, 0.75 })
+    self._headFS:SetPoint("CENTER", canvas, "CENTER", 0, CFG.head_y)
+    self._headFS:SetWidth(CFG.field_w)
 end
 
 -- ============================================================
--- DevMode – Positions-Overlay (Arcadia Settings)
+-- SPIELZEUGMACHERIN
 -- ============================================================
-local WHITE8X8 = "Interface\\Buttons\\WHITE8X8"
-
-function R:_IsDevPosOverlayActive()
-    return ArcadiaNexus.IsDevMode and ArcadiaNexus.IsDevMode() == true
+function R:_CreateHost()
+    if self._hostFrame then return end
+    local field = self._fieldFrame
+    local f = CreateFrame("Frame", nil, field)
+    f:SetSize(CFG.host, CFG.host)
+    f:SetPoint("BOTTOM", field, "TOPLEFT", CFG.side_x, -CFG.host_y)
+    f:SetFrameLevel(field:GetFrameLevel() + 2)
+    self._hostFrame = f
+    self._host = Art(f, "ARTWORK")
+    self._host:SetPoint("BOTTOM", f, "BOTTOM", 0, 0)
+    self._host:SetSize(CFG.host, CFG.host)
+    self:_UpdateMood()
 end
 
-function R:_CreateDevPosLayer()
-    if self._devPosLayer then return end
-    local pf = self._fieldFrame
-    if not pf then return end
-    local layer = CreateFrame("Frame", nil, pf)
-    layer:SetAllPoints(pf)
-    layer:SetFrameLevel(pf:GetFrameLevel() + 40)
-    layer:EnableMouse(false)
-    layer:Hide()
-    self._devPosLayer = layer
-    self._devPosMarkers = {}
+--- Ausgang der Partie vor kurzer Regung, sonst gemütlich.
+function R:_UpdateMood()
+    local mood = self._endMood or self._reaction or "calm"
+    if mood == self._mood then return end
+    self._mood = mood
+    SetArt(self._host, "loa_host_" .. mood)
 end
 
-function R:_AcquireDevMarker()
-    local pool = self._devPosMarkers
-    for i = 1, #pool do
-        local m = pool[i]
-        if not m._inUse then
-            m._inUse = true
-            return m
-        end
+function R:_React(mood)
+    _moodGuard:Cancel()
+    self._reaction = mood
+    self:_UpdateMood()
+    _moodGuard:After(CFG.mood_t, function()
+        R._reaction = nil
+        R:_UpdateMood()
+    end)
+end
+
+function R:_ResetMood()
+    _moodGuard:Cancel()
+    self._endMood, self._reaction = nil, nil
+    self:_UpdateMood()
+end
+
+--- Atmen in der Startansicht: Das Bild hängt an der Unterkante, darum bleibt die Tischkante stehen.
+function R:_SetBreath(on)
+    ArcadiaNexus.GameLoop.StopAnimation(self._hostFrame)
+    self._host:SetHeight(CFG.host)
+    if not on then return end
+    local t = 0
+    ArcadiaNexus.GameLoop.Animate(self._hostFrame, function(dt)
+        t = (t + dt) % CFG.breath_t
+        self._host:SetHeight(CFG.host * (1 + CFG.breath * (1 - math.cos(t / CFG.breath_t * 2 * math.pi)) / 2))
+    end)
+end
+
+-- ============================================================
+-- STAUB UND SCHEIN – laufen neben den Schritten, sperren nichts
+-- ============================================================
+function R:_PlayFx(kind, pos, color)
+    local holder, size, dur = self._fx[kind], CFG[kind], CFG[kind .. "_t"]
+    self:PositionAtFrame(holder, { x = pos.x, y = pos.y - CFG.lift })
+    if color then holder.tex:SetVertexColor(color[1], color[2], color[3]) end
+    local t = 0
+    local function Draw()
+        local u = math.min(1, t / dur)
+        local s = size * (0.45 + 0.55 * math.sin(u * math.pi / 2))
+        holder.tex:SetSize(s, s)
+        holder:SetAlpha(u < 0.35 and 1 or (1 - u) / 0.65)
     end
-
-    local m = CreateFrame("Frame", nil, self._devPosLayer)
-    m:SetSize(CFG.dev_mark_size, CFG.dev_mark_size)
-    m:EnableMouse(false)
-
-    local tex = m:CreateTexture(nil, "OVERLAY")
-    tex:SetAllPoints()
-    tex:SetTexture(WHITE8X8)
-    m.tex = tex
-
-    m._inUse = true
-    pool[#pool + 1] = m
-    return m
+    Draw()
+    holder:Show()
+    ArcadiaNexus.GameLoop.Animate(holder, function(dt)
+        t = t + dt
+        Draw()
+        if t >= dur then holder:Hide(); return false end
+    end)
 end
 
-function R:_PlaceDevMarker(pos, r, g, b, a)
-    if not pos then return end
-    local m = self:_AcquireDevMarker()
-    m:ClearAllPoints()
-    m:SetPoint("CENTER", self._fieldFrame, "TOPLEFT", pos.x, -pos.y)
-    m.tex:SetVertexColor(r, g, b, a or 0.85)
-    m:Show()
+function R:_StopFx()
+    for _, holder in pairs(self._fx) do
+        ArcadiaNexus.GameLoop.StopAnimation(holder)
+        holder:Hide()
+    end
 end
 
-function R:RefreshDevPosOverlay()
-    self:_CreateDevPosLayer()
-    if not self._devPosLayer then return end
-
-    local pool = self._devPosMarkers
-    for i = 1, #pool do
-        pool[i]._inUse = false
-        pool[i]:Hide()
-    end
-
-    if not self:_IsDevPosOverlayActive() then
-        self._devPosLayer:Hide()
-        return
-    end
-
+-- ============================================================
+-- DEV-LESESCHNITTSTELLE (PLAN_DEVMODE Schritt 6)
+-- Das Positions-Overlay liegt im Dev-Addon (ArcadiaNexusEditors/Dev/LudoOverlay.lua) und liest nur hierüber.
+-- Vertrag (bleibt bei Umbauten stabil, Test _tools/tests/ludo_renderer.lua):
+--   R:DevView() → nil ohne Spielfeld oder Positionstabelle, sonst
+--   { field = Spielfeld-Frame, state = "IDLE"|…, colors = { [1..4] = {r,g,b} },
+--     points = { { kind = "main"|"home"|"base"|"dice", color = 1..4|nil, index = n|nil, x, y }, … } }
+--   x/y in Spielfeld-Koordinaten (TOPLEFT, y nach unten). Jeder Aufruf liefert neue Tabellen.
+--   Für Brett/Logo im Leerlauf nutzt das Overlay R:_SetBoardVisible(bool) und R:_SetLogoVisible(bool).
+-- ============================================================
+function R:DevView()
     local Pos = ArcadiaNexus.LOA_Positions
-    if not Pos then
-        self._devPosLayer:Hide()
-        return
+    if not self._fieldFrame or not Pos then return nil end
+    local view = { field = self._fieldFrame, state = self.state, colors = {}, points = {} }
+    local function add(kind, color, index, pos)
+        if pos then
+            view.points[#view.points + 1] = { kind = kind, color = color, index = index, x = pos.x, y = pos.y }
+        end
     end
-
-    self._devPosLayer:Show()
-    if self._fieldFrame then
-        self:_SetBoardVisible(true)
-    end
-    if self.state == "IDLE" then
-        self:_SetLogoVisible(false)
-    end
-
-    for i = 1, 40 do
-        self:_PlaceDevMarker(Pos:GetMain(i), 0.25, 0.95, 1.0, 0.9)
-    end
-
+    for i = 1, 40 do add("main", nil, i, Pos:GetMain(i)) end
     local theme = ArcadiaNexus.LOA_Themes and ArcadiaNexus.LOA_Themes:GetTheme()
     local colors = theme and theme.colors
     for c = 1, 4 do
         local col = colors and colors[c] or { 1, 1, 1 }
+        view.colors[c] = { col[1], col[2], col[3] }
         for s = 1, 4 do
-            self:_PlaceDevMarker(Pos:GetHome(c, s), col[1], col[2], col[3], 0.95)
-            self:_PlaceDevMarker(Pos:GetBase(c, s), col[1], col[2], col[3], 0.55)
+            add("home", c, s, Pos:GetHome(c, s))
+            add("base", c, s, Pos:GetBase(c, s))
         end
     end
-
-    self:_PlaceDevMarker(Pos:GetDice(), 1.0, 0.35, 1.0, 0.95)
+    add("dice", nil, nil, Pos:GetDice())
+    return view
 end
 
 -- ============================================================
@@ -577,163 +480,119 @@ function R:_PieceSlot(playerID, pieceIdx)
     return (tonumber(playerID) - 1) * 4 + pieceIdx
 end
 
-function R:_StackOffsetX(index, count)
-    if count <= 1 then return 0 end
-    return (index - (count + 1) / 2) * CFG.stack_gap_x
+--- Lage und Größe aller Figuren. Wer weiter unten steht, liegt vorn.
+function R:_Layout(game)
+    local Pos = ArcadiaNexus.LOA_Positions
+    local list, groups, bySlot = {}, {}, {}
+    for playerID = 1, game.playerCount or 2 do
+        local player = game.players[playerID]
+        for pieceIdx, piece in ipairs(player and player.pieces or {}) do
+            local pos = Pos:GetPixelPos(player.colorIdx, piece.relPos, pieceIdx)
+            if pos then
+                local item = { slot = self:_PieceSlot(playerID, pieceIdx), pieceIdx = pieceIdx, playerID = player.id,
+                    color = player.colorIdx, pos = pos }
+                local key = item.color .. ":" .. pos.x .. ":" .. pos.y
+                groups[key] = groups[key] or {}
+                table.insert(groups[key], item)
+                list[#list + 1] = item
+                bySlot[item.slot] = item
+            end
+        end
+    end
+    for _, group in pairs(groups) do
+        local stack = STACK[#group]
+        for i, item in ipairs(group) do
+            item.x, item.y = item.pos.x + stack[i][1], item.pos.y - CFG.lift + stack[i][2]
+            item.size, item.hit_w, item.hit_h = stack.size, stack.hit_w, stack.hit_h
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.y ~= b.y then return a.y < b.y end
+        return a.slot < b.slot
+    end)
+    return list, bySlot
+end
+
+function R:_PlacePiece(slot, x, y, size)
+    local piece = self._pieceModels[slot]
+    if piece._size ~= size then
+        piece._size = size
+        piece:SetSize(size, size)
+        piece.art:SetSize(size, size)
+        piece.ring:SetSize(size * CFG.ring, size * CFG.ring)
+    end
+    local pos = { x = x, y = y }
+    self:PositionAtFrame(piece, pos)
+    self:PositionAtFrame(self._pieceHitBtns[slot], pos)
+end
+
+function R:_SetRaised(slot, raised)
+    local piece = self._pieceModels[slot]
+    piece.ring:SetShown(raised)
+    piece.art:ClearAllPoints()
+    piece.art:SetPoint("CENTER", piece, "CENTER", 0, raised and CFG.raise or 0)
 end
 
 function R:RenderAllPieces(game)
     if not game then return end
-    local Npc = ArcadiaNexus.LOA_NpcData
-    local Positions = ArcadiaNexus.LOA_Positions
-    local activeSlots = {}
-    local placed = {}
-
-    local playerCount = game.playerCount or 2
-    for playerID = 1, playerCount do
-        local player = game.players[playerID]
-        if player then
-            for pieceIdx, piece in ipairs(player.pieces) do
-                local slot = self:_PieceSlot(playerID, pieceIdx)
-                local model = self._pieceModels[slot]
-                local hit   = self._pieceHitBtns[slot]
-                if not model or not hit then break end
-
-                local pos = Positions:GetPixelPos(player.colorIdx, piece.relPos, pieceIdx)
-                if not pos then
-                    if model:IsShown() then model:Hide() end
-                    if hit:IsShown() then hit:Hide() end
-                else
-                    activeSlots[slot] = true
-                    hit.pieceIdx = pieceIdx
-                    hit.playerID = player.id
-                    placed[#placed + 1] = {
-                        slot  = slot,
-                        model = model,
-                        hit   = hit,
-                        pos   = pos,
-                        color = player.colorIdx,
-                    }
-                end
-            end
+    local list, bySlot = self:_Layout(game)
+    local base = self._playLayer:GetFrameLevel()
+    for rank, item in ipairs(list) do
+        local piece, hit = self._pieceModels[item.slot], self._pieceHitBtns[item.slot]
+        hit.pieceIdx, hit.playerID = item.pieceIdx, item.playerID
+        hit:SetSize(item.hit_w, item.hit_h)
+        self:_PlacePiece(item.slot, item.x, item.y, item.size)
+        if piece._color ~= item.color then
+            piece._color = item.color
+            SetArt(piece.art, "loa_piece_" .. item.color)
         end
+        self:_SetRaised(item.slot, piece.ring:IsShown())
+        piece:SetFrameLevel(base + rank)
+        hit:SetFrameLevel(base + 20 + rank)
+        piece:Show()
+        hit:Show()
     end
-
-    local groups = {}
-    local groupOrder = {}
-    for _, item in ipairs(placed) do
-        local key = string.format("%d:%d:%d", item.color, item.pos.x, item.pos.y)
-        if not groups[key] then
-            groups[key] = {}
-            groupOrder[#groupOrder + 1] = key
-        end
-        groups[key][#groups[key] + 1] = item
-    end
-
-    local layer = self._playLayer
-    local baseModelLevel = layer and (layer:GetFrameLevel() + 2) or 2
-    local baseHitLevel   = layer and (layer:GetFrameLevel() + 4) or 4
-
-    for _, key in ipairs(groupOrder) do
-        local group = groups[key]
-        local count = #group
-        for i, item in ipairs(group) do
-            local drawPos = item.pos
-            if count > 1 then
-                drawPos = {
-                    x = item.pos.x + self:_StackOffsetX(i, count),
-                    y = item.pos.y,
-                }
-            end
-            self:PositionAtFrame(item.model, drawPos)
-            self:PositionAtFrame(item.hit, drawPos)
-            item.model:SetFrameLevel(baseModelLevel + i)
-            item.hit:SetFrameLevel(baseHitLevel + i)
-
-            if Npc:ApplyModel(item.model, item.color) then
-                Npc:PlayAnim(item.model, "idle")
-                if not item.model:IsShown() then item.model:Show() end
-            elseif item.model:IsShown() then
-                item.model:Hide()
-            end
-            if not item.hit:IsShown() then item.hit:Show() end
-        end
-    end
-
-    for slot = 1, CFG.max_piece_models do
-        if not activeSlots[slot] then
-            local model = self._pieceModels[slot]
-            local hit   = self._pieceHitBtns[slot]
-            if model and model:IsShown() then model:Hide() end
-            if hit and hit:IsShown() then hit:Hide() end
+    for slot = 1, CFG.max_pieces do
+        if not bySlot[slot] then
+            self._pieceModels[slot]:Hide()
+            self._pieceHitBtns[slot]:Hide()
         end
     end
 end
 
-function R:PositionDice(game)
-    local btn = self._diceFrame or self._diceBtn
-    if not btn then return end
-    local Pos  = ArcadiaNexus.LOA_Positions
-    local Dice = ArcadiaNexus.LOA_Dice
-    local pos  = Pos:GetDice() or { x = CFG.bg_w / 2, y = CFG.bg_h / 2 }
-    self:PositionAtFrame(btn, pos)
-
-    local theme = ArcadiaNexus.LOA_Themes:GetTheme()
-    if Dice and not Dice:IsRolling() then
-        Dice:ShowIdle(self._diceScene, self._diceResultFS, self._diceIcon, theme, game)
-    end
-    btn:Show()
-
-    if Dice and not Dice._modelVerified and not Dice._warmingUp then
-        local E=ArcadiaNexus.LOA_Engine
-        local sid=E._sessionId
-        Dice:Warmup(self._diceScene, function(ok, actor)
-            if self._game~=game or not ArcadiaNexus.GameSession:IsSession(E,sid) then return end
-            if ok then self._diceActor = actor end
-            if not Dice:IsRolling() then
-                Dice:ShowIdle(self._diceScene, self._diceResultFS, self._diceIcon, theme, game)
-            end
-        end)
-    end
+--- Anklickbar ist der Würfel nur, wenn du würfeln darfst; dann leuchtet er.
+function R:_SetDiceReady(ready)
+    self._diceBtn:EnableMouse(ready)
+    self._diceGlow:SetShown(ready)
 end
 
 function R:ShowValidMoveHighlights(game)
     self:ClearHighlights()
-    if not game or game.phase~="move" or game.pending or game.current~=game.humanID then return end
-
-    local Logic  = ArcadiaNexus.LOA_Logic
-    local moves  = Logic:GetValidMoves(game)
-    local player = game.players[game.current]
-
-    for _, move in ipairs(moves) do
-        for _, hit in ipairs(self._pieceHitBtns) do
-            if hit:IsShown() and hit.pieceIdx == move.pieceIdx
-                    and hit.playerID == game.current then
-                if hit.hl then
-                    hit.hl:Show()
-                    self._highlights[#self._highlights+1] = hit.hl
-                end
-                local idx = move.pieceIdx
-                hit:SetScript("OnClick", function()
-                    ArcadiaNexus.LOA_Engine:HandlePieceClick(idx)
-                end)
-                hit:SetScript("OnEnter",function() self:ShowTarget(game,idx) end)
-                hit:SetScript("OnLeave",function() self:_HideTarget() end)
-            end
-        end
+    if not game or game.phase ~= "move" or game.pending or game.current ~= game.humanID then return end
+    for _, move in ipairs(ArcadiaNexus.LOA_Logic:GetValidMoves(game)) do
+        local idx = move.pieceIdx
+        local slot = self:_PieceSlot(game.current, idx)
+        local hit = self._pieceHitBtns[slot]
+        self:_SetRaised(slot, true)
+        self._highlights[#self._highlights + 1] = slot
+        hit:SetScript("OnClick", function() ArcadiaNexus.LOA_Engine:HandlePieceClick(idx) end)
+        hit:SetScript("OnEnter", function() self:ShowTarget(game, idx) end)
+        hit:SetScript("OnLeave", function()
+            self:_HideTarget()
+            self:UpdateStatus(game)
+        end)
     end
 end
 
 function R:ClearHighlights()
-    for _, hl in ipairs(self._highlights) do
-        if hl then hl:Hide() end
+    for _, slot in ipairs(self._highlights) do
+        self:_SetRaised(slot, false)
+        local hit = self._pieceHitBtns[slot]
+        hit:SetScript("OnClick", nil)
+        hit:SetScript("OnEnter", nil)
+        hit:SetScript("OnLeave", nil)
     end
     self._highlights = {}
-    for _, hit in ipairs(self._pieceHitBtns) do
-        if hit.hl then hit.hl:Hide() end
-        hit:SetScript("OnClick", nil)
-        hit:SetScript("OnEnter",nil); hit:SetScript("OnLeave",nil)
-    end
     self:_HideTarget()
 end
 
@@ -742,112 +601,138 @@ function R:_HideTarget()
     if self._target then self._target:Hide() end
 end
 
-function R:ShowTarget(game,index)
-    local player=game.players[game.current]; local piece=player.pieces[index]
-    local dest=piece.relPos==0 and 1 or piece.relPos+game.dice
+--- Pfeil auf dem Zielfeld; würde dort ein Gegner geschlagen, ist er rot und gezackt.
+function R:ShowTarget(game, index)
+    local player = game.players[game.current]
+    local piece = player.pieces[index]
+    local dest = piece.relPos == 0 and 1 or piece.relPos + game.dice
     if not self._target then
-        local frame=CreateFrame("Frame",nil,self._playLayer)
-        frame:SetSize(40,40)
+        local frame = CreateFrame("Frame", nil, self._playLayer)
+        frame:SetSize(CFG.arrow, CFG.arrow)
         frame:EnableMouse(false)
-        frame:SetFrameLevel(self._playLayer:GetFrameLevel()+6)
-        local tex=frame:CreateTexture(nil,"OVERLAY")
-        tex:SetAllPoints(frame)
-        -- Same chevron as the hub headers. SetRotation(pi) points it down.
-        tex:SetTexture("Interface\\Buttons\\Arrow-Up-Up")
-        tex:SetVertexColor(1, 0.12, 0.08, 1)
-        tex:SetRotation(math.pi)
-        self._target=frame
-        self._targetTex=tex
+        frame:SetFrameLevel(self._playLayer:GetFrameLevel() + 38)
+        self._target = frame
+        self._targetTex = Art(frame, "ARTWORK")
+        self._targetTex:SetAllPoints(frame)
+        self._targetBob = ArcadiaNexus.GameLoop.Create(nil, self.frame)
     end
-    self:PositionAtFrame(self._target,ArcadiaNexus.LOA_Positions:GetPixelPos(player.colorIdx,dest,index))
-    local capture=ArcadiaNexus.LOA_Logic:WouldCapture(game,player,index,dest)
+    local capture = ArcadiaNexus.LOA_Logic:WouldCapture(game, player, index, dest)
+    SetArt(self._targetTex, capture and "loa_arrow_hit" or "loa_arrow")
+    local pos = ArcadiaNexus.LOA_Positions:GetPixelPos(player.colorIdx, dest, index)
+    local y = math.max(CFG.arrow_min_y, pos.y - CFG.arrow / 2)     -- Spitze auf der Feldmitte, nie in der Kopfzeile
+    local elapsed = 0
+    local function Place()
+        local bob = (1 - math.cos(elapsed * 2 * math.pi / 0.65)) / 2 * CFG.arrow_bob
+        self:PositionAtFrame(self._target, { x = pos.x, y = y - bob })
+    end
+    Place()
     self._target:Show()
-    self:_StartTargetBob()
-    self:UpdateStatus(game,capture and L().target_capture or L().target_move)
-end
-
-function R:_StartTargetBob()
-    local frame=self._target
-    if not frame then return end
-    if not self._targetBob then
-        self._targetBob=ArcadiaNexus.GameLoop.Create(nil,self.frame)
-    end
-    local baseX,baseY=frame._loaPosX,frame._loaPosY
-    local shift=CFG.target_dy
-    local elapsed=0
-    local function place(bob)
-        frame:ClearAllPoints()
-        frame:SetPoint("CENTER",self._fieldFrame,"TOPLEFT",baseX,-baseY+shift+bob)
-    end
-    place(0)
     self._targetBob:Start(function(dt)
-        if not frame:IsShown() then self:_HideTarget(); return end
-        elapsed=elapsed+dt
-        place(math.sin(elapsed*(math.pi*2)/0.65)*8)
+        elapsed = elapsed + dt
+        Place()
     end)
+    self:UpdateStatus(game, capture and L().target_capture or L().target_move)
 end
 
+-- ============================================================
+-- Bewegung
+-- ============================================================
 function R:CancelMovement()
     if self._moveLoop then self._moveLoop:Stop() end
-    self._motion,self._terminal=nil,nil
-end
-function R:StartMovement(game)
-    self:CancelMovement()
-    local m=game.motion
-    if not m then self:RenderAllPieces(game); return end
-    local Logic,Pos=ArcadiaNexus.LOA_Logic,ArcadiaNexus.LOA_Positions
-    local visual=Logic:Copy(game)
-    visual.players[m.player].pieces[m.piece].relPos=m.from
-    for _,c in ipairs(m.captured) do visual.players[c.player].pieces[c.piece].relPos=c.from end
-    self:RenderAllPieces(visual)
-    local slot=self:_PieceSlot(m.player,m.piece)
-    local model=self._pieceModels[slot]
-    local path={{x=model._loaPosX,y=model._loaPosY}}
-    local color=game.players[m.player].colorIdx
-    for _,rel in ipairs(m.route) do path[#path+1]=Pos:GetPixelPos(color,rel,m.piece) end
-    local elapsed=0
-    if game.pending and game.pending.kind=="MOVE" then
-        elapsed=math.max(0,m.duration-math.max(0,game.pending.deadline-GetTime()))
-    end
-    local motion={game=game,action=game.action,elapsed=elapsed,data=m,path=path}
-    self._motion=motion
-    if not self._moveLoop then self._moveLoop=ArcadiaNexus.GameLoop.Create(nil,self.frame) end
-    local function place(player,piece,pos)
-        local index=self:_PieceSlot(player,piece)
-        self:PositionAtFrame(self._pieceModels[index],pos); self:PositionAtFrame(self._pieceHitBtns[index],pos)
-    end
-    local function draw()
-        local progress=math.min(1,motion.elapsed/m.travel)*(#path-1)
-        local index=math.min(#path-1,math.floor(progress)+1)
-        local f=progress-(index-1); local a,b=path[index],path[index+1]
-        place(m.player,m.piece,{x=a.x+(b.x-a.x)*f,y=a.y+(b.y-a.y)*f})
-        for _,c in ipairs(m.captured) do
-            local from=Pos:GetPixelPos(game.players[c.player].colorIdx,c.from,c.piece)
-            local to=Pos:GetPixelPos(game.players[c.player].colorIdx,0,c.piece)
-            local t=math.max(0,math.min(1,(motion.elapsed-m.travel)/.25))
-            place(c.player,c.piece,{x=from.x+(to.x-from.x)*t,y=from.y+(to.y-from.y)*t})
-        end
-    end
-    draw()
-    self._moveLoop:Start(function(dt)
-        motion.elapsed=motion.elapsed+dt; draw()
-        if motion.elapsed>=m.duration then self:OnMovementComplete(game) end
-    end,{stateCheck=function() return self._motion==motion and self._game==game
-        and ArcadiaNexus.LOA_Engine.activeGame==game and game.action==motion.action end})
-end
-function R:OnMovementComplete(game)
-    if self._game~=game then return end
-    local terminal=self._terminal
-    local captured=game.motion and #game.motion.captured>0
-    self:CancelMovement(); self:RenderAllPieces(game); self:UpdateStatus(game)
-    if captured then self:UpdateStatus(game,L().capture_arrived) end
-    if terminal then self:OnGameWon(terminal.game,terminal.winner) end
+    self._motion, self._terminal = nil, nil
 end
 
-function R:AnimateDice(theme, finalVal, callback)
-    local Dice = ArcadiaNexus.LOA_Dice
-    if not Dice then if callback then callback() end; return end
-    Dice:AnimateRoll(self, theme, finalVal, callback)
+function R:StartMovement(game)
+    self:CancelMovement()
+    local m = game.motion
+    if not m then self:RenderAllPieces(game); return end
+
+    -- Ausgangslage: die Figur und die geschlagenen Gegner stehen noch auf ihren alten Feldern.
+    local Pos = ArcadiaNexus.LOA_Positions
+    local visual = ArcadiaNexus.LOA_Logic:Copy(game)
+    visual.players[m.player].pieces[m.piece].relPos = m.from
+    for _, c in ipairs(m.captured) do visual.players[c.player].pieces[c.piece].relPos = c.from end
+    self:RenderAllPieces(visual)
+
+    local _, from = self:_Layout(visual)
+    local _, to = self:_Layout(game)
+    local slot = self:_PieceSlot(m.player, m.piece)
+    local color = game.players[m.player].colorIdx
+    local path = { from[slot] }
+    for i = 1, #m.route - 1 do
+        local pos = Pos:GetPixelPos(color, m.route[i], m.piece)
+        path[#path + 1] = { x = pos.x, y = pos.y - CFG.lift, size = CFG.piece }
+    end
+    path[#path + 1] = to[slot]
+
+    local base = self._playLayer:GetFrameLevel()
+    self._pieceModels[slot]:SetFrameLevel(base + 37)
+    local elapsed = 0
+    if game.pending and game.pending.kind == "MOVE" then
+        elapsed = math.max(0, m.duration - math.max(0, game.pending.deadline - GetTime()))
+    end
+    local motion = { game = game, action = game.action, elapsed = elapsed, data = m, path = path,
+        struck = #m.captured == 0 or elapsed > m.travel }
+    self._motion = motion
+    self._moveLoop = self._moveLoop or ArcadiaNexus.GameLoop.Create(nil, self.frame)
+
+    local function Slide(index, a, b, f, hop)
+        self:_PlacePiece(index, a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f - hop * math.sin(f * math.pi),
+            a.size + (b.size - a.size) * f)
+    end
+    local hop = m.from == 0 and CFG.start_hop or CFG.step_hop
+    local function Draw()
+        local progress = math.min(1, motion.elapsed / m.travel) * (#path - 1)
+        local index = math.min(#path - 1, math.floor(progress) + 1)
+        Slide(slot, path[index], path[index + 1], progress - (index - 1), hop)
+        if not motion.struck and motion.elapsed >= m.travel then
+            motion.struck = true
+            self:_PlayFx("dust", Pos:GetPixelPos(color, m.to, m.piece))
+            self:_ReactToCapture(game, m)
+        end
+        local back = math.max(0, math.min(1, (motion.elapsed - m.travel) / 0.25))
+        for _, c in ipairs(m.captured) do
+            local victim = self:_PieceSlot(c.player, c.piece)
+            Slide(victim, from[victim], to[victim], back, CFG.start_hop)
+        end
+    end
+    Draw()
+    self._moveLoop:Start(function(dt)
+        motion.elapsed = motion.elapsed + dt
+        Draw()
+        if motion.elapsed >= m.duration then self:OnMovementComplete(game) end
+    end, { stateCheck = function()
+        return self._motion == motion and self._game == game
+            and ArcadiaNexus.LOA_Engine.activeGame == game and game.action == motion.action
+    end })
+end
+
+function R:_ReactToCapture(game, m)
+    if m.player == game.humanID then self:_React("cheer"); return end
+    for _, c in ipairs(m.captured) do
+        if c.player == game.humanID then self:_React("sad"); return end
+    end
+end
+
+function R:OnMovementComplete(game)
+    if self._game ~= game then return end
+    local terminal, motion = self._terminal, self._motion
+    local m = game.motion
+    local captured = m and #m.captured > 0
+    self:CancelMovement()
+    self:RenderAllPieces(game)
+    self:UpdateStatus(game, captured and L().capture_arrived or nil)
+    -- Engine und Anzeige melden das Ende beide; nur beim ersten Mal lief die Bewegung noch.
+    if motion and captured and not motion.struck then
+        self:_PlayFx("dust", ArcadiaNexus.LOA_Positions:GetPixelPos(game.players[m.player].colorIdx, m.to, m.piece))
+        self:_ReactToCapture(game, m)
+    end
+    if motion and m and m.to > 40 and m.from <= 40 then
+        local color = game.players[m.player].colorIdx
+        self:_PlayFx("glow", ArcadiaNexus.LOA_Positions:GetPixelPos(color, m.to, m.piece), Theme().colors[color])
+        if m.player == game.humanID then self:_React("cheer") end
+    end
+    if terminal then self:OnGameWon(terminal.game, terminal.winner) end
 end
 
 -- ============================================================
@@ -856,202 +741,151 @@ end
 function R:OnGameStarted(game)
     self:_EnsureBuilt()
     self:CancelMovement()
+    self:ClearHighlights()
+    self:_StopFx()
+    self:_ResetMood()
+    self:_SetBreath(false)
+    _resultGuard:Cancel()
     self.state    = "PLAYING"
     self._game    = game
     self._running = true
 
-    if self._canvas and ArcadiaNexus.UI then
-        ArcadiaNexus.UI.HideResultDialog(self._canvas)
-    end
+    ArcadiaNexus.UI.HideResultDialog(self._canvas)
     self:HideStartPopup()
     self:_SetLogoVisible(false)
     self:_SetBoardVisible(true)
     self:_UpdateControlsForPlay()
 
-    self:PositionDice(game)
-    self:RefreshDevPosOverlay()
-
-    local function renderPieces(forceReload)
-        if self._game ~= game or self._motion then return end
-        local E=ArcadiaNexus.LOA_Engine
-        if not ArcadiaNexus.GameSession:IsSession(E,E._sessionId) then return end
-        if forceReload then
-            local Npc = ArcadiaNexus.LOA_NpcData
-            for _, model in ipairs(self._pieceModels) do
-                if Npc then Npc:ClearModelCache(model) end
-            end
-        end
-        self:RenderAllPieces(game)
-    end
-    renderPieces(false)
-    if C_Timer and C_Timer.After then
-        C_Timer.After(0, function() renderPieces(false) end)
-        C_Timer.After(0.15, function() renderPieces(false) end)
-        if not self._npcBootstrapDone then
-            self._npcBootstrapDone = true
-            -- Einmal pro Session: Nachladen falls Assets beim ersten Login noch nicht bereit waren
-            C_Timer.After(0.35, function() renderPieces(true) end)
-        end
-    end
+    self:_ShowScoreRows(game)
+    self._signs:Show()
+    self._diceBtn:Show()
+    ArcadiaNexus.LOA_Dice:CancelRoll()
+    ArcadiaNexus.LOA_Dice:ShowIdle(self._diceTex, game)
+    self:RenderAllPieces(game)
 
     if self._colorDropdown then self._colorDropdown:RefreshDisplay() end
     if self._countDropdown then self._countDropdown:RefreshDisplay() end
     self:UpdateStatus(game)
-    if game.phase=="ROLLING" then self:OnDiceRolled(game,game.dice)
-    elseif game.phase=="MOVE_RESOLVING" then self:StartMovement(game)
-    elseif game.phase=="move" and game.current==game.humanID and not game.pending then self:ShowValidMoveHighlights(game) end
+    if game.phase == "ROLLING" then self:OnDiceRolled(game, game.dice)
+    elseif game.phase == "MOVE_RESOLVING" then self:StartMovement(game)
+    elseif game.phase == "move" and game.current == game.humanID and not game.pending then self:ShowValidMoveHighlights(game) end
 end
 
-function R:OnDiceRolled(game,val)
-    self:ClearHighlights(); self:UpdateStatus(game)
-    if self._diceBtn then self._diceBtn:EnableMouse(false) end
-    local token=game.action
-    self:AnimateDice(ArcadiaNexus.LOA_Themes:GetTheme(),val,function()
-        if self._game~=game or game.action~=token then return end
-        self:UpdateStatus(game)
-    end)
-end
-function R:OnRollResolved(game)
-    if self._game~=game then return end
-    local D=ArcadiaNexus.LOA_Dice
-    if D then D:CancelRoll(); D:ShowFace(self._diceScene,self._diceResultFS,self._diceIcon,ArcadiaNexus.LOA_Themes:GetTheme(),game.dice) end
+function R:OnDiceRolled(game, val)
+    self:ClearHighlights()
     self:UpdateStatus(game)
-    if game.phase=="move" and game.current==game.humanID then self:ShowValidMoveHighlights(game) end
+    local left = game.pending and game.pending.kind == "ROLL" and game.pending.deadline - GetTime() or nil
+    ArcadiaNexus.LOA_Dice:AnimateRoll(self._diceTex, val, left)
+end
+
+function R:OnRollResolved(game)
+    if self._game ~= game then return end
+    local Dice = ArcadiaNexus.LOA_Dice
+    Dice:CancelRoll()
+    Dice:ShowFace(self._diceTex, game.dice)
+    self:UpdateStatus(game)
+    if game.phase == "move" and game.current == game.humanID then self:ShowValidMoveHighlights(game) end
 end
 
 function R:OnRollAgain(game)
-    local loc = L()
-    local Logic = ArcadiaNexus.LOA_Logic
-    local maxA = Logic and Logic:MaxRollAttempts(game) or 3
-    local used = game.rollAttempts or 0
-    self:UpdateStatus(game, string.format(
-        loc["status_reroll"] or "Keine 6 – nochmal würfeln (%d/%d)",
-        used, maxA))
-    if self._diceBtn then
-        self._diceBtn:EnableMouse(game.current == game.humanID)
-        self._diceBtn:SetAlpha(1.0)
-    end
+    self:UpdateStatus(game, string.format(L().status_reroll, game.rollAttempts or 0,
+        ArcadiaNexus.LOA_Logic:MaxRollAttempts(game)))
 end
 
 function R:OnTurnStart(game)
     self:ClearHighlights()
     self:UpdateStatus(game)
-    self:PositionDice(game)
-
-    if self._diceBtn then
-        self._diceBtn:EnableMouse(game.current == game.humanID)
-        -- Mouse input communicates whose turn it is. Dimming the complete
-        -- button also fades the ModelScene during AI rolls.
-        self._diceBtn:SetAlpha(1.0)
-    end
+    ArcadiaNexus.LOA_Dice:ShowIdle(self._diceTex, game)
 end
 
 function R:OnTurnChanged(game)
     self:OnTurnStart(game)
 end
 
-function R:OnPieceMoved(game, playerID, pieceIdx, result)
+function R:OnPieceMoved(game)
     self:ClearHighlights()
-    if self._diceBtn then self._diceBtn:EnableMouse(false) end
     self:StartMovement(game)
     self:UpdateStatus(game)
 end
 
 function R:OnNoMove(game)
-    self:UpdateStatus(game, L()["status_no_move"])
+    self:UpdateStatus(game, L().status_no_move)
 end
 
 function R:OnGameWon(game, winnerID)
-    if self._motion and self._motion.game==game then self._terminal={game=game,winner=winnerID}; return end
+    if self._motion and self._motion.game == game then self._terminal = { game = game, winner = winnerID }; return end
     self.state    = "GAMEOVER"
     self._running = false
     self:ClearHighlights()
     self:RenderAllPieces(game)
-    self:ShowOverlay(game, winnerID)
+    self._endMood = winnerID == game.humanID and "cheer" or "sad"
+    self:_UpdateMood()
+    self:UpdateStatus(game)
+    -- Dialog etwas später, damit man den letzten Schritt sieht. Gebucht hat die Engine schon.
+    _resultGuard:Cancel()
+    _resultGuard:After(CFG.result_t, function()
+        if R._game == game then R:ShowOverlay(game, winnerID) end
+    end)
 end
 
 -- ============================================================
--- UI Chrome
+-- Schilder und Kopfzeile
 -- ============================================================
-function R:CreateStatusBar()
-    if self._statusBox then return end
-    local f = self._canvas
-    local UI = ArcadiaNexus.UI
-    if not f or not UI or not UI.CreateHudStatBox then return end
-
-    local box, line1 = UI.CreateHudStatBox(f, {
-        w = CFG.hud_w, h = CFG.hud_h,
-        point = "TOPLEFT", relativePoint = "CENTER",
-        x = CFG.hud_x, y = CFG.hud_y,
-        alpha = CFG.hud_alpha,
-        justifyH = "LEFT",
-        shown = false,
-    })
-    self._statusBox = box
-    self.statusLeft = line1
-    if line1 then
-        line1:ClearAllPoints()
-        line1:SetPoint("TOPLEFT", box, "TOPLEFT", CFG.hud_pad, -CFG.hud_pad)
-        line1:SetJustifyH("LEFT")
-        line1:SetWidth(CFG.hud_w - CFG.hud_pad * 2)
+function R:_ShowScoreRows(game)
+    local text = Theme().text
+    local count = game.playerCount or 2
+    for i, row in ipairs(self._scoreRows) do
+        local player = i <= count and game.players[i]
+        row.icon:SetShown(player and true or false)
+        row.fs:SetShown(player and true or false)
+        if player then
+            local y = CFG.score_y + (i - (count + 1) / 2) * CFG.score_step
+            local c = text[player.colorIdx]
+            SetArt(row.icon, "loa_piece_" .. player.colorIdx)
+            row.icon:SetPoint("CENTER", self._signs, "TOPLEFT", CFG.score_icon_x, -y)
+            row.fs:SetPoint("CENTER", self._signs, "TOPLEFT", CFG.score_text_x, -y)
+            row.fs:SetTextColor(c[1], c[2], c[3])
+        end
     end
+end
 
-    local line2 = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    line2:SetPoint("TOPLEFT", line1 or box, line1 and "BOTTOMLEFT" or "TOPLEFT", 0, line1 and -2 or -CFG.hud_pad)
-    line2:SetJustifyH("LEFT")
-    line2:SetWidth(CFG.hud_w - CFG.hud_pad * 2)
-    line2:SetTextColor(0.95, 0.85, 0.4)
-    self.statusRight = line2
+local function StatusText(self, game)
+    local loc = L()
+    if (game.winner or 0) ~= 0 then
+        if self._motion then return loc.status_moving end
+        return game.winner == game.humanID and loc.result_win_title or loc.result_loss_title
+    end
+    if game.phase == "ROLLING" then return loc.status_rolling end
+    if game.phase == "MOVE_RESOLVING" then return loc.status_moving end
+    if game.phase == "TURN_PENDING" then return loc.status_pending end
+    if game.current ~= game.humanID then return loc.status_ai_think end
+    return game.phase == "roll" and loc.status_roll or loc.status_pick
 end
 
 function R:UpdateStatus(game, extraMsg)
-    if not game then return end
-    local theme     = ArcadiaNexus.LOA_Themes:GetTheme()
-    local board     = ArcadiaNexus.LOA_Board
-    local humanP    = game.players[game.humanID]
-    local currentP  = game.players[game.current]
-    local humanClr  = theme.colors[humanP.colorIdx]
-    local currentClr = theme.colors[currentP.colorIdx]
-    local loc       = L()
+    if not game or not self._signs then return end
+    local loc, Logic = L(), ArcadiaNexus.LOA_Logic
+    local player = game.players[game.current]
+    local c = Theme().text[player.colorIdx]
 
-    local function countDone(p)
-        return ArcadiaNexus.LOA_Logic:CountHomePieces(p)
+    self._headFS:SetText(extraMsg or StatusText(self, game))
+    self._whoFS:SetText(game.current == game.humanID and loc.sign_you or loc.sign_ai)
+    self._factionFS:SetText(ArcadiaNexus.LOA_Board:GetFactionName(player.colorIdx))
+    self._factionFS:SetTextColor(c[1], c[2], c[3])
+
+    -- Drei Versuche gibt es nur ohne Figur auf dem Weg. Während die Figur zieht, bleibt die Zeile des Wurfs stehen.
+    if game.phase ~= "MOVE_RESOLVING" and game.phase ~= "TURN_PENDING" or self._triesGame ~= game then
+        local used = game.rollAttempts or 0
+        self._triesGame = game
+        self._triesFS:SetText(string.format(loc.attempts_line, used, math.max(used, Logic:HasPieceOnBoard(game) and 1 or 3)))
     end
+    self._sixesFS:SetText(string.format(loc.sixes_line, game.sixCount or 0))
 
-    if self.statusLeft then
-        self.statusLeft:SetText(string.format(
-            loc["status_human"],
-            humanClr[1]*255, humanClr[2]*255, humanClr[3]*255,
-            board:GetFactionName(humanP.colorIdx), countDone(humanP)).." · "..game.aiCount..L().opponents_suffix)
-        self.statusLeft:Show()
+    for i, row in ipairs(self._scoreRows) do
+        local p = game.players[i]
+        if p then row.fs:SetText(Logic:CountHomePieces(p) .. "/4") end
     end
-
-    if self._statusBox then self._statusBox:Show() end
-
-    if self.statusRight then
-        local turnStr
-        if extraMsg then
-            turnStr = extraMsg
-        elseif game.current == game.humanID then
-            turnStr = (game.phase == "roll") and loc["status_roll"] or loc["status_pick"]
-        else
-            turnStr = loc["status_ai_think"]
-        end
-        if game.phase=="ROLLING" then turnStr=loc.status_rolling
-        elseif game.phase=="MOVE_RESOLVING" then turnStr=loc.status_moving
-        elseif game.phase=="TURN_PENDING" then turnStr=loc.status_pending end
-        turnStr=turnStr..string.format(loc.attempts_hint,game.rollAttempts or 0,game.sixCount or 0)
-        local faction = board:GetFactionName(currentP.colorIdx)
-        local name = (game.current == game.humanID)
-            and ("Du (" .. faction .. ")")
-            or ("KI (" .. faction .. ")")
-        self.statusRight:SetText(string.format(
-            loc["status_current"],
-            currentClr[1]*255, currentClr[2]*255, currentClr[3]*255,
-            name, countDone(currentP), turnStr))
-        self.statusRight:Show()
-    end
-    if self._diceBtn then self._diceBtn:EnableMouse(game.current==game.humanID and game.phase=="roll" and not game.pending) end
+    self:_SetDiceReady(game.current == game.humanID and game.phase == "roll" and not game.pending)
 end
 
 function R:_CreateControls()
@@ -1156,7 +990,7 @@ function R:_CreateControls()
     startBtn:SetScript("OnClick", function()
         local Eng = ArcadiaNexus.LOA_Engine
         if not Eng then return end
-        if R.state == "PLAYING" then
+        if R.state == "PLAYING" or R.state == "GAMEOVER" then   -- nach dem Ergebnis ebenso (N-062)
             R:RequestExit()
         else
             R:ShowStartPopup()
@@ -1204,21 +1038,19 @@ function R:_CreateSlots()
         loadSlot=function(slot) return E:LoadSlot(slot) end,
         deleteSlot=function(slot) E:SaveSlot(slot,nil) end,
         canContinue=function(save) return E:CanContinue(save) end,
-        formatInfo=function(save) return string.format(L().slot_info,save.aiCount or 1,save.phase or "?") end,
+        formatInfo=function(save)
+            local Logic=ArcadiaNexus.LOA_Logic
+            local game=Logic:Deserialize(save)
+            return string.format(L().slot_info,save.aiCount or 1,game and Logic:CountHomePieces(game.players[game.humanID]) or 0)
+        end,
         onNewGame=function(slot) self:HideStartPopup(); self:StartNewGame(slot) end,
-        onContinue=function(slot) E:ResumeGame(slot) end,
-        onCancel=function() self:HideStartPopup(); self:_SetLogoVisible(true); self:_UpdateControlsForIdle() end})
+        onContinue=function(slot) E:ResumeGame(slot) end})
 end
 function R:ShowStartPopup()
     self:_CreateSlots()
     if self._slots:IsShown() then self:HideStartPopup(); self:_SetLogoVisible(true)
     else self:_SetLogoVisible(false); self._slots:Show() end
     self._startBtn:SetLabel(self._slots:IsShown() and L().btn_back or L().btn_start)
-end
-function R:AskLegacyPhase(slot)
-    ArcadiaNexus.UI.ShowChoicePopup({parent=self._canvas,title=L().legacy_title,body=L().legacy_body,
-        buttons={{label=L().legacy_open,onClick=function() self:HideStartPopup(); ArcadiaNexus.LOA_Engine:ResumeGame(slot,"open") end},
-            {label=L().legacy_consumed,onClick=function() self:HideStartPopup(); ArcadiaNexus.LOA_Engine:ResumeGame(slot,"consumed") end}}})
 end
 function R:OnInvalidSave()
     ArcadiaNexus.UI.ShowChoicePopup({parent=self._canvas,title=L().bad_save_title,body=L().bad_save_body,
@@ -1263,50 +1095,73 @@ end
 
 function R:EnterIdleState()
     self:_EnsureBuilt()
-    self:_UpdateAssetWarning()
     self.state    = "IDLE"
     self._running = false
     self._game    = nil
+    self._triesGame = nil
     self:CancelMovement()
+    self:_StopFx()
+    _resultGuard:Cancel()
 
-    if self._canvas and ArcadiaNexus.UI then
-        ArcadiaNexus.UI.HideResultDialog(self._canvas)
-    end
+    ArcadiaNexus.UI.HideResultDialog(self._canvas)
     self:HideStartPopup()
     self:_UpdateControlsForIdle()
-    if self._statusBox    then self._statusBox:Hide() end
-    if self.statusLeft    then self.statusLeft:Hide() end
-    if self.statusRight   then self.statusRight:Hide() end
-    if self._diceBtn      then self._diceBtn:Hide() end
-    local Dice = ArcadiaNexus.LOA_Dice
-    if Dice then Dice:CancelRoll() end
+    self._signs:Hide()
+    self._headFS:SetText("")
+    self:_SetDiceReady(false)
+    self._diceBtn:Hide()
+    ArcadiaNexus.LOA_Dice:CancelRoll()
 
-    local Dbg = ArcadiaNexus.LOA_Debug
-    local debugActive = Dbg and Dbg.active
-    if debugActive or self:_IsDevPosOverlayActive() then
-        self:_SetBoardVisible(true)
-    else
-        self:_SetBoardVisible(false)
-    end
-    self:RefreshDevPosOverlay()
-    self:_SetLogoVisible(not self:_IsDevPosOverlayActive())
-
-    local Npc = ArcadiaNexus.LOA_NpcData
-    for _, model in ipairs(self._pieceModels) do
-        model:Hide()
-    end
-    for _, hit in ipairs(self._pieceHitBtns) do hit:Hide() end
     self:ClearHighlights()
+    for _, piece in ipairs(self._pieceModels) do piece:Hide() end
+    for _, hit in ipairs(self._pieceHitBtns) do hit:Hide() end
+    self:_SetBoardVisible(false)
+    self:_SetLogoVisible(true)
+    self:_ResetMood()
+    self:_SetBreath(true)
+end
+
+-- Abschluss-Verhalten für Core/GameRegistry.lua (PLAN_AUDIT_2026-11-22, G-17; Vorbild Sudoku). Nach dem Spielende ist die
+-- Session schon beendet, activeGame bleibt aber für die letzte Zugbewegung und den Ergebnisdialog gesetzt. Beim Verlassen
+-- bringt die Registry die Ansicht in den Leerlauf; clearTerminal setzt die Engine danach zurück.
+local LIFECYCLE = {
+    terminal = function(eng)
+        if eng._sessionId or eng.state ~= "GAMEOVER" or not eng.activeGame then return nil end
+        return true
+    end,
+    clearTerminal = function(eng)
+        if not eng._sessionId and eng.state == "GAMEOVER" then
+            eng.state, eng.activeGame, eng._running = "IDLE", nil, false
+        end
+    end,
+}
+
+--- Settings-Panel (Reset): Farb- und Spielerzahl-Auswahl und Statuszeile auffrischen (PLAN_ARCHITEKTUR_PAKET9 6b).
+function R:RefreshSettings()
+    if self._colorDropdown then self._colorDropdown:RefreshDisplay() end
+    if self._countDropdown then self._countDropdown:RefreshDisplay() end
+    if self._game then self:UpdateStatus(self._game) end
 end
 
 -- [GAMEHUB_REGISTERED]
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 3 }, lifecycle = LIFECYCLE,
     id        = "LOA",
     label     = "Ludo of Azeroth",
     renderer  = "LOA_Renderer",
     engine    = "LOA_Engine",
     container = "_loaContainer",
     category  = "STRATEGIE",
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\LudoOfAzeroth\\assets\\logo\\logo_loa",
+    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\LudoOfAzeroth\\assets\\loa_logo",
     xp        = 12,
+    -- Gamepad-Fokus (Roadmap 1.5, 6.6): Der Rahmen springt auf die erste ziehbare (markierte) Figur, sonst auf den
+    -- Würfel, sobald er anklickbar wird. Nie auf „Beenden“ als Ersatz (Befund 2026-11-18).
+    input = {
+        focus = { preferred = function()
+            local R = ArcadiaNexus.LOA_Renderer
+            for _, hit in ipairs(R._pieceHitBtns or {}) do
+                if hit:IsShown() and hit.hl and hit.hl:IsShown() then return hit end
+            end
+            return R._diceBtn
+        end },
+    },
 })

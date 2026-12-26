@@ -1,4 +1,5 @@
 -- Offline-verified catalog v2. Raw historical Levels.lua remains unchanged.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 A.NON_Catalog={version=2,easy={},normal={},hard={}}
 local C=A.NON_Catalog

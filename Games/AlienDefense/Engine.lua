@@ -13,6 +13,7 @@
 --  - Custom-WAVs via PlaySoundFile; Win bleibt SOUNDKIT-ID
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.AD_Engine = {}
 local E = ArcadiaNexus.AD_Engine
 
@@ -26,11 +27,11 @@ local _gameLoop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AD_LoopFrame")
 -- ── Custom-WAVs (alle 0,5 s) ──────────────────────────────────
 -- Kein StopSound: Samples dürfen überlappen, Retrigger wird gedrosselt.
 local SND_PATH          = "Interface\\AddOns\\ArcadiaNexus\\Games\\AlienDefense\\assets\\sound\\"
-local SND_PLAYER_SHOOT  = SND_PATH .. "playership_shoot.wav"
-local SND_ALIEN_SHOOT   = SND_PATH .. "enemyship_shoot.wav"
-local SND_ENEMY_DEFEAT  = SND_PATH .. "enemy_defeat.wav"
-local SND_PLAYER_DEFEAT = SND_PATH .. "playership_defeat.wav"
-local SND_POWER_UP      = SND_PATH .. "power_up.wav"
+local SND_PLAYER_SHOOT  = SND_PATH .. "playership_shoot.ogg"
+local SND_ALIEN_SHOOT   = SND_PATH .. "enemyship_shoot.ogg"
+local SND_ENEMY_DEFEAT  = SND_PATH .. "enemy_defeat.ogg"
+local SND_PLAYER_DEFEAT = SND_PATH .. "playership_defeat.ogg"
+local SND_POWER_UP      = SND_PATH .. "power_up.ogg"
 local SND_WIN           = 8959  -- UI_ACHIEVEMENT_TOAST_SPARK
 
 local SND_GAP = {
@@ -70,6 +71,12 @@ function E:_StopLoop()
     _gameLoop:Stop()
 end
 
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, P2).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+
 -- ── Tick ──────────────────────────────────────────────────────
 function E:_Tick(dt)
     local Logic    = ArcadiaNexus.AD_Logic
@@ -77,6 +84,7 @@ function E:_Tick(dt)
     local Settings = ArcadiaNexus.AD_Settings
     local gs       = self.gameState
     if self.state ~= "PLAYING" or not Logic or not Renderer or not gs then return end
+    if self:DialogOpen() then self:_NeutralizeInput(); return end
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput() end
 
     local actions = Logic:Tick(gs, dt)
@@ -161,14 +169,23 @@ end
 function E:_Book(gs, result)
     if self._booking then return false end
     local data = {gameId="ALIENDEFENSE", difficulty=gs.difficulty, runId=gs.runId,
-        ruleVersion=2, score=gs.score, result=gs.legacyWon and "STATS" or result or gs.runResult or "STATS",
+        ruleVersion=2, score=gs.score, result=result or gs.runResult or "STATS",
         closed=gs.gameOver or gs.runClosed or false,
         stats={clearedWave=gs.clearedWave or 0, wavesCleared=gs.totalWavesCleared or 0, enemiesKilled=gs.totalKillsAllWaves or 0}}
-    ArcadiaNexus.AD_Settings:SavePending(data)
+    local S = ArcadiaNexus.AD_Settings
+    -- Spielende: Spielstand erst löschen, wenn das Ergebnis gesichert oder gebucht ist (Roadmap 1.25, Schritt 2).
+    local terminal, slot = (gs.gameOver or gs.runClosed) and true or false, self.activeSlot
+    local saved = S:SavePending(data)
+    if terminal and saved then S:ClearProgress(slot) end
     self._booking = true
     ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
     self._booking = nil
-    if data.processed then ArcadiaNexus.AD_Settings:ClearPending(gs.runId) end
+    if data.processed then
+        S:ClearPending(gs.runId)
+        if terminal and not saved then S:ClearProgress(slot) end
+    elseif terminal and not saved and GH_LogError then
+        GH_LogError("AlienDefense", "Ergebnis nicht gesichert, Spielstand bleibt erhalten")
+    end
     gs.resultData=data
     return data.processed == true
 end
@@ -185,8 +202,8 @@ function E:_Save()
     local gs, S = self.gameState, ArcadiaNexus.AD_Settings
     if not gs then return end
     local slot = self.activeSlot
-    if gs.gameOver or gs.runClosed then S:ClearProgress(self.activeSlot)
-    else S:SaveProgress(gs, self.activeSlot) end
+    -- Spielende: das Löschen übernimmt _Book, sobald das Ergebnis gesichert ist.
+    if not gs.gameOver and not gs.runClosed then S:SaveProgress(gs, self.activeSlot) end
     self:_Book(gs)
     if self.gameState == gs and self.activeSlot == slot and not gs.gameOver and not gs.runClosed then
         S:SaveProgress(gs, slot)
@@ -223,7 +240,9 @@ function E:StartGame(difficulty, resumeSaved)
     end
 
     local gs
-    if savedProgress and savedProgress.version then
+    if savedProgress then
+        -- Altstände ohne version (1.2.x) werden nicht mehr als Wellenneustart fortgesetzt (Altformate Stufe B).
+        if not savedProgress.version then return false end
         gs = Logic:Restore(savedProgress)
         if not gs or not ArcadiaNexus.LocalResults:GetSerial("ALIENDEFENSE",gs.runId) then return false end
         local receipt=ArcadiaNexus.LocalResults:GetReceipt(gs.runId)
@@ -232,13 +251,7 @@ function E:StartGame(difficulty, resumeSaved)
             or receipt.wavesCleared>gs.totalWavesCleared
             or receipt.result~="STATS" and receipt.result~=gs.runResult) then return false end
     else
-        gs = Logic:NewState(diff, savedProgress)
-        if savedProgress then
-            gs.legacyRestart = true
-            if gs.wave > 30 then
-                gs.endlessMode, gs.runResult, gs.legacyWon = true, "WIN", true
-            end
-        end
+        gs = Logic:NewState(diff)
         Logic:ParseWave(gs)
     end
     local SM = ArcadiaNexus.ScoreManager
@@ -246,7 +259,7 @@ function E:StartGame(difficulty, resumeSaved)
     local sid = ArcadiaNexus.Lifecycle:ClaimRestart("ALIENDEFENSE", E._sessionId)
     if not sid then return false end
     if mode == "new" and Settings then Settings:ResetSlot(slot) end
-    if not (savedProgress and savedProgress.version) then
+    if not savedProgress then
         gs.runId = ArcadiaNexus.LocalResults:NewRun("ALIENDEFENSE")
     end
     if Settings then Settings:SetActiveSlot(slot) end
@@ -283,43 +296,20 @@ end
 -- ── Pause / Resume ────────────────────────────────────────────
 function E:_NeutralizeInput()
     if self.gameState then ArcadiaNexus.AD_Logic:Neutralize(self.gameState) end
-    self._padBlocked = self._padBlocked or {}
-    for key,down in pairs(self._padHeld or {}) do if down then self._padBlocked[key]=true end end
-    if math.abs(self._padX or 0) > (self._padDeadzone or 0.35) then self._padAxisBlocked = true end
     local R=ArcadiaNexus.AD_Renderer
     if R and R.NeutralizeInput then R:NeutralizeInput() end
 end
 
-function E:HandlePadButton(button, pressed)
-    self._padHeld, self._padBlocked = self._padHeld or {}, self._padBlocked or {}
-    self._padHeld[button] = pressed or nil
-    if not pressed then self._padBlocked[button]=nil end
-    local gs = self.gameState
-    if not gs or self._padBlocked[button] then return end
-    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput(); return end
-    if (button=="PADFORWARD" or button=="PAD4") and pressed then self:TogglePause(); return end
-    if self.state ~= "PLAYING" then return end
-    if button=="PADLEFT" then gs.keyLeft=pressed
-    elseif button=="PADRIGHT" then gs.keyRight=pressed
-    elseif button=="PAD1" then gs.keyFire=pressed
-    elseif button=="PADUP" and pressed then self:CycleWeaponUp()
-    elseif button=="PADDOWN" and pressed then self:CycleWeaponDown() end
-end
-
-function E:HandlePadAxis(x, deadzone)
-    self._padDeadzone=deadzone or self._padDeadzone or 0.35
-    self._padX=x
-    if math.abs(x)<=self._padDeadzone then self._padAxisBlocked=nil end
-    if self._padAxisBlocked or self.state~="PLAYING" or not self.gameState then return end
-    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput(); return end
-    self.gameState.keyLeft, self.gameState.keyRight=x < -self._padDeadzone, x > self._padDeadzone
-end
-
+-- Pause meldet sich beim Lifecycle und speichert (guide_11: „Pause/Beenden speichert den Lauf“; PLAN_AUDIT_2026-11-22, G-01).
 function E:Pause()
     if E.state ~= "PLAYING" then return end
+    local gs = self.gameState
     E.state = "PAUSED"
     self:_StopLoop()
     self:_NeutralizeInput()
+    if E._sessionId then ArcadiaNexus.Lifecycle:PauseGame("ALIENDEFENSE", E._sessionId) end
+    self:_Save()
+    if self.gameState ~= gs or E.state ~= "PAUSED" then return end
     local R = ArcadiaNexus.AD_Renderer
     if R then R:ShowPause() end
 end
@@ -329,8 +319,8 @@ function E:Resume()
     local R = ArcadiaNexus.AD_Renderer
     if R and ArcadiaNexus.UI.IsResultDialogVisible(R._fieldFrame) then return end
     self:_NeutralizeInput()
+    if E._sessionId then ArcadiaNexus.Lifecycle:ResumeGame("ALIENDEFENSE", E._sessionId) end
     E.state = "PLAYING"
-    local R = ArcadiaNexus.AD_Renderer
     if R then R:HidePause() end
     self:_StartLoop()
 end

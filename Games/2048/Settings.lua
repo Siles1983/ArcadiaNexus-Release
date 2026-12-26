@@ -8,7 +8,7 @@
 
     Einstellungen:
       Sound:  soundEnabled, soundOnLoss
-      Thema:  colorTheme  ("CLASSIC"|"HORDE"|"ALLIANCE"|"NIGHTELF"|"GOBLIN")
+      Bild:   reducedMotion; colorTheme wird seit der Braustube nicht mehr gelesen und bleibt nur für alte Stände
       Brett:  boardSize   (3|4|5) – gespeichert vom Spielfeld-Button
 ]]
 

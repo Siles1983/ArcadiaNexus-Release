@@ -37,20 +37,52 @@ local function GetLogic()    return ArcadiaNexus.ATG_Logic end
 local function GetRenderer() return ArcadiaNexus.ATG_Renderer end
 local function GetSettings() return ArcadiaNexus.ATG_Settings end
 
-local function EmitAdoptionStats(recordPlayed)
-    local S = GetSettings()
+--- Ergebnis über den Ergebnisvertrag buchen (Results.lua; PLAN_AUDIT_2026-11-22, 5.3, K-14): Adoption als STATS
+--- (nur Bestenliste), Ruhestand als WIN. Jede Buchung bekommt eine eigene Lauf-ID: Ein Tier lebt oft tagelang, ein
+--- Beleg am Tier könnte bis zum Ruhestand aus dem Journal fallen. Scheitert die Buchung, wird sie bei der nächsten
+--- Buchung oder beim Pausieren nachgeholt.
+function E:RetryPending()
+    local data = E._pendingResult
+    if not data then return true end
+    data.processed = nil
+    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    if data.processed then E._pendingResult = nil end
+    return data.processed == true
+end
+
+--- care = true: eine Pflegeaktion für die Tages-Challenge (Zähler stats.care).
+local function BookResult(result, care)
+    local S, LR = GetSettings(), ArcadiaNexus.LocalResults
     if not S or not ArcadiaNexus.Engine or not ArcadiaNexus.Engine.Emit then return end
+    E:RetryPending()
     local st = S.EnsureStats and S:EnsureStats()
-    ArcadiaNexus.Engine:Emit("GAME_RESULT", {
-        gameId       = GAME_ID,
-        difficulty   = "default",
-        result       = "STATS",
-        recordPlayed = recordPlayed == true,
-        score        = 0,
-        stats        = {
+    local data = {
+        gameId      = GAME_ID,
+        difficulty  = "default",
+        runId       = LR and LR:NewRun(GAME_ID) or nil,
+        ruleVersion = 1,
+        result      = result,
+        score       = 0,
+        stats       = {
             adoptions = (st and st.adoptions) or 0,
+            care      = care and 1 or nil,
         },
-    })
+    }
+    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    if LR and not data.processed then
+        if care and E._pendingResult then return data end   -- eine offene Adoption oder ein Ruhestand geht vor
+        E._pendingResult = data
+        GH_LogError("ATG", "Ergebnis nicht gebucht, wird erneut versucht")
+    end
+    return data
+end
+
+--- Pflegeaktion für die Challenge zählen (PLAN_HUB_FEINSCHLIFF E-HF4). Gebucht wird nur, solange die Challenge
+--- ausgelost und offen ist: höchstens ein Beleg je gezählter Aktion, sonst verdrängt die Pflege alte Belege im Journal.
+function E:_BookCare(gs)
+    local CM = ArcadiaNexus.ChallengeManager
+    if gs.devTouched or not CM or not CM:HasOpenStat(GAME_ID, "care") then return end
+    BookResult("STATS", true)
 end
 
 function E:PlaySoundEvent(event)
@@ -75,13 +107,14 @@ local function UpdateRendererComm(dt, gs, phase)
     if R and R.UpdateComm then R:UpdateComm(dt, gs, phase) end
 end
 
+-- Erfolge aus dem Haustier-Bestand prüfen, ohne ein Ergebnis vorzutäuschen: AchievementManager:HandleProgress läuft
+-- nur über die ATG-Gruppen (onProgress = true). Vorher ein künstliches WIN an HandleGameResult, außerhalb jeder
+-- Buchung (PLAN_AUDIT_2026-11-22, G-15).
 local function CheckATGAchievements()
     local AM = ArcadiaNexus and ArcadiaNexus.AchievementManager
-    if not AM or not AM.HandleGameResult then return end
-    pcall(AM.HandleGameResult, AM, {
-        gameId = GAME_ID,
-        result = "WIN",
-    })
+    if not AM or not AM.HandleProgress then return end
+    local ok, err = pcall(AM.HandleProgress, AM, { gameId = GAME_ID })
+    if not ok then GH_LogError("ATG", "Erfolgsprüfung: " .. tostring(err)) end
 end
 
 function E:_SetPhase(newPhase)
@@ -289,10 +322,11 @@ function E:DoAction(action)
     local result = Logic:ApplyAction(gs, action)
     local evolved = Logic:GainXP(gs, action)
     S:SaveLivingPet(gs)
+    E:_BookCare(gs)
 
     if evolved then
         if evolved == "ADULT" then
-            S:RecordAdultReached(gs)
+            if not gs.devTouched then S:RecordAdultReached(gs) end -- Dev-Tiere zählen nicht (PLAN_DEVMODE Schritt 7)
             CheckATGAchievements()
         end
         local R = GetRenderer()
@@ -371,18 +405,8 @@ function E:Retire()
     S:RetirePet(gs.id, entry)
     S:ClearActivePet()
 
-    if ArcadiaNexus.Engine and ArcadiaNexus.Engine.Emit then
-        local st = S.EnsureStats and S:EnsureStats()
-        ArcadiaNexus.Engine:Emit("GAME_RESULT", {
-            gameId     = GAME_ID,
-            difficulty = "default",
-            result     = "WIN",
-            score      = 0,
-            stats      = {
-                adoptions = (st and st.adoptions) or 0,
-            },
-        })
-    end
+    -- Ein per Dev-Sprung hochgestuftes Tier bucht kein Ergebnis (PLAN_DEVMODE Schritt 7).
+    if not gs.devTouched then BookResult("WIN") end
 
     E:_StopTick()
     E.gameState = nil
@@ -535,12 +559,13 @@ function E:AdoptPet(petType, name)
 
     S:SaveLivingPet(gs)
     S:RecordAdoption()
-    EmitAdoptionStats(false)
+    BookResult("STATS")
     CheckATGAchievements()
     self:_BeginCare(gs)
 end
 
 function E:SaveAndPause()
+    self:RetryPending()
     _timerGuard:Cancel()
     self:_StopTick()
     self:_ParkActivePet()

@@ -12,14 +12,14 @@
         ArcadiaNexus.GameRegistry.GetLabel(id)
         ArcadiaNexus.GameRegistry.GetBaseXP(id)
         ArcadiaNexus.GameRegistry.Exists(id)
-        ArcadiaNexus.GameRegistry.ShouldShowGame(game, opts)
-        ArcadiaNexus.GameRegistry.FILTER_SIDEBAR / FILTER_HUB_MANAGE / FILTER_REGISTRY
+        ArcadiaNexus.GameRegistry.ShouldShowGame(game, opts, query)
+        ArcadiaNexus.GameRegistry.FILTER_SIDEBAR / FILTER_HUB_MANAGE / FILTER_REGISTRY / FILTER_GAME_OF_DAY
         ArcadiaNexus.GameRegistry.Iterate(opts, fn)
         ArcadiaNexus.GameRegistry.GetVisibleGames(opts)
         ArcadiaNexus.GameRegistry.GetIds(opts)
         ArcadiaNexus.GameRegistry.SortByLabel(list)
-        ArcadiaNexus.GameRegistry.GetFirst(opts)
         ArcadiaNexus.GameRegistry.GetRandom(opts)
+        ArcadiaNexus.GameRegistry.SaveSlots(id)             -- slots, collection aus RegisterGame{ save = … }
         ArcadiaNexus.GameRegistry.GetEngine(id)
         ArcadiaNexus.GameRegistry.GetRenderer(id)
         ArcadiaNexus.GameRegistry.GetContainer(id)
@@ -29,7 +29,6 @@
         ArcadiaNexus.GameRegistry.LeaveActiveGame()
         ArcadiaNexus.GameRegistry.InitRenderer(id)
         ArcadiaNexus.GameRegistry.InitRenderers()
-        ArcadiaNexus.GameRegistry.GetRendererInitStatus(id)
         ArcadiaNexus.GameRegistry.SetupInitialContainers()
         ArcadiaNexus.GameRegistry.GetAll()
 ]]
@@ -75,14 +74,16 @@ end
 GR.FILTER_SIDEBAR     = { includeDevOnly = true,  respectHidden = true }
 GR.FILTER_HUB_MANAGE  = { includeDevOnly = false, respectHidden = false }
 GR.FILTER_REGISTRY    = { includeDevOnly = true,  respectHidden = false }
+-- Auslosung „Spiel des Tages“: ohne Dev-Spiele und ohne Spiele mit gameOfDay = false (PLAN_HUB_FEINSCHLIFF Schritt 6)
+GR.FILTER_GAME_OF_DAY = { includeDevOnly = false, respectHidden = false, gameOfDay = true }
 GR.DEFAULT_BASE_XP    = 10
 
+-- PLAN_ARCHITEKTUR_PAKET9 Schritt 2 (K-02): Core meldet, die UI hört zu (GamesPanel_Core).
 local function NotifyHubRegistryChanged()
-    local UI = ArcadiaNexus.UI
-    if UI and UI.OnHubRegistryChanged then
-        pcall(UI.OnHubRegistryChanged)
-    end
+    local E = ArcadiaNexus.Engine
+    if E and E.Emit then E:Emit("HUB_REGISTRY_CHANGED") end
 end
+
 
 --- @param info table
 --- @param opts table|nil  { includeDevOnly?, respectHidden? }
@@ -113,11 +114,12 @@ function GR.IsVisible(info, opts)
     return true
 end
 
---- Sichtbarkeit + Sidebar-Suchfilter (_filterState.query).
+--- Sichtbarkeit + Suchfilter.
 --- @param game table  { id, label? }
 --- @param opts table|nil  IsVisible-Optionen
+--- @param query string|nil  Suchtext; nil = der gemeinsame Zustand _filterState.query (Raster)
 --- @return boolean
-function GR.ShouldShowGame(game, opts)
+function GR.ShouldShowGame(game, opts, query)
     if not game or not game.id then
         return false
     end
@@ -128,7 +130,7 @@ function GR.ShouldShowGame(game, opts)
         return false
     end
 
-    local q = ArcadiaNexus._filterState and ArcadiaNexus._filterState.query or ""
+    local q = query or (ArcadiaNexus._filterState and ArcadiaNexus._filterState.query) or ""
     if q == "" then
         return true
     end
@@ -154,13 +156,60 @@ local function MatchesOpts(info, opts)
     if opts and opts.excludeId and info.id == opts.excludeId then
         return false
     end
+    if opts and opts.gameOfDay and info.gameOfDay == false then
+        return false
+    end
     if opts and opts.requireContainer and not info.container then
         return false
     end
     return true
 end
 
---- @param info table  { id, label, category, renderer, engine, container, devOnly, ... }
+--- Prüft eine input-Deklaration. Entweder Spielaktionen (actions + send) oder nur Fokus-Hinweise (focus), oder beides.
+---   actions = { { id, key, pad?, hold?, labelKey? } }, send = function(key, down)
+---   focus   = { exclude = fn?, back = fn?, actions = { { id, pad, labelKey?, run = fn } }? }
+---   stick   = { mode = "analog" | "8way", move = function(x, y), inner?, outer? }  (K-1, nur mit actions;
+---             fehlt stick, bildet der linke Stick wie bisher vier Richtungen auf PADD* ab; UI/Core/GamepadInput.lua)
+local function ValidStick(stick)
+    if type(stick) ~= "table" or (stick.mode ~= "analog" and stick.mode ~= "8way") then return false end
+    if type(stick.move) ~= "function" then return false end
+    local inner, outer = stick.inner, stick.outer
+    if inner ~= nil and (type(inner) ~= "number" or inner < 0 or inner >= 1) then return false end
+    if outer ~= nil and (type(outer) ~= "number" or outer <= 0 or outer > 1) then return false end
+    return not (inner and outer and inner >= outer)
+end
+
+function GR.ValidInput(input)
+    if type(input) ~= "table" then return false end
+    if input.actions ~= nil then
+        if type(input.send) ~= "function" or type(input.actions) ~= "table" or #input.actions == 0 then return false end
+        local seen = {}
+        for _, a in ipairs(input.actions) do
+            if type(a) ~= "table" or type(a.id) ~= "string" or type(a.key) ~= "string" or seen[a.id] then return false end
+            if a.pad ~= nil and (type(a.pad) ~= "string" or not a.pad:match("^PAD")) then return false end
+            seen[a.id] = true
+        end
+    elseif input.focus == nil then
+        return false
+    end
+    if input.stick ~= nil and (input.actions == nil or not ValidStick(input.stick)) then return false end
+    local focus = input.focus
+    if focus ~= nil then
+        if type(focus) ~= "table" then return false end
+        if focus.exclude ~= nil and type(focus.exclude) ~= "function" then return false end
+        if focus.back ~= nil and type(focus.back) ~= "function" then return false end
+        if focus.preferred ~= nil and type(focus.preferred) ~= "function" then return false end
+        if focus.root ~= nil and type(focus.root) ~= "function" then return false end
+        if focus.when ~= nil and type(focus.when) ~= "function" then return false end
+        for _, a in ipairs(focus.actions or {}) do
+            if type(a) ~= "table" or type(a.id) ~= "string" or type(a.run) ~= "function"
+                or type(a.pad) ~= "string" or not a.pad:match("^PAD") then return false end
+        end
+    end
+    return true
+end
+
+--- @param info table  { id, label, category, renderer, engine, container, devOnly, input?, ... }
 --- @return boolean
 function GR.Register(info)
     if not info or not info.id then
@@ -173,12 +222,70 @@ function GR.Register(info)
         return false
     end
 
+    -- Dev-Spiele buchen nie (GameResultProcessor verwirft ihre Ergebnisse). Mit Ergebnisvertrag oder Mehrspieler
+    -- bliebe ein Ergebnis für immer „ausstehend“ (PLAN_AUDIT_2026-11-22, 1.1 F1).
+    if info.devOnly then
+        local LR = ArcadiaNexus.LocalResults
+        if LR and LR.Supports and LR:Supports(info.id) then
+            GH_LogError("GameRegistry", "Dev-Spiel mit Ergebnisvertrag abgelehnt: " .. tostring(info.id))
+            return false
+        end
+        if info.matchSeats ~= nil then
+            GH_LogError("GameRegistry", "Dev-Spiel ohne Mehrspieler: matchSeats ignoriert für " .. tostring(info.id))
+            info.matchSeats = nil
+        end
+    end
+
     if info.xp ~= nil then
         if type(info.xp) ~= "number" or info.xp < 0 then
             GH_LogWarn("GameRegistry", "Ungültiges xp für " .. tostring(info.id) .. " – Default " .. tostring(GR.DEFAULT_BASE_XP))
             info.xp = nil
         else
             info.xp = math.floor(info.xp)
+        end
+    end
+
+    -- gameOfDay = false: nie Spiel des Tages, z. B. weil allein gespielt keine XP anfallen. Ohne Feld geeignet.
+    if info.gameOfDay ~= nil and type(info.gameOfDay) ~= "boolean" then
+        GH_LogWarn("GameRegistry", "Ungültiges gameOfDay für " .. tostring(info.id) .. " – ignoriert")
+        info.gameOfDay = nil
+    end
+
+    -- Version, mit der das Spiel dazukam ("1.3.0"). Nur für den ersten Start mit dem Spiele-Gedächtnis nötig
+    -- (KnownGamesStore.Sync): Beim Update gelten Spiele mit addedIn als neu, alle anderen als bekannt.
+    if info.addedIn ~= nil and not (type(info.addedIn) == "string" and info.addedIn:match("^%d+%.%d+%.%d+$")) then
+        GH_LogWarn("GameRegistry", "Ungültiges addedIn für " .. tostring(info.id) .. " – ignoriert")
+        info.addedIn = nil
+    end
+
+    -- Spielstand-Regel (Roadmap 1.25): save = { slots = 0|1|3 } oder { collection = true }; open = noch unentschieden.
+    if info.save ~= nil then
+        local s = info.save
+        local valid = type(s) == "table" and (s.collection == true and s.slots == nil
+            or type(s.slots) == "number" and s.slots >= 0 and s.slots == math.floor(s.slots))
+        if not valid then
+            GH_LogWarn("GameRegistry", "Ungültiges save für " .. tostring(info.id) .. " – ignoriert")
+            info.save = nil
+        end
+    end
+
+    -- Gamepad (Roadmap 1.5, Schritt 6): input = { actions = { { id, key, pad?, hold?, labelKey? }, ... },
+    -- send = function(key, down) }. Aktionen lösen den vorhandenen Tastatur-Weg des Spiels aus.
+    if info.input ~= nil and not GR.ValidInput(info.input) then
+        GH_LogWarn("GameRegistry", "Ungültiges input für " .. tostring(info.id) .. " – Gamepad aus")
+        info.input = nil
+    end
+
+    -- Slash-Befehle (PLAN_ARCHITEKTUR_PAKET9 Schritt 3, G-53): slash = { "/name", ... }. Die UI registriert sie
+    -- (UI/Core/GameSlash.lua) und öffnet damit das Spiel im Hub.
+    if info.slash ~= nil then
+        local ok = type(info.slash) == "table" and #info.slash > 0
+        for _, cmd in ipairs(type(info.slash) == "table" and info.slash or {}) do
+            if type(cmd) ~= "string" or not cmd:match("^/[%w_]+$") then ok = false end
+        end
+        if not ok then
+            GH_LogWarn("GameRegistry", "Ungültiges slash für " .. tostring(info.id) .. " – ignoriert")
+            info.slash = nil
         end
     end
 
@@ -211,26 +318,18 @@ function GR.GetById(id)
     return byId[id]
 end
 
-local function LogoPathFromTex(tex)
-    if not tex then return nil end
-    local path = tex._anLogoPath
-    if type(path) == "string" and path ~= "" then
-        return path
-    end
-    return nil
+
+--- Spielstand-Regel aus RegisterGame{ save = … }: Anzahl normaler Slots (0 bei Sammlung), Sammlung ja/nein.
+--- nil, wenn das Spiel keine Angabe macht. Dokumentierte Lese-API (RegisterGame_API.md), im Spiel selbst ungenutzt.
+function GR.SaveSlots(id)
+    local s = id and byId[id] and byId[id].save
+    if not s then return nil end
+    return s.slots or 0, s.collection == true
 end
 
---- Logo-Pfad: Idle-Textur von `CreateGameLogo` (tatsächliches Asset), sonst `RegisterGame.logo`.
---- Ohne Renderer-Init bleibt nur `RegisterGame.logo` (InitRenderers läuft beim Hub-Start).
+--- Logo-Pfad aus `RegisterGame.logo`.
 --- @return string|nil
 function GR.GetLogo(id)
-    local rnd = GR.GetRenderer(id)
-    local fromIdle = rnd and (
-        LogoPathFromTex(rnd._logoTex)
-        or LogoPathFromTex(rnd._logo)
-        or LogoPathFromTex(rnd._F and rnd._F.logoTex)
-    )
-    if fromIdle then return fromIdle end
     local info = GR.GetById(id)
     if info and type(info.logo) == "string" and info.logo ~= "" then
         return info.logo
@@ -313,16 +412,6 @@ function GR.SortByLabel(list)
     return list
 end
 
---- @return table|nil
-function GR.GetFirst(opts)
-    local found = nil
-    GR.Iterate(opts, function(info)
-        if not found then
-            found = info
-        end
-    end)
-    return found
-end
 
 --- opts darf die shared FILTER_*-Tabellen sein; excludeId wird nicht darauf geschrieben.
 --- @return table|nil
@@ -382,24 +471,20 @@ function GR.ShowContainer(id)
     return false
 end
 
---- Solo-Abschluss. StopGame bleibt der Abbruch, wenn das Spiel keinen
---- Speichervertrag hat. SaveAndPause wird danach nicht noch einmal gestoppt.
-local CLOSE_METHOD = {
-    ARCADIASECHO = "StopGame",
-    SUDOKU = "SaveAndPause",
-    MINESWEEPER = "SaveAndPause",
-    CODEBREAKER = "SaveAndPause",
-    WHACKAMOLE = "StopGame",
-    HANGMAN = "StopGame",
-    SHADOWSCONQUEST = "SaveAndPause",
-    MOSAICOFAZEROTH = "SaveAndPause",
-    BLACKJACK = "SaveAndPause",
-    CHESS = "StopGame",
-    ARCADIAPAIRS = "StopGame",
-    SI7 = "StopGame",
-    TAVERNCARDS = "SaveAndPause",
-    GALLYWIX = "SaveAndPause",
-}
+--- Abschluss-Verhalten deklariert das Spiel in RegisterGame{ lifecycle = { ... } } (Phase 2.7). Alle Felder optional:
+---   leave           = "SaveAndPause"|"StopGame"|...  Engine-Methode beim Verlassen (sonst SaveAndPause →
+---                                                    SaveAndStop → StopGame). SaveAndPause wird danach nicht gestoppt.
+---   confirmExit     = function(eng) → bool          Verlassen braucht die Bestätigung des Spiels (Renderer:RequestExit)
+---   confirmIdentity = function(eng) → value         Kennung der bestätigten Runde (Standard: eng.activeGame)
+---   terminal        = function(eng, rnd) → true|false|nil  abgeschlossene Ansicht ohne Session:
+---                                                    true = beim Verlassen in den Leerlauf, false = blockiert
+---   clearTerminal   = function(eng)                 Engine nach dem Leerlauf der abgeschlossenen Ansicht zurücksetzen
+local NO_LIFECYCLE = {}
+
+local function Lifecycle(gameId)
+    local info = gameId and byId[gameId]
+    return info and info.lifecycle or NO_LIFECYCLE
+end
 
 local function RunIdOf(eng)
     if not eng then return nil end
@@ -428,7 +513,7 @@ local function MarkBlocked(eng, sessionId)
 end
 
 local function SelectCloseMethod(gameId, eng, purpose)
-    local listed = CLOSE_METHOD[gameId]
+    local listed = Lifecycle(gameId).leave
     if purpose ~= "stop" and listed and type(eng[listed]) == "function" then
         return listed
     end
@@ -472,6 +557,8 @@ function GR.HasPendingCleanup()
     return GR._cleanup ~= nil
 end
 
+--- Ansicht in den Leerlauf bringen. Vertrag des Renderers: `EnterIdleState` (ruft auch die Spieleliste beim Öffnen auf)
+--- oder `EnterIdle` (nur hier).
 function GR.IdleRenderer(gameId, sessionId)
     local eng = GR.GetEngine(gameId)
     if sessionId and eng and eng._sessionId and eng._sessionId ~= sessionId then
@@ -479,21 +566,17 @@ function GR.IdleRenderer(gameId, sessionId)
     end
     local rnd = GR.GetRenderer(gameId)
     if not rnd then return false, "blocked" end
-    local method, arg
+    local method
     if type(rnd.EnterIdleState) == "function" then
         method = "EnterIdleState"
     elseif type(rnd.EnterIdle) == "function" then
         method = "EnterIdle"
-    elseif type(rnd._EnterIdleState) == "function" then
-        method = "_EnterIdleState"
-    elseif type(rnd.SetState) == "function" then
-        method, arg = "SetState", "IDLE"
     else
         return false, "blocked"
     end
     local returned
     local ok, err = xpcall(function()
-        if arg then returned = rnd[method](rnd, arg) else returned = rnd[method](rnd) end
+        returned = rnd[method](rnd)
     end, CaptureError)
     if not ok then
         LogGameError(gameId, method, err)
@@ -528,16 +611,8 @@ function GR.NotePendingCleanup(gameId, sessionId, kind)
 end
 
 local function NeedsLocalConfirm(gameId, eng)
-    if gameId == "SHELLGAME" then
-        local gs = eng.gameState
-        local phase = gs and gs.phase
-        return phase == "REVEAL" or phase == "SHUFFLE" or phase == "GUESSING"
-    end
-    if gameId == "TICTACTOE" then
-        return eng.mode == "hotseat" and eng.activeGame ~= nil
-            and type(eng.IsSeriesOver) == "function" and not eng:IsSeriesOver()
-    end
-    return false
+    local confirm = Lifecycle(gameId).confirmExit
+    return confirm ~= nil and confirm(eng) == true
 end
 
 local function ConfirmLive(pending)
@@ -546,13 +621,20 @@ local function ConfirmLive(pending)
     return eng and eng._sessionId == pending.sessionId or false
 end
 
+-- K-02: Die UI meldet, wie ihr Bestätigungsdialog gefragt und geschlossen wird (UI/Core/UIHelpers.lua).
+-- Ohne Anmeldung gilt kein Dialog als offen; der Core kennt die UI nicht.
+local confirmView = nil
+
+--- @param view table|nil  { isOpen = fn(parent, gameId, sessionId) → bool, hide = fn(parent, gameId, sessionId) }
+function GR.SetConfirmView(view)
+    confirmView = type(view) == "table" and view or nil
+end
+
 local function PopupStillOpen(pending)
-    local UI = ArcadiaNexus.UI
     local parent = pending and pending.parent
-    local popup = parent and UI and UI._choicePopups and UI._choicePopups[parent]
-    local owner = popup and popup._anOwner
-    return popup and popup.IsShown and popup:IsShown()
-        and owner and owner.gameId == pending.gameId and owner.sessionId == pending.sessionId
+    if not parent or not confirmView or type(confirmView.isOpen) ~= "function" then return false end
+    local ok, open = ArcadiaNexus.SafeCall("GameRegistry confirmView", confirmView.isOpen, parent, pending.gameId, pending.sessionId)
+    return ok and open == true
 end
 
 local function OpenLocalConfirm(gameId, eng, sessionId)
@@ -571,7 +653,7 @@ local function OpenLocalConfirm(gameId, eng, sessionId)
     GR._confirm = {
         gameId = gameId,
         sessionId = sessionId,
-        identity = gameId == "SHELLGAME" and eng.gameState and eng.gameState.runId or eng.activeGame,
+        identity = Lifecycle(gameId).confirmIdentity and Lifecycle(gameId).confirmIdentity(eng) or eng.activeGame,
     }
     local ran, err = xpcall(function()
         rnd:RequestExit()
@@ -587,35 +669,62 @@ local function OpenLocalConfirm(gameId, eng, sessionId)
     return false, "confirmation-pending"
 end
 
-local function TerminalSudoku()
-    local eng = GR.GetEngine("SUDOKU")
-    local rnd = GR.GetRenderer("SUDOKU")
-    if not eng or eng._sessionId or eng.state ~= "COMPLETE" or not eng.activeGame then
-        return nil
+--- Abgeschlossene Ansicht ohne Session (lifecycle.terminal). Rückgabe: engine, gameId | false (blockiert) | nil.
+local function FindTerminal()
+    for _, info in ipairs(registry) do
+        local terminal = info.lifecycle and info.lifecycle.terminal
+        local eng = terminal and GR.GetEngine(info.id)
+        if eng then
+            local state = terminal(eng, GR.GetRenderer(info.id))
+            if state == false then return false end
+            if state then return eng, info.id end
+        end
     end
-    if not rnd or rnd.state ~= "COMPLETE" then
-        return false
-    end
-    return eng
+    return nil
 end
 
 local function FinishCleanup(note)
-    if note.kind == "engine" then return false, "blocked" end
     if note.engine and GR.GetEngine(note.gameId) ~= note.engine then return false, "blocked" end
     if note.renderer and GR.GetRenderer(note.gameId) ~= note.renderer then return false, "blocked" end
     if CleanupIsStale(note) then
         return false, "stale"
     end
+    -- Die Sitzung ist vorbei, nur die Abschlussmethode kam nicht bis zum Ende. Manche Renderer gehen erst in den Leerlauf,
+    -- wenn die Engine es auch ist.
+    if note.kind == "engine" and note.engine and type(note.engine.state) == "string" then note.engine.state = "IDLE" end
     local ok, reason = GR.IdleRenderer(note.gameId, note.sessionId)
     if not ok then
         return false, reason or "blocked"
     end
-    if note.gameId == "SUDOKU" and note.engine and not note.engine._sessionId and note.engine.state == "COMPLETE" then
-        note.engine.state = "IDLE"
-        note.engine.activeGame = nil
-    end
+    local clearTerminal = Lifecycle(note.gameId).clearTerminal
+    if clearTerminal and note.engine then clearTerminal(note.engine) end
     GR._cleanup = nil
     return true, "ended"
+end
+
+local reloadHintShown = false
+
+local function HintReload()
+    if reloadHintShown then return end
+    reloadHintShown = true
+    print("|cffffd100Arcadia Nexus:|r " .. tostring(ArcadiaNexus.LocaleText and ArcadiaNexus.LocaleText("UI", "game_close_failed")
+        or "Please type /reload."))
+end
+
+--- Abschlussmethode gescheitert, Sitzung aber schon beendet (Audit 1.3.0, N-009): Ansicht und Engine in den Leerlauf
+--- bringen, damit andere Spiele starten können. Die Methode läuft nicht noch einmal (sonst doppelt gespeichert/gebucht).
+--- Scheitert auch der Leerlauf, bleibt der Vermerk; jede weitere Navigation versucht es erneut.
+--- @return boolean, string
+function GR.RecoverClosedSession(gameId, sessionId, runId)
+    if GR._cleanup then return false, "blocked" end
+    local eng = GR.GetEngine(gameId)
+    if eng and eng._sessionId then return false, "stale" end
+    RememberCleanup(gameId, sessionId, runId, "engine")
+    local ran, ok, why = xpcall(function() return FinishCleanup(GR._cleanup) end, CaptureError)
+    if not ran then LogGameError(gameId, "Leerlauf nach Fehler", ok) end
+    if ran and ok then return true, "ended" end
+    HintReload()
+    return false, ran and why or "blocked"
 end
 
 function GR._FinishActive(purpose, opts)
@@ -636,18 +745,16 @@ function GR._FinishActive(purpose, opts)
         local GS = ArcadiaNexus.GameSession
         local activeId = LC and LC:GetActiveGame()
         if not activeId then
-            local terminal = TerminalSudoku()
+            local terminal, terminalId = FindTerminal()
             if terminal == false then return false, "blocked" end
             if terminal then
-                local idleOk, idleWhy = GR.IdleRenderer("SUDOKU", nil)
+                local idleOk, idleWhy = GR.IdleRenderer(terminalId, nil)
                 if not idleOk then
                     if idleWhy == "stale" then return false, "stale" end
-                    return RememberCleanup("SUDOKU", nil, RunIdOf(terminal), "renderer")
+                    return RememberCleanup(terminalId, nil, RunIdOf(terminal), "renderer")
                 end
-                if not terminal._sessionId and terminal.state == "COMPLETE" then
-                    terminal.state = "IDLE"
-                    terminal.activeGame = nil
-                end
+                local clearTerminal = Lifecycle(terminalId).clearTerminal
+                if clearTerminal then clearTerminal(terminal) end
                 return true, "ended"
             end
             return true, cleaned and "ended" or "already-ended"
@@ -686,7 +793,7 @@ function GR._FinishActive(purpose, opts)
             if TargetHeld(eng, activeId, sessionId) then
                 return MarkBlocked(eng, sessionId)
             end
-            return RememberCleanup(activeId, sessionId, runId, "engine")
+            return GR.RecoverClosedSession(activeId, sessionId, runId)
         end
         if TargetHeld(eng, activeId, sessionId) then
             LogGameError(activeId, method, "Session blieb aktiv")
@@ -732,7 +839,7 @@ end
 
 function GR.HasTerminalWork()
     if GR._cleanup then return true end
-    return TerminalSudoku() ~= nil
+    return FindTerminal() ~= nil
 end
 
 function GR.SetCloseWatcher(fn)
@@ -775,16 +882,31 @@ function GR.DeclineClose(gameId, sessionId)
     return false, "blocked"
 end
 
+--- Offene Verlassen-Bestätigung (RequestExit): Das Spiel meldet den Rahmen, in dem sein Dialog steht.
+--- Wirkt nur, wenn Spiel und Sitzung zur offenen Bestätigung passen (PLAN_ARCHITEKTUR_PAKET9 Schritt 1, K-03).
+--- @return boolean true, wenn gesetzt
+function GR.SetConfirmParent(gameId, sessionId, frame)
+    local pending = GR._confirm
+    if not pending or pending.gameId ~= gameId or pending.sessionId ~= sessionId then return false end
+    pending.parent = frame
+    return true
+end
+
+--- Lesezugriff für die Navigation: gameId, sessionId, parent der offenen Bestätigung oder nil.
+function GR.GetPendingConfirm()
+    local pending = GR._confirm
+    if not pending then return nil end
+    return pending.gameId, pending.sessionId, pending.parent
+end
+
 function GR.ReleaseConfirm(gameId, sessionId)
     local pending = GR._confirm
     if not pending or pending.gameId ~= gameId or pending.sessionId ~= sessionId then return end
     if pending.accepted then return end
     local parent = pending.parent
     GR._confirm = nil
-    local UI = ArcadiaNexus.UI
-    local owner = parent and UI and UI.ChoicePopupOwner and UI.ChoicePopupOwner(parent)
-    if owner and owner.gameId == gameId and owner.sessionId == sessionId and UI.HideChoicePopup then
-        UI.HideChoicePopup(parent)
+    if parent and confirmView and type(confirmView.hide) == "function" then
+        ArcadiaNexus.SafeCall("GameRegistry confirmView", confirmView.hide, parent, gameId, sessionId)
     end
     FireClose(false, "released", gameId, sessionId)
 end
@@ -839,13 +961,7 @@ function GR.InitRenderer(id)
     return false, err
 end
 
-function GR.GetRendererInitStatus(id)
-    local status = rendererInitState[id]
-    if not status then
-        return "pending", nil
-    end
-    return status.state, status.error
-end
+
 
 function GR.InitRenderers()
     local summary = { ready = 0, failed = 0 }

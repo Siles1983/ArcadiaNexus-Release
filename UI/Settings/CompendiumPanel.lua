@@ -1,21 +1,28 @@
 -- Wiederverwendbare Such- und Artikelseite für die Hub-Einstellungen.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 local UI = A.UI
 local C = A.Compendium
 
-local function IsGerman()
-    return not GetLocale or GetLocale() == "deDE"
+local function L(key)
+    return A.LocaleText("UI", key) or key
 end
 
-local function T(de, en)
-    return IsGerman() and de or en
-end
+local ARTICLE_TOP = 88   -- Abstand der Artikelansicht vom oberen Rand
 
-local function RefreshHost(parent)
+--- Seite gewechselt: Layout neu, Anzeige beginnt oben.
+local function RefreshHost()
     local HS = A.HubSettings
     if HS and HS._activeTab == "HELP" and HS._RefreshSettingsLayout then
         HS:_RefreshSettingsLayout()
+        if HS.ScrollToTop then HS:ScrollToTop() end
     end
+end
+
+--- Artikelansicht genau so hoch wie ihr Inhalt. WoW zählt Unterrahmen zum scrollbaren Bereich: Ein zu hoher
+--- Rahmen ließe sich wegscrollen, bis die Seite leer ist.
+local function FitArticleView(parent)
+    parent._articleView:SetHeight(math.max(1, parent._article and parent._contentHeight - ARTICLE_TOP or 1))
 end
 
 local function ShowArticle(parent, article)
@@ -23,10 +30,20 @@ local function ShowArticle(parent, article)
     parent._list:Hide()
     parent._articleView:Show()
     parent._articleTitle:SetText(article.title)
-    parent._articleBody:SetText(article.body)
-    local h = math.max(300, parent._articleBody:GetStringHeight() + 180)
-    parent._contentHeight = h
-    RefreshHost(parent)
+    if article.kind == "changelog" then
+        -- PLAN_SPIELEBIBLIOTHEK Schritt 2: aufklappbare Versionen statt Fließtext (CompendiumChangelog.lua).
+        parent._articleBody:SetText("")
+        parent._articleBody:Hide()
+        C.ShowChangelog(parent, parent._articleTitle)
+        parent._contentHeight = 300
+    else
+        C.HideChangelog(parent)
+        parent._articleBody:Show()
+        parent._articleBody:SetText(article.body)
+        parent._contentHeight = math.max(300, parent._articleBody:GetStringHeight() + 180)
+    end
+    FitArticleView(parent)
+    RefreshHost()
 end
 
 local function ShowResults(parent)
@@ -49,18 +66,21 @@ local function ShowResults(parent)
     parent._empty:SetShown(#results == 0)
     parent._restart:ClearAllPoints()
     parent._restart:SetPoint("TOPLEFT", parent._list, "TOPLEFT", 0, -(#results * 64 + 10))
+    parent._list:SetHeight(#results * 64 + 40)
     parent._contentHeight = math.max(270, 102 + #results * 64 + 55)
-    RefreshHost(parent)
+    FitArticleView(parent)
+    RefreshHost()
 end
 
 function C.BuildPanel(parent)
     if parent._compendiumBuilt then return end
     parent._compendiumBuilt = true
     parent._contentHeight = 500
+    A.SettingsKit.Panel(parent):SetAllPoints(parent)
 
     local title = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, -10)
-    title:SetText(T("Kompendium", "Compendium"))
+    title:SetText(L("compendium_title"))
 
     local search = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
     search:SetSize(300, 24)
@@ -73,7 +93,7 @@ function C.BuildPanel(parent)
 
     local hint = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     hint:SetPoint("LEFT", search, "RIGHT", 12, 0)
-    hint:SetText(T("Suche nach Stichworten", "Search by keywords"))
+    hint:SetText(L("compendium_search_hint"))
     hint:SetTextColor(0.75, 0.70, 0.55)
     parent._hint = hint
 
@@ -109,10 +129,10 @@ function C.BuildPanel(parent)
 
     local empty = list:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     empty:SetPoint("TOPLEFT", list, "TOPLEFT", 8, -8)
-    empty:SetText(T("Keine passenden Artikel gefunden.", "No matching articles found."))
+    empty:SetText(L("compendium_empty"))
     parent._empty = empty
 
-    local restart = UI.CreateButton(list, T("Tour erneut starten", "Restart tour"), 180, 26)
+    local restart = UI.CreatePanelButton(list, L("compendium_restart_tour"))
     restart:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -(pageCount * 64 + 10))
     restart:SetScript("OnClick", function()
         if A.GuideTour then A.GuideTour:Restart() end
@@ -120,13 +140,13 @@ function C.BuildPanel(parent)
     parent._restart = restart
 
     local articleView = CreateFrame("Frame", nil, parent)
-    articleView:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -88)
-    articleView:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10, -88)
-    articleView:SetHeight(900)
+    articleView:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -ARTICLE_TOP)
+    articleView:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10, -ARTICLE_TOP)
+    articleView:SetHeight(1)   -- Höhe folgt dem Inhalt (FitArticleView)
     articleView:Hide()
     parent._articleView = articleView
 
-    local back = UI.CreateButton(articleView, T("Zur Übersicht", "Back to results"), 135, 26)
+    local back = UI.CreatePanelButton(articleView, L("compendium_back"))
     back:SetPoint("TOPLEFT", articleView, "TOPLEFT", 0, 0)
     back:SetScript("OnClick", function() ShowResults(parent) end)
 
@@ -153,15 +173,19 @@ function C.RefreshLayout(parent, width)
     if not parent or not parent._compendiumBuilt then return end
     parent._search:SetWidth(math.min(300, math.max(170, width - 240)))
     parent._hint:SetShown(width >= 440)
-    if parent._article then
+    if parent._article and parent._article.kind == "changelog" then
+        -- Artikelkopf + 40 (Titel) + 14 (Abstand) + Versionen + Rand unten
+        parent._contentHeight = math.max(300, ARTICLE_TOP + 40 + 14 + C.LayoutChangelog(parent, width) + 20)
+    elseif parent._article then
         parent._contentHeight = math.max(300, parent._articleBody:GetStringHeight() + 180)
     end
+    FitArticleView(parent)
 end
 
 function C.Open(id)
     local HS = A.HubSettings
     if not HS then return end
-    if NexusTabs then NexusTabs.SetActive("SETTINGS") end
+    if ArcadiaNexus.UI.Tabs then ArcadiaNexus.UI.Tabs.SetActive("SETTINGS") end
     HS:SetActiveTab("HELP")
     local panel = HS._tabFrames and HS._tabFrames.HELP
     if not panel then return end

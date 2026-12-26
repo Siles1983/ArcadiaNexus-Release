@@ -1,10 +1,17 @@
+local ArcadiaNexus = _G.ArcadiaNexus
 local A, L = ArcadiaNexus, ArcadiaNexus.BG_Logic
 A.BG_Engine = { state = "IDLE", mode = "solo", _sessionId = nil }
 local E = A.BG_Engine
-local guard = A.TimerGuard.New()
-local networkGuard = A.TimerGuard.New()
-local searchGuard = A.TimerGuard.New()
-E._timerGuard = guard
+-- Timer der laufenden Partie: Zug der KI, Wiederholung im Netz, Zugsuche. Jede Partie bekommt eigene (Audit M-14).
+-- E._timerGuard zeigt immer auf den Guard dieser Partie, Core/Match bricht ihn beim Schließen ab.
+local guard, networkGuard, searchGuard
+local function Cancel(g) if g then g:Cancel() end end
+function E:_InvalidateTimers() Cancel(guard); Cancel(networkGuard); Cancel(searchGuard) end
+local function NewGuards()
+    E:_InvalidateTimers()
+    guard, networkGuard, searchGuard = A.TimerGuard.New(), A.TimerGuard.New(), A.TimerGuard.New()
+    E._timerGuard = guard
+end
 local function Multiplayer() return A.HasMultiplayer and A.HasMultiplayer() end
 local function Notify()
     if A.BG_Renderer and A.BG_Renderer.Render then
@@ -21,11 +28,13 @@ local function Sound()
 end
 function E:Board() return self.match and self.match:GetPublicState() or self.public end
 function E:ResetDraft()
-    searchGuard:Cancel(); self._work=nil; self._busy=false
+    Cancel(searchGuard); self._work=nil; self._busy=false
+    -- Nur für die Anzeige: Züge der vorigen Stellung, daraus liest StepsTo den Weg zum neuen Stand.
+    if self._turns then self._previous={revision=self._draftRevision,turns=self._turns} end
     self.draft,self._turns,self._draftRevision={},nil,nil
 end
 function E:_Work(fn,done,s)
-    searchGuard:Cancel()
+    Cancel(searchGuard)
     local units=0
     local job={board=s,revision=s.revision,sid=self._sessionId,done=done}
     job.co=coroutine.create(function()
@@ -63,6 +72,30 @@ function E:SyncDraft()
             end,s)
         end
     end
+end
+local function SameBoard(a,b)
+    for i=1,24 do if a.points[i]~=b.points[i] then return false end end
+    return a.bar[1]==b.bar[1] and a.bar[2]==b.bar[2] and a.off[1]==b.off[1] and a.off[2]==b.off[2]
+end
+E.SameBoard=SameBoard
+--- Schritte, die von der Stellung `revision` zu `board` führen; nil, wenn die Stellung oder der Weg unbekannt ist.
+--- Das Protokoll schickt nur den neuen Stand. Führen mehrere Wege dorthin, kommt einer davon zurück.
+function E:StepsTo(revision,board)
+    local previous=self._previous
+    if not previous or previous.revision~=revision or not previous.turns.root then return nil end
+    local seen,path={},{}
+    local function walk(node)
+        if seen[node] then return false end
+        seen[node]=true
+        if #node.edges==0 then return SameBoard(node.board,board) end
+        for _,edge in ipairs(node.edges) do
+            path[#path+1]=edge.move
+            if walk(edge.child) then return true end
+            path[#path]=nil
+        end
+        return false
+    end
+    return walk(previous.turns.root) and path or nil
 end
 function E:Persist()
     if self.mode == "solo" and self.slot and self.public then
@@ -113,7 +146,7 @@ function E:StartGame(config)
     end
     if mode == "solo" then self:StopGame() end
     self._dialogShown = false
-    self:ResetDraft()
+    self:ResetDraft(); self._previous=nil
     if mode == "solo" then
         self.mode, self._notice, self._resultEmitted = mode, nil, false
         self.slot = config.slot or 1
@@ -123,6 +156,7 @@ function E:StartGame(config)
         local previous = self._sessionId
         self._sessionId = A.Lifecycle:RestartGame(L.GAME_ID, self._sessionId)
         if not self._sessionId then self._sessionId = previous; self.public=nil; return false end
+        NewGuards()
         self.runId=(saved and saved.runId) or A.LocalResults:NewRun(L.GAME_ID)
         self.resultData=nil
         self.state = "PLAYING"
@@ -163,13 +197,12 @@ function E:StartGame(config)
         self.match = node
         self.mode, self._notice, self._resultEmitted = mode, nil, false
         self._sessionId = sid
+        NewGuards()
         self.state = "LOBBY"
         local ok
         if mode == "host" then
-            if config.policy and self.match.SetPolicy then
-                self.match:SetPolicy(config.policy, config.pin)
-            end
-            ok = self.match:HostMatch()
+            -- Lehnt SetPolicy ab (PIN ohne PIN), darf keine offene Sitzung entstehen.
+            ok = (not config.policy or self.match:SetPolicy(config.policy, config.pin)) and self.match:HostMatch()
         elseif mode == "rejoin" then
             ok = self.match:Rejoin(config.joinTarget, config.matchId)
             self._notice = "rejoin"
@@ -186,7 +219,7 @@ function E:StartGame(config)
     return true
 end
 function E:ScheduleAI()
-    guard:Cancel()
+    Cancel(guard)
     local current=self:Board()
     local needsPolicy=current and current.phase=="move" and self._draftRevision~=current.revision
     self:SyncDraft()
@@ -215,7 +248,7 @@ function E:EmitResult(s, seat, resultId)
         stats = { pointsWon = s.winner == seat and s.pointsWon or 0 } }
     if self.mode=="solo" then
         self._resultEmitted = true
-        guard:Cancel(); self:ResetDraft()
+        Cancel(guard); self:ResetDraft()
         data.ruleVersion,data.runId=1,self.runId
         self.resultData=data
         A.BG_Settings:SavePending(data)
@@ -258,7 +291,7 @@ function E:Submit(kind, payload)
     return true
 end
 function E:RetryPending()
-    networkGuard:Cancel()
+    Cancel(networkGuard)
     local pending, node, sid = self._pending, self.match, self._sessionId
     if not pending or not node then return end
     networkGuard:After(2.5, function()
@@ -310,7 +343,7 @@ function E:OnMatchPublic(node)
     A.Match.UpdateGamePresence(node)
     self._notice = nil
     if self._pending and node:GetPublicState().revision > self._pending.revision then
-        self._pending = nil; networkGuard:Cancel()
+        self._pending = nil; Cancel(networkGuard)
     end
     if node:GetState() == "FINISHED" and node:GetPublicState().winner ~= 0 then self:OnMatchResult(node) end
     Notify()
@@ -320,7 +353,7 @@ function E:OnMatchState(node, state)
     self.state = state == "ABORTED" and "IDLE" or state
     A.Match.UpdateGamePresence(node)
     if state == "ABORTED" and self._sessionId then
-        self._pending = nil; networkGuard:Cancel()
+        self._pending = nil; Cancel(networkGuard)
         A.Lifecycle:EndGame(L.GAME_ID, self._sessionId); self._sessionId = nil
         self._notice = self._notice or "aborted"
     end
@@ -369,7 +402,7 @@ function E:GetView()
     end
     return { state = self.state, mode = self.mode, pub = s, board = preview,
         remaining = remaining, seat = seat, canAct = canAct, moves = moves,
-        complete = complete and s.phase == "move", draftCount = #(self.draft or {}),
+        complete = complete and s.phase == "move", draftCount = #(self.draft or {}), draft = self.draft or {},
         mp = self.mode ~= "solo", isHost = self.match and self.match.isHost,
         lobbyPlayers = players, notice = self._notice, pending = self._pending ~= nil,
         computing=self._busy==true,difficulty=self.mode=="solo" and self.difficulty or "multiplayer" }
@@ -383,15 +416,14 @@ function E:SaveAndPause()
     self:StopGame()
 end
 function E:StopGame()
-    guard:Cancel()
-    networkGuard:Cancel(); self._pending = nil
+    self:_InvalidateTimers(); self._pending = nil
     if self.mode == "solo" and self.state == "PLAYING" then self:Persist() end
     if self._sessionId then A.Lifecycle:EndGame(L.GAME_ID, self._sessionId); self._sessionId = nil end
     local node = self.match
     self.match = nil
     if node and Multiplayer() then A.Match.CloseGameClient(node) end
     self.state, self.public = "IDLE", nil
-    self:ResetDraft()
+    self:ResetDraft(); self._previous=nil
     -- Complete the MATCH-shell exit before exposing the local catalogue again.
     if self.mode ~= "solo" and Multiplayer() then A.Match.PresentGameView(L.GAME_ID, self:GetView()) end
     self.mode, self._notice, self.difficulty = "solo", nil, nil

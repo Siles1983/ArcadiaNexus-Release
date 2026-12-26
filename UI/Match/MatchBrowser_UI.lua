@@ -3,11 +3,11 @@
     MP-Spieleiste, Sitzungen, Lobby, Canvas-Stage (Option B).
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 if not ArcadiaNexus.HasMultiplayer or not ArcadiaNexus.HasMultiplayer() then
     return
 end
 
-local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.MatchBrowserUI = {}
 local UI = ArcadiaNexus.MatchBrowserUI
 
@@ -43,9 +43,20 @@ local function ShortName(key)
     return key:match("^([^-]+)") or key
 end
 
-local function Si7Loc(key)
-    local tbl = ArcadiaNexus.GetLocaleTable("SI7")
-    return tbl and tbl[key] or key
+-- Spieleigene Lobby-Texte aus RegisterGame{ lobby = { hint, info, groups, describe } } (PLAN_AUDIT_2026-11-22, M-01).
+-- Jede Funktion ist optional; ein Fehler darin fällt auf den Standard zurück, statt die Lobby zu brechen.
+local function LobbyCall(gameId, field, arg)
+    local GR = ArcadiaNexus.GameRegistry
+    local info = GR and GR.GetById and gameId and GR.GetById(gameId)
+    local spec = info and type(info.lobby) == "table" and info.lobby
+    local fn = spec and spec[field]
+    if type(fn) ~= "function" then return nil end
+    local ok, result = pcall(fn, arg)
+    if not ok then
+        if GH_LogError then GH_LogError("MatchBrowser", "lobby." .. field .. " " .. tostring(gameId) .. ": " .. tostring(result)) end
+        return nil
+    end
+    return result
 end
 
 local function SelectedGame()
@@ -115,10 +126,10 @@ local function LocalMatchProto()
     return P and P.MATCH_PROTO
 end
 
-local function SessionProtoMismatch(sel)
-    local mine = LocalMatchProto()
-    if not sel or not mine or not sel.proto then return false end
-    return tonumber(sel.proto) ~= tonumber(mine)
+--- nil, "older" oder "newer": Version des Hosts gegenüber der eigenen.
+local function HostVersionDiff(sel)
+    local B = ArcadiaNexus.MatchBrowser
+    return B and B.VersionDiff and B.VersionDiff(sel)
 end
 
 local function ProtoNoticeText(reason, sel)
@@ -140,15 +151,22 @@ local function ProtoNoticeText(reason, sel)
     if reason == "proto-mismatch" then
         return Loc("match_reject_proto")
     end
-    if SessionProtoMismatch(sel) then
-        return string.format(Loc("match_warn_proto"), tostring(sel.proto), tostring(mine))
+    local diff = HostVersionDiff(sel)
+    return diff and Loc(diff == "older" and "match_warn_host_older" or "match_warn_host_newer") or nil
+end
+
+--- „Keine Partie da“: Nach „Neues Spiel“ wartet der Gast noch auf den Host, sonst ist die Sitzung weg.
+local function NoMatchText(reason)
+    local Shell = ArcadiaNexus.MatchShell
+    if reason == "no-match" and Shell and Shell.IsWaitingForHost and Shell.IsWaitingForHost(SelectedGame()) then
+        return Loc("match_rematch_wait")
     end
-    return nil
+    return Loc("match_reject_rejoin")
 end
 
 local function RefreshHeader()
-    if NexusTabs and NexusTabs.RefreshPanelVisibility then
-        NexusTabs.RefreshPanelVisibility()
+    if ArcadiaNexus.UI.Tabs and ArcadiaNexus.UI.Tabs.RefreshPanelVisibility then
+        ArcadiaNexus.UI.Tabs.RefreshPanelVisibility()
     end
 end
 
@@ -195,21 +213,8 @@ local function StyleCatButton(btn)
     catBG:SetHeight(28)
     catBG:SetTexCoord(0, 0.6640625, 0, 1)
 
-    local activeBG = btn:CreateTexture(nil, "ARTWORK", nil, 0)
-    activeBG:SetTexture("Interface\\AchievementFrame\\UI-Achievement-Category-Highlight")
-    activeBG:SetPoint("TOPLEFT",     btn, "TOPLEFT",     0,  0)
-    activeBG:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, -5)
-    activeBG:SetTexCoord(0, 0.6640625, 0, 1)
-    activeBG:SetBlendMode("ADD")
-    activeBG:SetAlpha(0)
-    btn.activeBG = activeBG
-
-    local hlTex = btn:CreateTexture(nil, "HIGHLIGHT", nil, 0)
-    hlTex:SetTexture("Interface\\AchievementFrame\\UI-Achievement-Category-Highlight")
-    hlTex:SetPoint("TOPLEFT",     btn, "TOPLEFT",     0,  0)
-    hlTex:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, -5)
-    hlTex:SetTexCoord(0, 0.6640625, 0, 1)
-    hlTex:SetBlendMode("ADD")
+    btn.activeBG = ArcadiaNexus.UI.CreateRowActive(btn, catBG)
+    ArcadiaNexus.UI.CreateRowHover(btn, catBG)
 
     local accent = btn:CreateTexture(nil, "ARTWORK", nil, 1)
     accent:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -388,7 +393,6 @@ function UI.BuildSidebar(parent)
         activateCallback = function(id)
             UI.RequestSelectGame(id)
         end,
-        onEnterTooltipKey = function(id) return "TOOLTIP_CATEGORY_" .. id .. "_BODY" end,
         initialHide      = true,
         withSearchBar    = false,
         relayoutKey      = "MatchPanelRelayout",
@@ -574,7 +578,7 @@ function UI.BuildPanel(parent)
         end
         if not s or s.localHost then return end
         if (s.taken or 0) >= (s.maxSeats or 4) then return end
-        if SessionProtoMismatch(s) then return end
+        if HostVersionDiff(s) then return end
         local pin
         if s.policy == "PIN" then
             pin = PinText(panel)
@@ -672,9 +676,10 @@ function UI.BuildPanel(parent)
         readyFS:SetPoint("LEFT", row, "LEFT", statusX, 0)
         readyFS:SetWidth(COL_STATUS_W)
         readyFS:SetJustifyH("LEFT")
-        local aBtn = ArcadiaNexus.UI.CreateArcadiaButton(row, Si7Loc("btn_pair_a"), 80, 22)
+        -- Beschriftung kommt beim Aktualisieren aus lobby.groups des Spiels.
+        local aBtn = ArcadiaNexus.UI.CreateArcadiaButton(row, "", 80, 22)
         aBtn:SetPoint("LEFT", row, "LEFT", groupX, 0)
-        local bBtn = ArcadiaNexus.UI.CreateArcadiaButton(row, Si7Loc("btn_pair_b"), 80, 22)
+        local bBtn = ArcadiaNexus.UI.CreateArcadiaButton(row, "", 80, 22)
         bBtn:SetPoint("LEFT", aBtn, "RIGHT", 8, 0)
         panel._lobbyRows[i] = {
             row = row, nameFS = nameFS, readyFS = readyFS, aBtn = aBtn, bBtn = bBtn,
@@ -777,6 +782,9 @@ function UI.BuildPanel(parent)
     stage:Hide()
     panel._stage = stage
 
+    -- Übersicht, Sitzungsliste und Lobby; nicht die Bühne, dort läuft das Spiel
+    for _, view in ipairs({ empty, browse, lobby }) do ArcadiaNexus.UI.CreateHubBackground(view, parent) end
+
     UI._panel = panel
     if ArcadiaNexus.MatchBrowser then
         ArcadiaNexus.MatchBrowser.SetOnChange(function()
@@ -806,23 +814,14 @@ function UI.RefreshLobby()
         panel._lHint:SetText("")
         return
     end
-    if v.notice == "groups" then
-        panel._lHint:SetText(Si7Loc("hud_groups_need"))
-    elseif v.notice == "start-fail" then
-        panel._lHint:SetText(Si7Loc("hud_start_fail"))
-    elseif v.notice == "rejoin" then
+    if v.notice == "rejoin" then
         panel._lHint:SetText(Loc("match_rejoin_wait"))
     else
-        local nP = #(v.lobbyPlayers or {})
-        if nP == 4 and lobbyGameId == "SI7" then
-            panel._lHint:SetText(v.isHost and Si7Loc("hud_lobby_quad") or Si7Loc("hud_lobby_quad_guest"))
-        elseif nP == 2 and lobbyGameId == "SI7" then
-            panel._lHint:SetText(Si7Loc("hud_lobby_duo"))
-        elseif lobbyGameId == "SI7" then
-            panel._lHint:SetText(v.isHost and Si7Loc("hud_lobby_host") or Si7Loc("hud_lobby_guest"))
-        else
-            panel._lHint:SetText(v.isHost and Loc("match_lobby_wait_host") or Loc("match_lobby_wait_guest"))
+        local hint = LobbyCall(lobbyGameId, "hint", v)
+        if type(hint) ~= "string" then
+            hint = v.isHost and Loc("match_lobby_wait_host") or Loc("match_lobby_wait_guest")
         end
+        panel._lHint:SetText(hint)
     end
     local node = eng and eng.match
     if v.isHost and node and node.policy == "PIN" then
@@ -832,13 +831,13 @@ function UI.RefreshLobby()
         panel._lHint:SetText((panel._lHint:GetText() or "") .. " · " .. Loc("match_policy_INVITE"))
     end
 
-    if lobbyGameId == "SI7" then
-        local setId = v.pub and v.pub.wordSet or "AZEROTH"
-        local setName = Si7Loc("wordset_" .. string.lower(setId)) or setId
-        panel._lHint:SetText((panel._lHint:GetText() or "") .. "\n" .. string.format(Si7Loc("hud_lobby_set"), setName))
+    local info = LobbyCall(lobbyGameId, "info", v)
+    if type(info) == "string" and info ~= "" then
+        panel._lHint:SetText((panel._lHint:GetText() or "") .. "\n" .. info)
     end
     local players = v.lobbyPlayers or {}
-    local showPairs = lobbyGameId == "SI7" and v.state == "LOBBY"
+    local groupLabels = v.state == "LOBBY" and LobbyCall(lobbyGameId, "groups", v) or nil
+    local showPairs = type(groupLabels) == "table"
     local option=v.state=="LOBBY" and v.lobbyOption or nil
     panel._lobbyOption=option
     local choices=panel._lobbyOptionChoices
@@ -867,9 +866,11 @@ function UI.RefreshLobby()
             local mark = p.self and "> " or ""
             row.nameFS:SetText(mark .. p.name)
             SetCatActive(row.row, p.self)
-            row.readyFS:SetText(p.ready and Si7Loc("hud_ready_yes") or Si7Loc("hud_ready_no"))
+            row.readyFS:SetText(p.ready and Loc("match_ready_yes") or Loc("match_ready_no"))
             row.readyFS:SetTextColor(p.ready and 0.4 or 1, p.ready and 0.9 or 0.55, p.ready and 0.4 or 0.4)
             if showPairs then
+                if row.aBtn.SetLabel then row.aBtn:SetLabel(groupLabels[1] or "A") end
+                if row.bBtn.SetLabel then row.bBtn:SetLabel(groupLabels[2] or "B") end
                 row.aBtn:Show()
                 row.bBtn:Show()
                 local key = p.key
@@ -1012,10 +1013,14 @@ function UI.Refresh()
         panel._listWm:SetLogo(info and info.logo)
     end
     local inGroup = (IsInGroup and IsInGroup()) or (IsInRaid and IsInRaid())
-    if inGroup then
-        panel._hint:SetText(Loc("match_hint_group"))
+    local Shell = ArcadiaNexus.MatchShell
+    local restricted = Shell and Shell.IsAccountRestricted and Shell.IsAccountRestricted()
+    if restricted then
+        panel._hint:SetText(Loc("match_hint_trial"))
+        panel._hint:SetTextColor(0.95, 0.72, 0.35)
     else
-        panel._hint:SetText(Loc("match_hint_solo"))
+        panel._hint:SetText(Loc(inGroup and "match_hint_group" or "match_hint_solo"))
+        panel._hint:SetTextColor(0.85, 0.78, 0.60)
     end
 
     local all = (ArcadiaNexus.MatchBrowser and ArcadiaNexus.MatchBrowser.List()) or {}
@@ -1060,7 +1065,8 @@ function UI.Refresh()
         if s then
             row:Show()
             row._fs:SetText(string.format("%s  ·  %d/%d  ·  %s",
-                ShortName(s.host), s.taken or 0, s.maxSeats or 4, PolicyLabel(s.policy)))
+                ShortName(s.host), s.taken or 0, s.maxSeats or 4,
+                HostVersionDiff(s) and Loc("match_other_version") or PolicyLabel(s.policy)))
             SetCatActive(row, s.matchId == selectedId)
             local id = s.matchId
             row:SetScript("OnClick", function()
@@ -1080,10 +1086,9 @@ function UI.Refresh()
         panel._dTitle:SetText(GameLabel(sel.gameId))
         local body = string.format(Loc("match_detail"),
             ShortName(sel.host), sel.taken or 0, sel.maxSeats or 4, PolicyLabel(sel.policy))
-            if sel.gameId == "SI7" and sel.wordSet then
-                local setId = ({ A = "AZEROTH", E = "EVERYDAY", N = "NATURE", T = "TRAVEL" })[sel.wordSet]
-                local setName = setId and Si7Loc("wordset_" .. string.lower(setId)) or sel.wordSet
-                body = body .. "\n" .. string.format(Si7Loc("hud_lobby_set"), setName)
+            local described = sel.extra and LobbyCall(sel.gameId, "describe", sel.extra)
+            if type(described) == "string" and described ~= "" then
+                body = body .. "\n" .. described
             end
             local notice = UI._joinNotice
             local allowed = ArcadiaNexus.MatchBrowser and ArcadiaNexus.MatchBrowser._invitedMatchId == sel.matchId
@@ -1098,10 +1103,10 @@ function UI.Refresh()
             elseif notice == "start-too-long" or notice == "snapshot-too-long" or notice == "private-too-long" then
                 body = body .. "\n" .. Loc("match_reject_payload")
             elseif notice == "rejoin-timeout" or notice == "no-match" or notice == "no-seat" then
-                body = body .. "\n" .. Loc("match_reject_rejoin")
+                body = body .. "\n" .. NoMatchText(notice)
             elseif notice == "proto-low" or notice == "proto-high" or notice == "proto-mismatch" then
                 body = body .. "\n" .. (ProtoNoticeText(notice, sel) or Loc("match_reject_proto"))
-            elseif SessionProtoMismatch(sel) then
+            elseif HostVersionDiff(sel) then
                 body = body .. "\n" .. (ProtoNoticeText(nil, sel) or Loc("match_reject_proto"))
             elseif allowed then
                 body = body .. "\n" .. Loc("match_you_invited")
@@ -1112,14 +1117,14 @@ function UI.Refresh()
             end
         panel._dBody:SetText(body)
         local pinOk = sel.policy ~= "PIN" or PinText(panel) ~= ""
-        if sel.localHost or (sel.taken or 0) >= (sel.maxSeats or 4) or not pinOk or SessionProtoMismatch(sel) then
+        if restricted or sel.localHost or (sel.taken or 0) >= (sel.maxSeats or 4) or not pinOk or HostVersionDiff(sel) then
             panel._joinBtn:Disable()
         else
             panel._joinBtn:Enable()
         end
     else
         panel._dTitle:SetText(Loc("match_empty_title"))
-        local body = Loc("match_empty_body")
+        local body = restricted and "" or Loc("match_empty_body") -- „Hoste selbst“ passt nicht zur Sperre
         if UI._joinNotice == "pin" then
             body = Loc("match_reject_pin")
         elseif UI._joinNotice == "invite" then
@@ -1131,7 +1136,7 @@ function UI.Refresh()
         elseif UI._joinNotice == "start-too-long" or UI._joinNotice == "snapshot-too-long" or UI._joinNotice == "private-too-long" then
             body = Loc("match_reject_payload")
         elseif UI._joinNotice == "rejoin-timeout" or UI._joinNotice == "no-match" or UI._joinNotice == "no-seat" then
-            body = Loc("match_reject_rejoin")
+            body = NoMatchText(UI._joinNotice)
         elseif UI._joinNotice == "proto-low" or UI._joinNotice == "proto-high" or UI._joinNotice == "proto-mismatch" then
             body = ProtoNoticeText(UI._joinNotice, nil) or Loc("match_reject_proto")
         end
@@ -1155,7 +1160,7 @@ function UI.Refresh()
         if needPin then panel._pinHint:Show() else panel._pinHint:Hide() end
     end
     if panel._hostBtn then
-        if HostPolicy() == "PIN" and PinText(panel) == "" then
+        if restricted or (HostPolicy() == "PIN" and PinText(panel) == "") then
             panel._hostBtn:Disable()
         else
             panel._hostBtn:Enable()

@@ -1,20 +1,21 @@
 --[[
     NEXUS GAMING HUB
     Modul: ContentPanel
-    Verantwortlich für: SolidTex, CreateNexusScrollbar, BuildHeader,
+    Verantwortlich für: SolidTex, ArcadiaNexus.UI.CreateNexusScrollbar, BuildHeader,
                         BuildGotdBadge, BuildContentPanel
 
     Abhängigkeiten:
         UI/ArcadiaNexus_UI.lua  (F via ArcadiaNexus.UI.GetF(), Dimensionen)
-        UI/TabsController.lua (NexusTabs, NexusTabState)
+        UI/TabsController.lua (ArcadiaNexus.UI.Tabs, ArcadiaNexus.UI.TabState)
 
     Exportiert (via ArcadiaNexus.UI.*):
         ArcadiaNexus.UI.BuildHeader
         ArcadiaNexus.UI.BuildGotdBadge
         ArcadiaNexus.UI.BuildContentPanel
-        CreateNexusScrollbar  (global, wird von GamesPanel verwendet)
+        ArcadiaNexus.UI.CreateNexusScrollbar
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local Layout = ArcadiaNexus.Layout
 
 -- F-Accessor
@@ -43,7 +44,7 @@ end
 -- Dragonflight / Midnight Scrollbar Helper
 -- ============================================================
 
-function CreateNexusScrollbar(scrollFrame, parent)
+function ArcadiaNexus.UI.CreateNexusScrollbar(scrollFrame, parent)
 
     local scrollBar = CreateFrame("EventFrame", nil, parent, "MinimalScrollBar")
 
@@ -95,18 +96,7 @@ end)
     end)
 
     -- Mousewheel
-    scrollFrame:SetScript("OnMouseWheel", function(self, delta)
-
-        local step = 40 -- Scrollgeschwindigkeit (Pixel pro Mausrad-Tick)
-        local new = self:GetVerticalScroll() - delta * step
-
-        if new < 0 then new = 0 end
-        if new > self:GetVerticalScrollRange() then
-            new = self:GetVerticalScrollRange()
-        end
-
-        self:SetVerticalScroll(new)
-    end)
+    scrollFrame:SetScript("OnMouseWheel", ArcadiaNexus.UI.ScrollByWheel)
 
     scrollFrame.ScrollBar = scrollBar
 
@@ -123,7 +113,7 @@ end
 local function BuildHeader(parent)
     -- ── HEADER-FRAME (sitzt physisch ÜBER dem Hauptframe!) ──
     -- Blizzard: BOTTOMLEFT→TOPLEFT  x=26 y=-38  (skaliert: x=29 y=-49)
-    local header = CreateFrame("Frame", "NexusHeaderFrame", parent)
+    local header = CreateFrame("Frame", "ArcadiaNexus_HeaderFrame", parent)
     header:SetSize(812, 135)
     header:SetPoint("BOTTOM", parent, "TOP", 0, -39)
     header:SetFrameLevel(parent:GetFrameLevel() + 4)
@@ -160,7 +150,8 @@ local function BuildHeader(parent)
     local titleFS = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     titleFS:SetPoint("TOP", pBorder, "TOP", 0, 12)
     -- Initialer Text: nur Titel ohne Level-Präfix
-    titleFS:SetText("Arcade Initiate")
+    local XPM = ArcadiaNexus.XPManager
+    titleFS:SetText(XPM and XPM.GetLocalizedTitle and XPM:GetLocalizedTitle(1) or "")
     titleFS:SetTextColor(1.00, 0.82, 0.00)
     F().titleFS = titleFS
 
@@ -232,7 +223,7 @@ F().levelGlowAG = glowAG
     bBC:SetTexCoord(0.0625, 0.812, 0, 0.75)
 
 -- StatusBar (füllt sich dynamisch per ratio 0-1)
-local bar = CreateFrame("StatusBar", "NexusXPBar", barHolder)
+local bar = CreateFrame("StatusBar", "ArcadiaNexus_XPBar", barHolder)
 bar:SetPoint("TOPLEFT",     barHolder, "TOPLEFT",      0, -2.9)
 bar:SetPoint("BOTTOMRIGHT", barHolder, "BOTTOMRIGHT",  -0, 1)
 bar:SetFrameLevel(barHolder:GetFrameLevel() + 1)
@@ -344,8 +335,6 @@ end
         F().barSweep:SetPoint("BOTTOM", tex, "BOTTOM")
 
         local width = tex:GetWidth()
-
-        local anim = F().barSweepAG:GetAnimations()
 
         for _, a in ipairs({F().barSweepAG:GetAnimations()}) do
             if a.SetOffset then
@@ -466,18 +455,28 @@ local function SetAtlasSafe(tex, atlasName)
     return false
 end
 
-local function BuildGotdBadge()
-    local CS  = ArcadiaNexus.ClientSettingsStore
-    local db  = CS and CS.GetAnchor("gotdAnchor")
-    local dbx = (db and db.x) or 0
-    local dby = (db and db.y) or -57
+--- Box „Spiel des Tages“ an ihren Anker setzen; mit x/y (Ziehen) an diese Stelle. Immer im Bild.
+local function PlaceGotdBadge(x, y)
+    local box = _G["ArcadiaNexus_GotdBadge"]
+    if not box then return end
+    if x and y then x, y = ArcadiaNexus.UI.ClampNotice(x, y)
+    else x, y = ArcadiaNexus.UI.GetNoticePos("gotdAnchor") end
+    box:ClearAllPoints()
+    box:SetPoint("TOP", UIParent, "TOP", x, y)
+end
+ArcadiaNexus.UI.PlaceGotdBadge = PlaceGotdBadge
 
+local function BuildGotdBadge()
     -- Achievement-Toast-Maße (AlertFrameSystems: 300×101)
-    local box = CreateFrame("Button", "NexusGotdBadge", UIParent)
+    local box = CreateFrame("Button", "ArcadiaNexus_GotdBadge", UIParent)
     box:SetSize(300, 101)
     box:SetFrameStrata("MEDIUM")
     box:SetFrameLevel(20)
-    box:SetPoint("TOP", UIParent, "TOP", dbx, dby)
+    PlaceGotdBadge()
+    -- Andere Auflösung oder UI-Skalierung von WoW: neu begrenzen, sobald UIParent die neue Größe hat
+    box:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    box:RegisterEvent("UI_SCALE_CHANGED")
+    box:SetScript("OnEvent", function() C_Timer.After(0, function() PlaceGotdBadge() end) end)
     box:Hide()
     box:EnableMouse(true)
     box:RegisterForClicks("LeftButtonUp")
@@ -580,7 +579,7 @@ end
 -- → UI/GamesPanel/ (modulares Sidebar-Panel)
 -- ============================================================
 local function BuildContentPanel(parent)
-    local cp = CreateFrame("Frame", "NexusContentPanel", parent)
+    local cp = CreateFrame("Frame", "ArcadiaNexus_ContentPanel", parent)
     F().content = cp
 
     -- BG: AchievementBackground TexCoords 0,1,0,0.5 (wie Blizzard XML)
@@ -624,9 +623,12 @@ local function BuildContentPanel(parent)
     F().scoreboard = MakePanel("ArcadiaNexusScorePanel")
     F().settings   = MakePanel("ArcadiaNexusSettingsPanel")
     F().achievements = MakePanel("ArcadiaNexusAchievementsPanel")
+    -- Nicht für F().games: Spiele zeigen den Hintergrund des Inhaltsbereichs (oben).
+    ArcadiaNexus.UI.CreateHubBackground(F().settings, cp)
+    ArcadiaNexus.UI.CreateHubBackground(F().achievements, cp)
 
     -- Border as a high child so games/controls chrome tucks under L/R/B.
-    local chrome = CreateFrame("Frame", "NexusContentChrome", cp, "BackdropTemplate")
+    local chrome = CreateFrame("Frame", "ArcadiaNexus_ContentChrome", cp, "BackdropTemplate")
     chrome:SetAllPoints(cp)
     chrome:SetBackdrop({
         bgFile   = nil,
@@ -665,4 +667,3 @@ end
 ArcadiaNexus.UI.BuildHeader       = BuildHeader
 ArcadiaNexus.UI.BuildGotdBadge    = BuildGotdBadge
 ArcadiaNexus.UI.BuildContentPanel = BuildContentPanel
--- CreateNexusScrollbar bleibt global (bereits als function, nicht local)

@@ -21,8 +21,20 @@ E.series = { you = 0, opp = 0, bestOf = 3 }
 local _timerGuard = ArcadiaNexus.TimerGuard.New()
 E._timerGuard = _timerGuard
 
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+--- Gegen einen Mitspieler läuft die Partie weiter: Sie darf nicht einseitig stehen bleiben.
+function E:DialogOpen()
+    return self.mode == "hotseat" and self:QuestionOpen()
+end
+local function Held() return E:DialogOpen() end
+--- Offener Dialog, auch gegen einen Mitspieler: Nur die Anzeige des Ergebnisses wartet, gebucht wird sofort.
+function E:QuestionOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+local function Asked() return E:QuestionOpen() end
+
 local THINK = { easy = 0.28, normal = 0.48, hard = 0.72 }
-local SCORE = { easy = 100, normal = 150, hard = 200 }
 
 local WIN_IN = { easy = 1, normal = 2, hard = 3 }
 
@@ -147,54 +159,58 @@ function E:MaybeShowResult(result)
     if R and R.ShowGameOver then R:ShowGameOver(result) end
 end
 
+--- Ergebnis gegen die KI über den Ergebnisvertrag buchen (Results.lua; PLAN_AUDIT_2026-11-22, 5.2, K-14).
+--- Rätsel-Index, gelöste Rätsel und Pop-out-Siege zählt der Vertrag in apply, also innerhalb der Buchung: Scheitert
+--- sie, wird auch das zurückgespielt (vorher schrieb die Engine die Zähler vor dem GAME_RESULT). Die Serie (Best-of-3)
+--- lebt nur im Speicher. Scheitert die Buchung, wird sie beim nächsten Start oder Stopp dieser Sitzung nachgeholt.
 function E:_EmitHotseatResult(board)
     local cfg = self.activeConfig or {}
     local diff = cfg.puzzleDiff or cfg.aiDifficulty or "normal"
-    local score = 0
-    if board.result == "WIN" then score = SCORE[diff] or 100
-    elseif board.result == "DRAW" then score = 50 end
-    if board.playMode ~= "puzzle" then
+    local puzzle = board.playMode == "puzzle"
+    if not puzzle then
         if board.result == "WIN" then
             self.series.you = (self.series.you or 0) + 1
         elseif board.result == "LOSS" then
             self.series.opp = (self.series.opp or 0) + 1
         end
-    elseif board.result == "WIN" then
-        local S = ArcadiaNexus.AR_Settings
-        if S and S.SetPuzzleIndex then
-            S:SetPuzzleIndex(diff, (cfg.puzzleIndex or 1) + 1)
-        end
     end
-    local stats = {
-        moveCount = board.moveCount or 0,
-        fork      = board.forkSeen and 1 or 0,
-        seriesYou = self.series.you,
-        seriesOpp = self.series.opp,
+    local data = {
+        gameId      = "ARCADIAROWS",
+        difficulty  = diff,
+        runId       = self._runId,
+        ruleVersion = 1,
+        playMode    = puzzle and "puzzle" or "play",
+        puzzleIndex = puzzle and (cfg.puzzleIndex or 1) or nil,
+        popUsed     = board.popUsed and true or false,
+        score       = Logic().ResultScore(board.result, diff),
+        result      = board.result,
+        stats       = {
+            moveCount = board.moveCount or 0,
+            fork      = board.forkSeen and 1 or 0,
+            seriesYou = self.series.you,
+            seriesOpp = self.series.opp,
+        },
     }
-    local S = ArcadiaNexus.AR_Settings
-    if board.playMode == "puzzle" then
-        if board.result == "WIN" and S and S.IncrementPuzzlesSolved then
-            stats.puzzleSolved = S:IncrementPuzzlesSolved()
-        elseif S and S.GetPuzzlesSolved then
-            stats.puzzleSolved = S:GetPuzzlesSolved()
-        end
-    elseif board.result == "WIN" and board.popUsed and S and S.IncrementPopWins then
-        stats.popWins = S:IncrementPopWins()
-    elseif S and S.GetPopWins then
-        stats.popWins = S:GetPopWins()
+    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    if not data.processed then
+        self._pendingResult = data
+        GH_LogError("AR_Engine", "Ergebnis nicht gebucht, wird erneut versucht")
     end
-    ArcadiaNexus.Engine:Emit("GAME_RESULT", {
-        gameId       = "ARCADIAROWS",
-        difficulty   = diff,
-        score        = score,
-        result       = board.result,
-        recordPlayed = board.playMode ~= "puzzle",
-        stats        = stats,
-    })
+    return data
+end
+
+function E:RetryPending()
+    local data = self._pendingResult
+    if not data then return true end
+    data.processed = nil
+    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    if data.processed then self._pendingResult = nil end
+    return data.processed == true
 end
 
 function E:StartGame(config)
     config = config or {}
+    self:RetryPending()
     local mode = config.mode or "hotseat"
     if mode == "host" or mode == "join" or mode == "rejoin" then
         local M = ArcadiaNexus.Match
@@ -243,6 +259,7 @@ function E:StartGame(config)
     instance:Init(config)
     self.activeGame = instance
     self.activeConfig = config
+    self._runId = ArcadiaNexus.LocalResults:NewRun("ARCADIAROWS")
     self.state = "PLAYING"
     self.mode = "hotseat"
 
@@ -308,7 +325,7 @@ function E:HandlePlayerMove(col)
         Notify()
         return
     end
-    if not self.activeGame then return end
+    if not self.activeGame or self:DialogOpen() then return end
     if self.activeGame.currentPlayer ~= 1 then return end
 
     if not self.activeGame:HandleMove(col) then return end
@@ -318,7 +335,7 @@ end
 function E:HandlePlayerPopOut(col)
     if self._busy then return end
     if self.mode ~= "hotseat" then return end
-    if not self.activeGame then return end
+    if not self.activeGame or self:DialogOpen() then return end
     if self.activeGame.currentPlayer ~= 1 then return end
     self._busy = true
     if not self.activeGame:HandlePopOut(col) then
@@ -375,8 +392,11 @@ function E:OnDropSettled()
     end
 
     if board.gameOver then
-        local delay = InstantDrops() and 0.05 or 0.55
-        _timerGuard:After(delay, function()
+        -- Zeit für Gewinnreihe und Lichtstreif, bevor der Dialog kommt; gebucht wurde schon beim Zug
+        local delay = InstantDrops() and 0.05 or board.winningLine and 1.2 or 0.55
+        local sid, match = self._sessionId, self.match
+        _timerGuard:AfterHold(delay, Asked, function()
+            if self._sessionId ~= sid or self.match ~= match then return end
             if self.state ~= "PLAYING" and self.state ~= "FINISHED" then return end
             ArcadiaNexus.Engine:Emit("AR_GAME_OVER", board.result)
             self:MaybeShowResult(board.result)
@@ -395,13 +415,13 @@ function E:_KickHotseatAI()
     if not self.activeGame or self.activeGame.gameOver then return end
     if self.activeGame.currentPlayer ~= 2 then return end
     self._busy = true
-    if InstantDrops() then
+    if InstantDrops() and not Held() then
         self:PlayAIMove()
         return
     end
     local diff = (self.activeConfig and self.activeConfig.aiDifficulty) or "normal"
     local delay = THINK[diff] or THINK.normal
-    _timerGuard:After(delay, function()
+    _timerGuard:AfterHold(delay, Held, function()
         if self.state ~= "PLAYING" then return end
         self:PlayAIMove()
     end)
@@ -456,6 +476,7 @@ function E:StopMatchQuiet()
 end
 
 function E:StopGame()
+    self:RetryPending()
     _timerGuard:Cancel()
     self._busy = false
     if E._sessionId then

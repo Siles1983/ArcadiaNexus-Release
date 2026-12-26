@@ -4,6 +4,7 @@
 --  Phase 1–7: Physik, Missionen, TableDefinition-Registry.
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.DMP_Logic = {}
 local Logic = ArcadiaNexus.DMP_Logic
 

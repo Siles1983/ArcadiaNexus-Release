@@ -1,4 +1,5 @@
 -- Pure Nonogram rules; catalog v2 is proved offline, never searched in the client.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local L={CELL_EMPTY=0,CELL_FILLED=1,CELL_MARKED=2}
 A.NON_Logic=L

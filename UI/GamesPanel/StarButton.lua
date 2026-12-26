@@ -8,9 +8,11 @@
 
     Exportiert:
         ArcadiaNexus.UI.MakeStarButton(parent, gameId) → star frame
+        ArcadiaNexus.UI.OpenFavContextMenu(anchor, gameId)   (Rechtsklick auf ein Spiel: Favorit und Sprungziele)
 
     Abhängigkeiten:
         UI/GamesPanel/FavoritesManager.lua  (ArcadiaNexus.UI.FavMgr)
+        UI/Core/TabsController.lua          (Tabs.SetActive(id, gameId), erst beim Klick)
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -19,6 +21,57 @@ local _L = nil
 local function L(key)
     if not _L then _L = ArcadiaNexus.GetLocaleTable("UI") end
     return _L[key]
+end
+
+-- Sprungziele des Kontextmenüs: Hub-Reiter, Text und Prüfung, ob das Spiel dort eine Seite hat.
+local GAME_PAGES = {
+    { tab = "SETTINGS", labelKey = "tab_settings", has = function(id)
+        local SP = ArcadiaNexus.SettingsPanel
+        return SP and SP.HasBuilder and SP.HasBuilder(id)
+    end },
+    { tab = "SCOREBOARD", labelKey = "tab_scoreboard", has = function(id)
+        local LR = ArcadiaNexus.LeaderboardRegistry
+        return LR and LR.GetSchema and LR.GetSchema(id) ~= nil
+    end },
+    { tab = "ACHIEVEMENTS", labelKey = "tab_achievements", has = function(id)
+        local AM = ArcadiaNexus.AchievementManager
+        if not (AM and AM.GetGameCounts) then return false end
+        local _, total = AM:GetGameCounts(id)
+        return total > 0
+    end },
+}
+
+-- Muss vor MakeStarButton stehen: der OnMouseUp-Handler greift als Upvalue darauf zu.
+--- Kontextmenü eines Spiels: Favorit umschalten, dazu Einstellungen/Bestenliste/Erfolge dieses Spiels.
+--- Seiten ohne Spiel (Allgemein, Heldentaten im Erfolge-Reiter) behalten nur den Favoriten-Eintrag.
+local function OpenFavContextMenu(anchor, gameId)
+    local FM  = ArcadiaNexus.UI.FavMgr
+    local isFav = FM:IsFavorite(gameId)
+    local GR = ArcadiaNexus.GameRegistry
+    local isGame = GR and GR.Exists and GR.Exists(gameId)
+    MenuUtil.CreateContextMenu(anchor, function(owner, rootDescription)
+        if isGame then rootDescription:CreateTitle(GR.GetLabel(gameId)) end
+        if isFav then
+            rootDescription:CreateButton(L("ctx_fav_remove"), function()
+                FM:Remove(gameId)
+                FM:RebuildAll()
+            end)
+        else
+            rootDescription:CreateButton(L("ctx_fav_add"), function()
+                FM:Add(gameId)
+                FM:RebuildAll()
+            end)
+        end
+        if not isGame then return end
+        for _, page in ipairs(GAME_PAGES) do
+            if page.has(gameId) then
+                rootDescription:CreateButton(L(page.labelKey), function()
+                    -- Über SetActive: Eine laufende Partie fragt wie bei jedem Reiterwechsel nach.
+                    ArcadiaNexus.UI.Tabs.SetActive(page.tab, gameId)
+                end)
+            end
+        end
+    end)
 end
 
 local function MakeStarButton(parent, gameId)
@@ -70,26 +123,6 @@ local function MakeStarButton(parent, gameId)
     end)
 
     return star
-end
-
-local function OpenFavContextMenu(anchor, gameId)
-    local FM  = ArcadiaNexus.UI.FavMgr
-    local isFav = FM:IsFavorite(gameId)
-    MenuUtil.CreateContextMenu(anchor, function(owner, rootDescription)
-        if isFav then
-            rootDescription:CreateTitle(L("ctx_fav_title_remove"))
-            rootDescription:CreateButton(L("ctx_fav_remove"), function()
-                FM:Remove(gameId)
-                FM:RebuildAll()
-            end)
-        else
-            rootDescription:CreateTitle(L("ctx_fav_title_add"))
-            rootDescription:CreateButton(L("ctx_fav_add"), function()
-                FM:Add(gameId)
-                FM:RebuildAll()
-            end)
-        end
-    end)
 end
 
 -- Export

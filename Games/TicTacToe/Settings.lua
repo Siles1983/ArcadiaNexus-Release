@@ -5,7 +5,7 @@
 
     Verantwortlichkeiten:
       - Default-Werte definieren
-      - Einstellungen lesen / schreiben (ArcadiaNexusDB)
+      - Einstellungen lesen / schreiben (ArcadiaNexusData)
       - Gegenseitige Ausschluss-Regeln durchsetzen
       - Keinerlei UI-Code
 
@@ -31,41 +31,12 @@ S.Defaults = {
     -- Werte: "STANDARD" | "FACTION"
     symbolMode = "STANDARD",
 
-    -- Bei symbolMode = "FACTION":
-    -- Welches Wappen wählt Spieler 1?
+    -- Bei symbolMode = "FACTION": eigener Stein, wenn symbolAutoDetect aus ist
     -- Werte: "ALLIANCE" | "HORDE"
     player1Symbol = "ALLIANCE",
 
-    -- Bei symbolMode = "FACTION":
-    -- automatisch per Charakter-Fraktion bestimmen?
+    -- Bei symbolMode = "FACTION": eigenen Stein nach der Charakter-Fraktion wählen?
     symbolAutoDetect = true,
-
-    -- === HINTERGRUND ===
-    -- Welcher Hintergrund-Typ ist aktiv?
-    -- Werte: "NEUTRAL" | "FACTION" | "CLASS" | "RACE"
-    -- Nur EINER darf aktiv sein (gegenseitiger Ausschluss)
-    backgroundMode = "NEUTRAL",
-
-    -- Bei backgroundMode = "FACTION":
-    -- Werte: "ALLIANCE" | "HORDE"
-    backgroundFaction = "ALLIANCE",
-
-    -- Automatisch per Charakter-Fraktion bestimmen?
-    backgroundFactionAuto = true,
-
-    -- Bei backgroundMode = "CLASS":
-    -- Klassenname (englisch, Großbuchstaben), z.B. "WARRIOR"
-    backgroundClass = "",
-
-    -- Automatisch per Charakter-Klasse bestimmen?
-    backgroundClassAuto = true,
-
-    -- Bei backgroundMode = "RACE":
-    -- Rassenname (englisch, Großbuchstaben), z.B. "HUMAN"
-    backgroundRace = "",
-
-    -- Automatisch per Charakter-Rasse bestimmen?
-    backgroundRaceAuto = true,
 
     -- === SOUNDS ===
     -- Sounds generell aktiv?
@@ -114,13 +85,14 @@ end
 
 -- ============================================================
 -- PUBLIC API: Reset
--- Setzt alle TicTacToe-Einstellungen auf Defaults zurück.
+-- Setzt alle TicTacToe-Einstellungen auf Defaults zurück: Die Werte werden gelöscht, Get liefert dann die Defaults
+-- (PLAN_AUDIT_2026-11-22, G-26; vorher wurden die Defaults fest in die DB geschrieben).
 -- ============================================================
 
 function S:Reset()
     local db = GetDB()
-    for k, v in pairs(S.Defaults) do
-        db[k] = v
+    for k in pairs(S.Defaults) do
+        db[k] = nil
     end
 end
 
@@ -147,46 +119,7 @@ function S:_EnforceRules(changedKey)
 
     local db = GetDB()
 
-    -- ── Regel 1: Hintergrund-Modi schließen sich gegenseitig aus ──
-    -- Wenn backgroundMode gesetzt wird, dürfen keine anderen
-    -- backgroundMode-Werte aktiv bleiben – das ist bereits durch
-    -- den einzelnen Enum-Wert sichergestellt.
-    -- Aber: Wenn backgroundFactionAuto / backgroundClassAuto /
-    -- backgroundRaceAuto aktiviert wird, sollen die manuellen
-    -- Felder geleert werden.
-
-    if changedKey == "backgroundFactionAuto" and db["backgroundFactionAuto"] == true then
-        db["backgroundFaction"] = ""
-    end
-
-    if changedKey == "backgroundClassAuto" and db["backgroundClassAuto"] == true then
-        db["backgroundClass"] = ""
-    end
-
-    if changedKey == "backgroundRaceAuto" and db["backgroundRaceAuto"] == true then
-        db["backgroundRace"] = ""
-    end
-
-    -- ── Regel 2: Wenn backgroundMode auf NEUTRAL gesetzt wird,
-    --    alle Auto-Flags und manuellen Werte zurücksetzen ──
-    if changedKey == "backgroundMode" and db["backgroundMode"] == "NEUTRAL" then
-        db["backgroundFactionAuto"] = true
-        db["backgroundFaction"]     = ""
-        db["backgroundClassAuto"]   = true
-        db["backgroundClass"]       = ""
-        db["backgroundRaceAuto"]    = true
-        db["backgroundRace"]        = ""
-    end
-
-    -- ── Regel 3: symbolAutoDetect aktiv →
-    --    symbolMode auf FACTION setzen + manuellen Symbol-Wert löschen.
-    --    Auto-Erkennung macht nur Sinn wenn Fraktions-Wappen aktiv sind.
-    if changedKey == "symbolAutoDetect" and db["symbolAutoDetect"] == true then
-        db["symbolMode"]    = "FACTION"
-        db["player1Symbol"] = ""
-    end
-
-    -- ── Regel 4: Sounds generell deaktiviert → alle Einzel-Sounds aus ──
+    -- ── Regel 1: Sounds generell deaktiviert → alle Einzel-Sounds aus ──
     if changedKey == "soundEnabled" and db["soundEnabled"] == false then
         db["soundOnWin"]  = false
         db["soundOnLoss"] = false
@@ -194,7 +127,7 @@ function S:_EnforceRules(changedKey)
         db["soundOnPlace"] = false
     end
 
-    -- ── Regel 5: Ein Einzel-Sound aktiviert → soundEnabled muss true sein ──
+    -- ── Regel 2: Ein Einzel-Sound aktiviert → soundEnabled muss true sein ──
     if (changedKey == "soundOnWin" or changedKey == "soundOnLoss"
         or changedKey == "soundOnDraw" or changedKey == "soundOnPlace")
         and db[changedKey] == true then
@@ -202,17 +135,4 @@ function S:_EnforceRules(changedKey)
     end
 end
 
--- ============================================================
--- INIT
--- Wird von Bootstrap / Engine aufgerufen nachdem DB geladen.
--- Stellt sicher, dass alle Defaults in der DB vorhanden sind.
--- ============================================================
-
-function S:Init()
-    local db = GetDB()
-    for k, v in pairs(S.Defaults) do
-        if db[k] == nil then
-            db[k] = v
-        end
-    end
-end
+-- S:Init (Defaults in die DB schreiben) entfällt: ungenutzt, Get liefert die Defaults selbst (G-26).

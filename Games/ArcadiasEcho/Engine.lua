@@ -29,6 +29,13 @@ E._timerGuard     = _timerGuard
 
 local GAME_ID = "ARCADIASECHO"
 
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+local function Held() return E:DialogOpen() end
+
 local function CopyResult(data)
     if type(data) ~= "table" then return nil end
     local copy = {}
@@ -145,14 +152,26 @@ end
 -- ============================================================
 -- Sound
 -- ============================================================
-local function PlaySS(event)
+-- 16 Dateien aus _tools/gen_ae_sounds.py; _tools/test_arcadiasecho.py prüft, dass alle da sind.
+local TONE = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArcadiasEcho\\assets\\sound\\" .. "ae_rune_%02d.ogg"
+
+--- Rune leuchtet (flash) oder wurde richtig angetippt (input): eigener Ton je Rune (runeTones), sonst das Klicken.
+local function PlayRune(S, symIdx)
+    if S:Get("runeTones") ~= false and symIdx then
+        PlaySoundFile(string.format(TONE, symIdx), "SFX")
+    else
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 774, "SFX")
+    end
+end
+
+local function PlaySS(event, symIdx)
     local S = ArcadiaNexus.AE_Settings
     if not S or not S:Get("soundEnabled") then return end
     -- Nur Fallback-IDs nutzen die sicher in WotLK/Midnight existieren
     if event == "flash" and S:Get("soundOnFlash") then
-        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 774, "SFX")
+        PlayRune(S, symIdx)
     elseif event == "input" and S:Get("soundOnInput") then
-        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 774, "SFX")
+        PlayRune(S, symIdx)
     elseif event == "win" and S:Get("soundOnWin") then
         PlaySound(SOUNDKIT.UI_GARRISON_MISSION_COMPLETE or 888, "SFX")
     elseif event == "lose" and S:Get("soundOnLose") then
@@ -175,10 +194,9 @@ function E:StartGame(config)
     local S = ArcadiaNexus.AE_Settings
     local cfg = {
         difficulty = (config and config.difficulty) or S:Get("difficulty"),
-        theme = (config and config.theme) or S:Get("theme"),
+        theme = "runes",            -- ein Set für alle; alte Werte von theme zählen nicht mehr
     }
-    if not ArcadiaNexus.AE_Themes.DIFFICULTY[cfg.difficulty]
-        or not ArcadiaNexus.AE_Themes.THEMES[cfg.theme] then return false end
+    if not ArcadiaNexus.AE_Themes.DIFFICULTY[cfg.difficulty] then return false end
     if self.activeGame and not self:FinishRun("restart") then return false end
     if not BookOpenPending() then return false end
     local GS = ArcadiaNexus.GameSession
@@ -204,7 +222,7 @@ function E:StartGame(config)
     ArcadiaNexus.Engine:Emit("AE_GAME_STARTED", board)
 
     -- Kurze Pause, dann erste Runde starten
-    _timerGuard:After(0.6, function()
+    _timerGuard:AfterHold(0.6, Held, function()
         if not self._running then return end
         self:StartNextRound()
     end)
@@ -212,19 +230,14 @@ function E:StartGame(config)
 end
 
 -- A completed attempt always uses LOSS in the existing statistics contract.
--- hide, exit and restart are a voluntary abort until a result already exists.
-local function IsVoluntaryAbort(reason)
-    return reason == "hide" or reason == "exit" or reason == "restart"
-end
-
+-- Freiwilliges Beenden (hide, exit, restart) verbucht den Fortschritt ohne Sieg (Changelog 1.1.9,
+-- bestätigt von Siles 2026-11-14): Score = gemeisterte Symbole, auch 0. Belohnt wird das nicht
+-- (nur Bestenliste, siehe Games/ArcadiasEcho/Results.lua → rewarded).
 function E:FinishRun(reason)
     local game = self.activeGame
     if not game or game.resultCommitted then return true end
     self:CancelTimers()
     self._inputBlock = true
-    if not game.resultData and IsVoluntaryAbort(reason) then
-        return true
-    end
     self.state = "FINISHED"
     local board = game.board
     board.state = "lost"
@@ -309,17 +322,18 @@ function E:PlaySequence(board, step)
     local R = ArcadiaNexus.AE_Renderer
     if R then R:FlashSymbol(symIdx, true) end
     ArcadiaNexus.Engine:Emit("AE_SEQUENCE_SHOW", board, step)
-    PlaySS("flash")
+    PlaySS("flash", symIdx)
 
     _timerGuard:After(flashOn, function()
         if not self._running then return end
         -- Symbol ausschalten
         if R then R:FlashSymbol(symIdx, false) end
 
-        _timerGuard:After(flashOff, function()
+        -- Lag eine Rückfrage über dem Aufleuchten, kommt dieselbe Rune danach noch einmal
+        local covered = Held()
+        _timerGuard:AfterHold(flashOff, Held, function()
             if not self._running then return end
-            -- Nächster Schritt
-            self:PlaySequence(board, step + 1)
+            self:PlaySequence(board, covered and step or step + 1)
         end)
     end)
 end
@@ -328,7 +342,7 @@ end
 -- HandleInput – Spieler klickt auf Symbol
 -- ============================================================
 function E:HandleInput(symIdx)
-    if not self.activeGame or self._inputBlock or not self._running then return false end
+    if not self.activeGame or self._inputBlock or not self._running or self:DialogOpen() then return false end
     local board = self.activeGame.board
     if board.state ~= "input" or type(symIdx) ~= "number" or symIdx ~= math.floor(symIdx)
         or symIdx < 1 or symIdx > board.symbolCount then return false end
@@ -354,18 +368,19 @@ function E:HandleInput(symIdx)
         ArcadiaNexus.Engine:Emit("AE_INPUT_WRONG", board, symIdx)
 
     elseif result == "correct" then
-        PlaySS("input")
+        PlaySS("input", symIdx)
         if R then R:OnInputCorrect(board) end
         ArcadiaNexus.Engine:Emit("AE_INPUT_CORRECT", board)
 
     elseif result == "round_complete" then
         self._flashes = {}
+        PlaySS("input", symIdx)
         PlaySS("win")
         self._inputBlock = true
         if R then R:OnRoundComplete(board) end
         ArcadiaNexus.Engine:Emit("AE_ROUND_COMPLETE", board)
         -- Kurze Pause, dann nächste Runde
-        _timerGuard:After(1.2, function()
+        _timerGuard:AfterHold(1.2, Held, function()
             if not self._running then return end
             self:StartNextRound()
         end)

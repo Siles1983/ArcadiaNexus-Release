@@ -5,6 +5,7 @@
     Content-first: frame size is derived from content (800×600).
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local Layout = {}
 
 -- ============================================================
@@ -36,7 +37,7 @@ Layout.content = {
     gapFromSidebar     = 8,
     rightInset         = 22,
     bottomExtra        = 2,
-    leftWithoutSidebar = 9,
+    leftWithoutSidebar = 14, -- + padding = rightInset: volle Breite liegt mittig im Fenster
     gamesPanelTopInset = 42,
 }
 
@@ -48,7 +49,7 @@ Layout.gameDesign = {
 }
 
 -- Bottom controls strip on the games panel (not on the design canvas).
--- Chrome is sliced from the same UI-Tooltip-Border atlas as NexusContentPanel.
+-- Chrome is sliced from the same UI-Tooltip-Border atlas as ArcadiaNexus_ContentPanel.
 Layout.gameControls = {
     height   = 52,
     inset    = 4,
@@ -59,10 +60,19 @@ Layout.gameControls = {
     -- T-rail inset from the content L/R. Higher = ends further inside.
     joinLeft   = 2,
     joinRight  = 3,
-    -- Dropdown CENTER y vs bar middle. Codebreaker-tuned.
+    -- Dropdown CENTER y vs bar middle.
     dropdownOfsY = -3,
     gold     = { 0.90, 0.75, 0.30, 1 },
     texEdge  = "Interface\\Tooltips\\UI-Tooltip-Border",
+    -- Eigener Rahmen im Fokusmodus (PLAN_FOKUSMODUS_FEINSCHLIFF Schritt 2): ersetzt Schiene/Pfosten,
+    -- solange der Hub (und mit ihm das ContentChrome) ausgeblendet ist.
+    -- Schritt 3: gedimmte Leiste blendet beim Darüberfahren in dieser Zeit voll ein bzw. wieder ab.
+    focusHoverMs = 200,
+    dock = {
+        edgeSize = 16,
+        inset    = 4,
+        bg       = { 0, 0, 0, 0.75 },
+    },
 }
 
 -- Filled by ComputeFrameSize() below
@@ -141,7 +151,7 @@ function Layout.GetContentSize(hasSidebar)
     return w, Layout.content.height
 end
 
---- Games panel inside NexusContentPanel (TOPLEFT 0,-42 → BOTTOMRIGHT 0,0).
+--- Games panel inside ArcadiaNexus_ContentPanel (TOPLEFT 0,-42 → BOTTOMRIGHT 0,0).
 ---@return number width, number height
 function Layout.GetGamesPanelSize()
     local w, h = Layout.GetContentSize(true)
@@ -157,6 +167,25 @@ end
 ---@return number x, number y
 function Layout.GetContentTopLeft(hasSidebar)
     return Layout.GetContentLeft(hasSidebar), Layout.GetContentTop()
+end
+
+--- Ankerarten des Inhaltsbereichs (PLAN_SPIELEBIBLIOTHEK Schritt 4):
+---   "sidebar" neben der Leiste (800 × 600), "full" volle Breite ohne Leiste, "center" 800 px mittig (Raster im
+---   Reiter „Spiele“; Breite und Höhe wie "sidebar", die Spiele merken nur eine Verschiebung).
+--- Unbekannte Art = "sidebar".
+---@param mode string
+---@return number left, number top, number right, number bottom  (TOPLEFT x/y, BOTTOMRIGHT x/y relativ zum Hauptfenster)
+function Layout.GetContentAnchors(mode)
+    local top, bottom = Layout.GetContentTop(), Layout.GetBottomContentOffset()
+    local right = -Layout.content.rightInset
+    if mode == "full" then
+        return Layout.GetContentLeft(false), top, right, bottom
+    end
+    if mode == "center" then
+        local left = math.floor((Layout.frame.width - Layout.content.width) / 2)
+        return left, top, -(Layout.frame.width - left - Layout.content.width), bottom
+    end
+    return Layout.GetContentLeft(true), top, right, bottom
 end
 
 ---@return number topLeftX, number topLeftY, number bottomRightX, number bottomRightY
@@ -201,6 +230,13 @@ function Layout.Validate()
     assert(expectedFrameW == Layout.frame.width,
         string.format("Layout: frame width mismatch (expected %d, got %d)",
             expectedFrameW, Layout.frame.width))
+
+    for _, mode in ipairs({ "sidebar", "center" }) do
+        local l, _, r = Layout.GetContentAnchors(mode)
+        local w = Layout.frame.width - l + r
+        assert(w == Layout.content.width,
+            string.format("Layout: content width in mode %s must be %d (got %d)", mode, Layout.content.width, w))
+    end
 
     local expectedFrameH = top + contentH + bottom
     assert(expectedFrameH == Layout.frame.height,

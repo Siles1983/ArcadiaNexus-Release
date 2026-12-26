@@ -1,0 +1,370 @@
+local ArcadiaNexus = _G.ArcadiaNexus
+--[[
+    Argus – Final Assault – Bosse
+    Games/ArgusFinalAssault/Data/Bosses.lua
+
+    Kanonische Form (Phase 5, 11.9): reine Daten, geschrieben vom Export des Boss-Editors (Dev-Addon, Argus-Editor).
+    Format und Ablauf: Kopf von Sim/Boss.lua, Umsetzungsvertrag §7.6, GDD §8.2. Ein Boss startet über das
+    Zeitachsenereignis { type = "boss", boss = id, flag = name } (flag wird nach dem Ende gesetzt).
+    Versätze (body, parts, anchors) relativ zum Ursprung in WE, +y oben; hp × Difficulty.hp. Zahlen wie start,
+    every, hpBelow oder regen.time dürfen { easy = …, normal = …, hard = … } sein. Beschreibung im Feld note;
+    das Spiel ignoriert es. Änderungen im Boss-Editor vornehmen und die Datei mit dem Export ersetzen
+    (Suite afa_editor_bosses).
+]]
+
+local Data = ArcadiaNexus.AFA_Data
+
+Data.Bosses = {
+    b_argorok = {
+        kind = "boss", asset = "AFA-BO-4A", enter = { from = { 240, 760 }, to = { 240, 500 }, speed = 80 }, death = 4,
+        body = { { x = 0, y = 40, r = 120 }, { x = -170, y = 30, r = 70 }, { x = 170, y = 30, r = 70 } },
+        rewardSpawns = 8,
+        parts = { cannon = { asset = "AFA-BO-4D", x = 0, y = -70, r = 24, hp = 3000 },
+          core = { asset = "AFA-BO-4E", x = 0, y = -20, r = 20, hp = 4500 },
+          gate_l = { asset = "AFA-BO-4C", x = -60, y = -90, r = 26, hp = 1100 },
+          gate_r = { asset = "AFA-BO-4C", x = 60, y = -90, r = 26, hp = 1100 },
+          mortar_l = { asset = "AFA-BO-4B", x = -150, y = -40, r = 20, hp = 400 },
+          mortar_r = { asset = "AFA-BO-4B", x = 150, y = -40, r = 20, hp = 400, mirror = true } },
+        wreck = { from = 3 }, defeat = { "core" },
+        phases = {
+            {
+                id = "p1", vulnerable = { "mortar_l", "mortar_r", "gate_l", "gate_r" },
+                attacks = {
+                    { from = "mortar_l",
+                      zone = { r = 40, damage = 1, source = "mortar", count = 2, area = { 40, 240, 30, 180 } },
+                      start = 3, every = 5, telegraph = 1.2 },
+                    { from = "mortar_r",
+                      zone = { r = 40, damage = 1, source = "mortar", count = 2, area = { 240, 440, 30, 180 } },
+                      start = 5.5, every = 5, telegraph = 1.2 },
+                    { from = "gate_l",
+                      summon = { enemy = "en01", path = "pth_portal_drop", formation = { { -22, -12 }, { 22, -12 } } },
+                      start = 6, every = { easy = 16, normal = 16, hard = 8 }, telegraph = 1 },
+                    { from = "gate_r",
+                      summon = { enemy = "en01", path = "pth_portal_drop", formation = { { -22, -12 }, { 22, -12 } } },
+                      start = { easy = 14, normal = 14, hard = 10 }, every = { easy = 16, normal = 16, hard = 8 },
+                      telegraph = 1 },
+                    { from = "cannon", pattern = "pat_fan3", start = 2, every = 4, at = { 0, -60 } },
+                },
+                exit = { allDestroyed = { "gate_l", "gate_r" } },
+            },
+            {
+                id = "p2", vulnerable = { "cannon" },
+                attacks = {
+                    {
+                        from = "cannon",
+                        laser = { muzzle = 74, length = 640, width = 28, sweep = { from = -60, to = 60 }, speed = 20,
+                          alternate = true },
+                        start = 2, every = 12, telegraph = 1.2,
+                    },
+                    { from = "core", pattern = "pat_argorok_wall", start = 2.2, every = 12 },
+                    { from = "mortar_l",
+                      zone = { r = 40, damage = 1, source = "mortar", count = 1, area = { 40, 240, 30, 180 } },
+                      start = 4, every = 7, telegraph = 1.2 },
+                    { from = "mortar_r",
+                      zone = { r = 40, damage = 1, source = "mortar", count = 1, area = { 240, 440, 30, 180 } },
+                      start = 7.5, every = 7, telegraph = 1.2 },
+                },
+                exit = { hpBelow = 0.4, part = "cannon" },
+            },
+            {
+                id = "p3", vulnerable = { "cannon", "core" },
+                attacks = {
+                    { from = "core", pattern = "pat_ring12", start = 1, every = 4.5 },
+                    { from = "core", pattern = "pat_delay_ring", start = 3, every = 7, telegraph = 0.6 },
+                    { from = "cannon",
+                      laser = { muzzle = 74, length = 640, width = 20, aim = true, limit = 70, duration = 0.6 },
+                      start = 4, every = 5, telegraph = 1 },
+                },
+            },
+        },
+        note = "Ar'gorok, Belagerungskoloss der Antoranischen Ödnis (8.4, E-8-6, Katalog AFA-BO-4A…4F; Versätze aus AFA-BO-4A). Statische Festung am oberen Rand (Ursprung y 500, keine Bewegung), Körperkreise als Blockfläche. P1 Mörser L/R werfen Zonen in das untere Drittel (je Hälfte, Vorwarnung 1,2 s, Herkunft mortar), die Tore öffnen abwechselnd und beschwören Wellen (Belohnungsbudget rewardSpawns; Schwer doppelt so oft), die Kanone feuert Fächer; verwundbar Mörser und Tore; Wechsel, wenn beide Tore zerstört sind. P2 Kanone verwundbar: drehender Laser −60° → +60° in 6 s alle 12 s (Leicht 0,7 × Tempo, jede zweite Salve zurück) und Wände mit Lücken an den Seiten (kurz nach Strahlbeginn; die Lücken liegen dort, wo der Laser nie hinreicht); Wechsel unter 40 % Kanonen-LP. P3 Kern offen (Wrack-Overlay), Kreise und verzögerte Ringe, die Kanone feuert gezielte Laserstöße; die Kanone ist in P3 mit verwundbar, weil sie den Kern von unten deckt (Kreise übereinander). Mörser feuern, solange sie stehen (P1, P2). Mission L16 (E-8-7): beide Tore zerstört, bevor die 3. Welle austritt; Takt Normal: Wellen bei 6, 14, 22 s. Werte [B]: Mörser 400, Tore 1 100, Kanone 3 000, Kern 4 500 LP (× Schwierigkeit).",
+    },
+    b_garothis = {
+        kind = "boss", asset = "AFA-BO-1A", enter = { from = { 240, 660 }, to = { 240, 430 }, speed = 70 }, death = 3,
+        body = { { x = -80, y = 5, r = 44 }, { x = 0, y = 10, r = 58 }, { x = 80, y = 5, r = 44 } },
+        parts = { cannon_l = { asset = "AFA-BO-1B", x = -110, y = -20, r = 22, hp = 900 },
+          cannon_r = { asset = "AFA-BO-1B", x = 110, y = -20, r = 22, hp = 900, mirror = true },
+          core = { asset = "AFA-BO-1C", x = 0, y = -30, r = 26, hp = 3000 } },
+        defeat = { "core" },
+        phases = {
+            {
+                id = "p1", vulnerable = { "cannon_l", "cannon_r" },
+                attacks = {
+                    { from = "cannon_l", pattern = "pat_aim3", start = 1, every = 2.2, at = { 0, -14 } },
+                    { from = "cannon_r", pattern = "pat_aim3", start = 2.1, every = 2.2, at = { 0, -14 } },
+                    { from = "cannon_l", pattern = "pat_fan5", start = 3, every = 4.4, at = { 0, -14 },
+                      telegraph = 0.6 },
+                    { from = "cannon_r", pattern = "pat_fan5", start = 5.2, every = 4.4, at = { 0, -14 },
+                      telegraph = 0.6 },
+                },
+                exit = { allDestroyed = { "cannon_l", "cannon_r" } },
+            },
+            {
+                id = "p2", vulnerable = { "core" }, move = { kind = "sway", amp = 70, period = 8 },
+                attacks = {
+                    { from = "core", pattern = "pat_ring12", start = 1, every = 2.5, telegraph = 0.6 },
+                    { from = "core", pattern = "pat_spiral3", start = 2.2, every = 5 },
+                },
+                exit = { hpBelow = 0.3, part = "core" },
+                rebuild = { to = "p1", diff = "hard", hpBelow = 0.6, part = "core",
+                  respawn = { "cannon_l", "cannon_r" } },
+            },
+            {
+                id = "p3", skip = { easy = true }, vulnerable = { "core" },
+                move = { kind = "sway", amp = 90, period = 7 },
+                attacks = {
+                    { from = "core", pattern = "pat_wall_gap", start = 1, every = 3.5, telegraph = 1 },
+                    { from = "core", pattern = "pat_aim3", start = 2, every = 2.5 },
+                },
+            },
+        },
+        note = "Garothis, Teufelsschmiede-Fregatte (GDD §8.2, Boss 1, L4; Assets AFA-BO-1A…1D, Versätze aus dem Katalog). Werte [B] für den Kapitel-I-Ausbau (~100 DPS im Dauerfeuer): Geschütze je 900, Kern 3 000 LP (× Schwierigkeit), Kampf etwa 70–90 s. P1 Geschütze → P2 Kern offen (Kreise, Spiralen) → P3 ab 30 %: Wände mit Lücke. Leicht ohne P3; Schwer: Geschütze bauen sich einmal neu auf (Kern unter 60 % in P2).",
+    },
+    b_garothis_vanguard = {
+        kind = "vanguard", asset = "AFA-BO-1A", pass = { y = 470, speed = 45, margin = 170 },
+        body = { { x = -80, y = 5, r = 44 }, { x = 0, y = 10, r = 58 }, { x = 80, y = 5, r = 44 } },
+        parts = { cannon_l = { asset = "AFA-BO-1B", x = -110, y = -20, r = 22, hp = 400 },
+          cannon_r = { asset = "AFA-BO-1B", x = 110, y = -20, r = 22, hp = 400, mirror = true },
+          core = { asset = "AFA-BO-1C", x = 0, y = -30, r = 26, hp = 3000 } },
+        defeat = { "cannon_l", "cannon_r" },
+        phases = {
+            {
+                id = "v", vulnerable = { "cannon_l", "cannon_r" },
+                attacks = {
+                    { from = "cannon_l", pattern = "pat_aim1", start = 0.8, every = 1.6, at = { 0, -14 } },
+                    { from = "cannon_r", pattern = "pat_aim1", start = 1.6, every = 1.6, at = { 0, -14 } },
+                    { from = "cannon_l", pattern = "pat_fan3", start = 2.5, every = 3.2, at = { 0, -14 } },
+                    { from = "cannon_r", pattern = "pat_fan3", start = 4.1, every = 3.2, at = { 0, -14 } },
+                },
+            },
+        },
+        note = "Vorhut (GDD §7 L3): Garothis zieht über das Feld, nur die Seitengeschütze sind angreifbar (Rumpf/Kern versiegelt). Kein Bosskampf (kein inBoss, kein Bossbonus); erneuter Überflug, bis beide Geschütze zerstört sind (E-4K-2). Körper wie b_garothis.",
+    },
+    b_hulgrath = {
+        kind = "boss", asset = "AFA-BO-2A", enter = { from = { 240, 700 }, to = { 240, 470 }, speed = 60 }, death = 3.5,
+        body = { { x = 0, y = 20, r = 78 }, { x = -112, y = 32, r = 44 }, { x = 112, y = 32, r = 44 } },
+        anchors = { arm_l = { x = -140, y = 10 }, arm_r = { x = 140, y = 10 } }, rewardSpawns = 6,
+        parts = { core = { asset = "AFA-BO-2E", x = 0, y = -20, r = 20, hp = 4200 },
+          pylon_1 = { asset = "AFA-BO-2C", x = -180, y = -54, r = 14, hp = 120 },
+          pylon_2 = { asset = "AFA-BO-2C", skip = { easy = true }, x = -70, y = -84, r = 14, hp = 120 },
+          pylon_3 = { asset = "AFA-BO-2C", skip = { easy = true }, x = 70, y = -84, r = 14, hp = 120 },
+          pylon_4 = { asset = "AFA-BO-2C", x = 180, y = -54, r = 14, hp = 120 },
+          pylon_c = { asset = "AFA-BO-2C", skip = { normal = true, hard = true }, x = 0, y = -94, r = 14, hp = 120 } },
+        dome = { pylons = { "pylon_1", "pylon_2", "pylon_3", "pylon_4", "pylon_c" }, part = "core" },
+        defeat = { "core" },
+        phases = {
+            {
+                id = "p1", vulnerable = { "pylon_1", "pylon_2", "pylon_3", "pylon_4", "pylon_c" },
+                regen = { parts = { "pylon_1", "pylon_2", "pylon_3", "pylon_4", "pylon_c" },
+                  time = { easy = 12, normal = 12, hard = 8 } },
+                attacks = {
+                    { from = "arm_l", zone = { r = 40, damage = 1 }, start = 2, every = 5, telegraph = 1 },
+                    { from = "arm_r", zone = { r = 40, damage = 1 }, start = 4.5, every = 5, telegraph = 1 },
+                    { from = "core", pattern = "pat_ring12", start = 1.5, every = 4, telegraph = 0.6 },
+                },
+                exit = { allDestroyed = { "pylon_1", "pylon_2", "pylon_3", "pylon_4", "pylon_c" } },
+            },
+            {
+                id = "p2", vulnerable = { "core" },
+                attacks = {
+                    { from = "core", pattern = "pat_spiral3", start = 1, every = 4.5 },
+                    { from = "arm_l", zone = { r = 40, damage = 1 }, start = 2.5, every = 5.5, telegraph = 1 },
+                    { from = "arm_r", zone = { r = 40, damage = 1 }, start = 5, every = 5.5, telegraph = 1 },
+                },
+                exits = {
+                    { to = "p3", hpBelow = 0.4, part = "core",
+                      respawn = { "pylon_1", "pylon_2", "pylon_3", "pylon_4", "pylon_c" } },
+                    { to = "p1", time = 15, respawn = { "pylon_1", "pylon_2", "pylon_3", "pylon_4", "pylon_c" } },
+                },
+            },
+            {
+                id = "p3", vulnerable = { "pylon_1", "pylon_2", "pylon_3", "pylon_4", "pylon_c" },
+                regen = { parts = { "pylon_1", "pylon_2", "pylon_3", "pylon_4", "pylon_c" },
+                  time = { easy = 12, normal = 12, hard = 8 } },
+                attacks = {
+                    { from = "pylon_1", pattern = "pat_aim1", start = 1, every = 3.2, at = { 0, -6 } },
+                    { from = "pylon_2", pattern = "pat_aim1", start = 1.8, every = 3.2, at = { 0, -6 } },
+                    { from = "pylon_3", pattern = "pat_aim1", start = 2.6, every = 3.2, at = { 0, -6 } },
+                    { from = "pylon_4", pattern = "pat_aim1", start = 3.4, every = 3.2, at = { 0, -6 } },
+                    { from = "pylon_c", pattern = "pat_aim1", start = 2.2, every = 3.2, at = { 0, -6 } },
+                    { from = "arm_l", zone = { r = 44, damage = 1 }, start = 2, every = 4, telegraph = 1 },
+                    { from = "arm_r", zone = { r = 44, damage = 1 }, start = 4, every = 4, telegraph = 1 },
+                    { from = "core", skip = { easy = true },
+                      summon = { enemy = "en01", path = "pth_portal_drop", formation = { { -36, -10 }, { 36, -10 } } },
+                      start = 3, every = 9, telegraph = 0.8 },
+                },
+                exit = { allDestroyed = { "pylon_1", "pylon_2", "pylon_3", "pylon_4", "pylon_c" } },
+            },
+            {
+                id = "p4", vulnerable = { "core" },
+                attacks = {
+                    { from = "core", pattern = "pat_spiral3", start = 1, every = 4 },
+                    { from = "core", pattern = "pat_fan5", start = 2.5, every = 4, telegraph = 0.6 },
+                    { from = "arm_l", zone = { r = 44, damage = 1 }, start = 2, every = 4.5, telegraph = 1 },
+                    { from = "arm_r", zone = { r = 44, damage = 1 }, start = 4.25, every = 4.5, telegraph = 1 },
+                },
+                exits = {
+                    { to = "p3", time = 15, respawn = { "pylon_1", "pylon_2", "pylon_3", "pylon_4", "pylon_c" } },
+                },
+            },
+        },
+        note = "Hulgrath, Schmiedekoloss von Krokuun (GDD §8.2, Boss 2, L8; Assets AFA-BO-2A…2E, Versätze aus dem Katalog AFA-BO-2A). Ablauf E-6-3: P1 Pylonen halten die Kuppel (Kern versiegelt), ein zerstörter Pylon regeneriert nach 12 s (Schwer 8 s), solange noch einer steht → P2 Kern 15 s offen, dann bauen sich alle Pylonen neu auf (keine Regeneration) und P1 beginnt erneut → unter 40 % Kern-LP P3/P4: derselbe Zyklus, Pylonen feuern selbst, Beschwörung über einen Portaleffekt (Budget rewardSpawns). Hammerschläge (Warnzone r 40, in P3/P4 r 44, Vorwarnung 1 s) an den Ankern arm_l/arm_r in allen Phasen. Leicht: 3 Pylonen (außen und Mitte), ohne Beschwörung. Pylonen: Komponentenposition = Kristall (Hitbox r 14), 36 WE über dem Fuß (Katalog-Pivot); Kern r 20. Werte [B] für den Kapitel-II-Ausbau: Pylonen je 450 LP, Kern 4 200 LP (× Schwierigkeit).",
+    },
+    b_mothership = {
+        kind = "boss", asset = "AFA-BO-5A", enter = { from = { 240, 780 }, to = { 240, 470 }, speed = 80 }, death = 8,
+        body = { { x = 0, y = 20, r = 130 }, { x = -175, y = 10, r = 80 }, { x = 175, y = 10, r = 80 } },
+        anchors = { lance = { x = 0, y = -120 }, rem_1 = { x = -200, y = -60 }, rem_2 = { x = -90, y = -100 },
+          rem_3 = { x = 90, y = -100 }, rem_4 = { x = 200, y = -60 } },
+        rewardSpawns = 10,
+        parts = { armor_l = { asset = "AFA-BO-5B", x = -150, y = -30, r = 34, hp = 1600 },
+          armor_r = { asset = "AFA-BO-5B", x = 150, y = -30, r = 34, hp = 1600, mirror = true },
+          battery_1 = { asset = "AFA-BO-5C", x = -200, y = -60, r = 18, hp = 700, sealedBy = "armor_l" },
+          battery_2 = { asset = "AFA-BO-5C", x = -90, y = -100, r = 18, hp = 700, sealedBy = "armor_l" },
+          battery_3 = { asset = "AFA-BO-5C", x = 90, y = -100, r = 18, hp = 700, sealedBy = "armor_r" },
+          battery_4 = { asset = "AFA-BO-5C", x = 200, y = -60, r = 18, hp = 700, sealedBy = "armor_r" },
+          hangar_l = { asset = "AFA-BO-5E", x = -60, y = -110, r = 24, hp = 1200 },
+          hangar_r = { asset = "AFA-BO-5E", x = 60, y = -110, r = 24, hp = 1200 },
+          reactor = { asset = "AFA-BO-5F", x = 0, y = -20, r = 26, hp = 10500 },
+          shieldgen_l = { asset = "AFA-BO-5D", x = -120, y = 40, r = 22, hp = 2100 },
+          shieldgen_r = { asset = "AFA-BO-5D", x = 120, y = 40, r = 22, hp = 2100 } },
+        dome = { pylons = { "shieldgen_l", "shieldgen_r" }, part = "reactor" }, wreck = { from = 4 },
+        defeat = { "reactor" },
+        phases = {
+            {
+                id = "p1", vulnerable = { "armor_l", "armor_r", "battery_1", "battery_2", "battery_3", "battery_4" },
+                attacks = {
+                    { from = "battery_1", pattern = "pat_aim3", start = 1.5, every = 5 },
+                    { from = "battery_4", pattern = "pat_aim3", start = 2.75, every = 5 },
+                    { from = "battery_2", pattern = "pat_aim3", start = 4, every = 5 },
+                    { from = "battery_3", pattern = "pat_aim3", start = 5.25, every = 5 },
+                    { from = "armor_l", pattern = "pat_fan5", start = 2, every = 7, at = { 0, -20 } },
+                    { from = "armor_r", pattern = "pat_fan5", start = 5.5, every = 7, at = { 0, -20 } },
+                    { from = "reactor", pattern = "pat_wall_gap", start = 6, every = 11, at = { 0, -40 } },
+                },
+                exit = { allDestroyed = { "battery_1", "battery_2", "battery_3", "battery_4" } },
+            },
+            {
+                id = "p2", vulnerable = { "shieldgen_l", "shieldgen_r", "hangar_l", "hangar_r" },
+                attacks = {
+                    { from = "shieldgen_l", pattern = "pat_ring12", start = 1.5, every = 5 },
+                    { from = "shieldgen_r", pattern = "pat_ring12", start = 4, every = 5 },
+                    { from = "hangar_l",
+                      summon = { enemy = "en01", path = "pth_portal_drop", formation = { { -22, -12 }, { 22, -12 } } },
+                      start = 3, every = 10, telegraph = 1 },
+                    { from = "hangar_r",
+                      summon = { enemy = "en01", path = "pth_portal_drop", formation = { { -22, -12 }, { 22, -12 } } },
+                      start = 8, every = 10, telegraph = 1 },
+                    { from = "reactor", pattern = "pat_spiral3", start = 5, every = 9 },
+                },
+                exit = { allDestroyed = { "shieldgen_l", "shieldgen_r" } },
+            },
+            {
+                id = "p3", vulnerable = { "reactor" },
+                attacks = {
+                    {
+                        from = "lance",
+                        laser = { muzzle = 56, length = 240, width = 26, sweep = { from = -90, to = 90 }, speed = 30,
+                          alternate = true },
+                        start = 2, every = 12, telegraph = 1.2,
+                    },
+                    { from = "reactor", pattern = "pat_ring12", start = 1, every = 4.5 },
+                    { from = "reactor", pattern = "pat_delay_ring", start = 3.5, every = 8, telegraph = 0.6 },
+                },
+                exit = { hpBelow = { easy = 0.2, normal = 0.2, hard = 0.3 }, part = "reactor" },
+            },
+            {
+                id = "p4", flag = "md_p4", vulnerable = { "reactor" },
+                attacks = {
+                    {
+                        from = "lance",
+                        laser = { muzzle = 56, length = 240, width = 26, sweep = { from = -90, to = 90 }, speed = 45,
+                          alternate = true },
+                        start = 1.5, every = 9, telegraph = 1,
+                    },
+                    {
+                        from = "lance", skip = { easy = true, normal = true },
+                        laser = { muzzle = 56, length = 240, width = 26, sweep = { from = 90, to = -90 }, speed = 45,
+                          alternate = true },
+                        start = 1.5, every = 9, telegraph = 1,
+                    },
+                    { from = "reactor", pattern = "pat_delay_ring", start = 2.5, every = 5, telegraph = 0.6 },
+                    { from = "rem_1", skip = { easy = true }, pattern = "pat_spiral3", start = 3, every = 9 },
+                    { from = "rem_4", skip = { easy = true }, pattern = "pat_spiral3", start = 3, every = 9 },
+                    { from = "rem_2", skip = { easy = true }, pattern = "pat_spiral3", start = 7.5, every = 9 },
+                    { from = "rem_3", skip = { easy = true }, pattern = "pat_spiral3", start = 7.5, every = 9 },
+                },
+            },
+        },
+        note = "Ewige Verdammnis, das Legionsmutterschiff (9.4, E-9-5/E-9-6, Katalog AFA-BO-5A…5H; Versätze aus dem Manifest AFA-BO-5A komponenten). Statischer Bugabschnitt am oberen Rand (Ursprung y 470, Rumpf 512 WE breiter als das Feld), Körperkreise als Blockfläche. P1 Panzerplatten L/R decken je die zwei Batterien ihrer Seite (sealedBy); Batterien zielen, Platten fächern, der versiegelte Reaktor setzt Wände mit Lücke; Wechsel, wenn alle vier Batterien gefallen sind. P2 zwei Schildgeneratoren halten die Kuppel über dem Reaktor (Darstellung), Hangartore beschwören Jäger (Budget rewardSpawns, Tore optional: zerstört enden die Beschwörungen); Wechsel, wenn beide Generatoren fallen. P3 Reaktor offen, Teufelslanze am Anker lance (0, −120) als drehender Laser −90° → +90° (jede zweite Salve zurück), Reichweite 296 WE: am unteren Rand und in den Ecken außer Reichweite; Ringe. Wechsel unter 20 % Reaktor-LP (Schwer 30 %: P4 länger). P4 Verzweiflung (Flag md_p4, Brand-Overlay): Lanze schneller, verzögerte Ringe, die Batterie-Reste (Anker rem_1…rem_4) feuern Spiralen (= Erweiterung, nicht auf Leicht); Schwer zusätzlich eine zweite Lanze gegenläufig am selben Anker. Zerstörungssequenz 8 s ohne Gefahr. Werte [B] Normal: Platten 1 600, Batterien 700, Generatoren 2 100, Tore 1 200, Reaktor 10 500 LP (× Schwierigkeit).",
+    },
+    b_xalithar = {
+        kind = "boss", asset = "AFA-BO-3A", enter = { from = { 240, 720 }, to = { 240, 430 }, speed = 60 }, death = 4,
+        orbit = { r = 130, speed = 24 }, body = { { x = 0, y = 0, r = 70 } }, bar = { "eye" },
+        parts = { crystal_1 = { asset = "AFA-BO-3B", orbit = true, x = 0, y = 0, r = 14, hp = 160 },
+          crystal_2 = { asset = "AFA-BO-3B", skip = { easy = true }, orbit = true, x = 0, y = 0, r = 14, hp = 160 },
+          crystal_3 = { asset = "AFA-BO-3B", orbit = true, x = 0, y = 0, r = 14, hp = 160 },
+          crystal_4 = { asset = "AFA-BO-3B", orbit = true, x = 0, y = 0, r = 14, hp = 160 },
+          crystal_5 = { asset = "AFA-BO-3B", skip = { easy = true }, orbit = true, x = 0, y = 0, r = 14, hp = 160 },
+          crystal_6 = { asset = "AFA-BO-3B", orbit = true, x = 0, y = 0, r = 14, hp = 160 },
+          eye = { asset = "AFA-BO-3D", x = 0, y = -7, r = 16, hp = 3000 } },
+        defeat = { "eye" },
+        phases = {
+            {
+                id = "p1",
+                vulnerable = { "crystal_1", "crystal_2", "crystal_3", "crystal_4", "crystal_5", "crystal_6" },
+                spawn = { "crystal_1", "crystal_2", "crystal_3", "crystal_4", "crystal_5", "crystal_6" },
+                window = { every = 12, part = "eye", first = 6, open = 3, warn = 1, charge = 1 },
+                attacks = {
+                    { from = "crystal_1", pattern = "pat_xal_crystal", start = 1, every = 6 },
+                    { from = "crystal_3", pattern = "pat_xal_crystal", start = 2, every = 6 },
+                    { from = "crystal_5", pattern = "pat_xal_crystal", start = 3, every = 6 },
+                    { from = "crystal_2", pattern = "pat_xal_crystal", start = 4, every = 6 },
+                    { from = "crystal_4", pattern = "pat_xal_crystal", start = 5, every = 6 },
+                    { from = "crystal_6", pattern = "pat_xal_crystal", start = 6, every = 6 },
+                    { from = "eye", pattern = "pat_fan5", start = 2.5, every = 5, telegraph = 0.6 },
+                },
+                exit = { hpBelow = 0.6, part = "eye" },
+            },
+            {
+                id = "p2",
+                vulnerable = { "crystal_1", "crystal_2", "crystal_3", "crystal_4", "crystal_5", "crystal_6" },
+                spawn = { "crystal_1", "crystal_2", "crystal_3", "crystal_4", "crystal_5", "crystal_6" },
+                window = { every = 12, part = "eye", first = 6, open = 3, warn = 1, charge = 1 },
+                teleport = { to = { { 240, 430 }, { 160, 380 }, { 320, 380 } }, every = 8, first = 5, warn = 1.2 },
+                orbitSpeed = -30,
+                attacks = {
+                    { from = "eye", pattern = "pat_xal_mirror", start = 1.5, every = 4.5, telegraph = 0.6 },
+                    { from = "crystal_1", pattern = "pat_xal_crystal", start = 2.5, every = 8 },
+                    { from = "crystal_4", pattern = "pat_xal_crystal", start = 2.5, every = 8 },
+                    { from = "crystal_3", pattern = "pat_xal_crystal", start = 6.5, every = 8 },
+                    { from = "crystal_6", pattern = "pat_xal_crystal", start = 6.5, every = 8 },
+                },
+                exit = { hpBelow = 0.25, part = "eye" },
+            },
+            {
+                id = "p3",
+                vulnerable = { "crystal_1", "crystal_2", "crystal_3", "crystal_4", "crystal_5", "crystal_6" },
+                spawn = { "crystal_1", "crystal_2", "crystal_3", "crystal_4", "crystal_5", "crystal_6" },
+                window = { every = 12, part = "eye", first = 6, open = 3, warn = 1, charge = 1 }, orbitSpeed = 36,
+                attacks = {
+                    { from = "eye", pattern = "pat_xal_delay", start = 1.5, every = 5, telegraph = 0.8 },
+                    { from = "crystal_2", pattern = "pat_xal_crystal", start = 3, every = 7 },
+                    { from = "crystal_5", pattern = "pat_xal_crystal", start = 3, every = 7 },
+                    { from = "crystal_1", pattern = "pat_xal_crystal", start = 6.5, every = 7 },
+                    { from = "crystal_4", pattern = "pat_xal_crystal", start = 6.5, every = 7 },
+                },
+                exit = { hpBelow = 0.1, part = "eye" },
+            },
+            {
+                id = "p4", skip = { easy = true, normal = true }, vulnerable = {},
+                window = { part = "eye", always = true },
+                teleport = { to = { { 240, 430 }, { 160, 380 }, { 320, 380 } }, every = 4, first = 1.5, warn = 1 },
+                attacks = {
+                    { from = "eye", pattern = "pat_xal_delay", onTeleport = true },
+                    { from = "eye", pattern = "pat_fan5", start = 2, every = 4, telegraph = 0.6 },
+                },
+            },
+        },
+        note = "Xal'ithar, Verderbter Wächter von Eredath (7.4, E-7-3/E-7-4/E-7-5, Katalog AFA-BO-3A…3D): Kristalle kreisen auf r 130 WE (Leicht 4, sonst 6) und feuern Spiralen; jede Phase bringt einen neuen Satz. Das Auge (Boss-LP) ist nur in den Augen-Fenstern verwundbar (3 s alle 12 s) – oder bis zum Phasenende, sobald alle Kristalle der Phase gefallen sind. P1 Spiralen → 60 % P2 Teleport an 3 Punkten, Spiegelmuster → 25 % P3 verzögerte Ringe → Schwer 10 % P4 „Leerensturm“: keine Kristalle, Auge offen, Teleport alle 4 s mit verzögertem Ring nach jeder Ankunft.",
+    },
+}

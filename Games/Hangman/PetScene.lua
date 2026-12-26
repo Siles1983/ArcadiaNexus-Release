@@ -1,4 +1,5 @@
 -- Reusable Idle-only ModelScene, shared by the game and its settings preview.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local M={}; A.HGM_PetScene=M
 local function Call(obj,name,...)

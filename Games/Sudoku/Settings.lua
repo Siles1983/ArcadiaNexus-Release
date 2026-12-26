@@ -40,7 +40,8 @@ end
 function S:LoadSlot(slot) local slots=GetDB().slots; return slots and slots[slot] end
 function S:SaveSlot(slot,save)
     if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>self.MAX_SLOTS then return false end
-    local db=GetDB(); db.slots=db.slots or {}; db.slots[slot]=save; return true
+    local db=GetDB(); db.slots=db.slots or {}; db.slots[slot]=save
+    save.timestamp=time and time() or 0; return true -- Datum im Slot-Menü (Audit 1.3.0, N-034)
 end
 function S:DeleteSlot(slot)
     local E=ArcadiaNexus.SDK_Engine

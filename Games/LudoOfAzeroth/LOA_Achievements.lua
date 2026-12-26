@@ -41,7 +41,7 @@ ArcadiaNexus.RegisterAchievements({
         end,
         tiers = {
             { id = "LOA_CLEAN_BRONZE", tierName = "Bronze", target = 1, xp = 20, desc_de = "Einmal alle 4 ins Ziel.",  desc_en = "All 4 home once."      },
-            { id = "LOA_CLEAN_SILVER", tierName = "Silver", target = 3, xp = 40, desc_de = "Dreimal alle 4 ins Ziel.", desc_en = "All 4 home 3 times."   },
+            { id = "LOA_CLEAN_SILVER", tierName = "Silber", target = 3, xp = 40, desc_de = "Dreimal alle 4 ins Ziel.", desc_en = "All 4 home 3 times."   },
             { id = "LOA_CLEAN_GOLD",   tierName = "Gold",   target = 5, xp = 65, desc_de = "Fünfmal alle 4 ins Ziel!", desc_en = "All 4 home 5 times!"   },
         },
     },

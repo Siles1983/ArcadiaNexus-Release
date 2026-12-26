@@ -10,9 +10,6 @@ ArcadiaNexus.Match = {
     Protocol = ArcadiaNexus.MatchProtocol,
     Transport = ArcadiaNexus.MatchTransport,
     Runtime = ArcadiaNexus.MatchRuntime,
-    Dummy = ArcadiaNexus.MatchDummy,
-    SelfTest = ArcadiaNexus.MatchSelfTest,
-    Live = ArcadiaNexus.MatchLive,
     Browser = ArcadiaNexus.MatchBrowser,
 }
 
@@ -41,14 +38,23 @@ function ArcadiaNexus.Match.Init()
     end
 end
 
-function ArcadiaNexus.Match.OnEnteringWorld(isLogin, isReload)
+-- Älter als das (Sekunden seit dem Ausloggen oder Neuladen) ist ein Ticket wertlos (Audit 1.3.0, N-012).
+local TICKET_MAX_AGE = 600
+local entered = false
+
+local function ServerNow()
+    return GetServerTime and GetServerTime() or 0
+end
+
+--- Wiedereinstieg nur nach Login oder /reload: Das ist immer der erste Aufruf, seit der Lua-Zustand besteht.
+--- Jeder weitere ist ein Ladebildschirm. Die Flags des Ereignisses sind nach manchen Reloads beide false.
+function ArcadiaNexus.Match.OnEnteringWorld()
     if ArcadiaNexus.MatchTransport and ArcadiaNexus.MatchTransport.StartWow then
         ArcadiaNexus.MatchTransport.StartWow()
     end
-    if not ArcadiaNexus.Match.GetTicket() then return end
-    if not isLogin and not isReload then
-        -- manche Reloads liefern beide Flags false; Ticket reicht.
-    end
+    local first = not entered
+    entered = true
+    if not first or not ArcadiaNexus.Match.GetTicket() then return end
     if C_Timer and C_Timer.After then
         C_Timer.After(0.5, function()
             if ArcadiaNexus.Match.TryResume then ArcadiaNexus.Match.TryResume() end
@@ -74,6 +80,15 @@ function ArcadiaNexus.Match.UntrackNode(node)
     liveNodes[node] = nil
 end
 
+--- true, wenn außer `except` noch ein nicht abgebauter Knoten lebt. Der WoW-Transport hat nur einen Empfänger;
+--- Dev-Werkzeuge (/anlive) dürfen ihn dann nicht übernehmen (Audit D-02).
+function ArcadiaNexus.Match.HasOtherNode(except)
+    for node in pairs(liveNodes) do
+        if node ~= except and not node._closed then return true end
+    end
+    return false
+end
+
 function ArcadiaNexus.Match.IsUnloading()
     return ArcadiaNexus.Match._unloading == true
 end
@@ -88,6 +103,7 @@ function ArcadiaNexus.Match.SaveTicket(node)
         hostKey = node.hostKey,
         gameId = node.gameId,
         playerKey = node.playerKey,
+        savedAt = ServerNow(),
     })
 end
 
@@ -137,7 +153,8 @@ function ArcadiaNexus.Match.TryResume()
     if not t then return end
     local MT = ArcadiaNexus.Match.Transport
     local me = MT and MT.LocalPlayerKey and MT.LocalPlayerKey()
-    if not me or t.playerKey ~= me then
+    local age = ServerNow() - (tonumber(t.savedAt) or 0)
+    if not me or t.playerKey ~= me or age < 0 or age > TICKET_MAX_AGE then
         ArcadiaNexus.Match.ClearTicket()
         return
     end
@@ -197,7 +214,8 @@ function ArcadiaNexus.Match.EndGameClient(engine, gameId)
     engine.state = "IDLE"
     if engine._timerGuard then engine._timerGuard:Cancel() end
     if engine._InvalidateTimers then engine:_InvalidateTimers() end
-    engine._resolvePending, engine._unoPending = false, false
+    -- Spieleigene Aufräumarbeit beim Matchende deklariert das Spiel selbst (PLAN_AUDIT_2026-11-22, M-02).
+    if engine._OnMatchEnded then engine:_OnMatchEnded() end
     if engine._sessionId then
         ArcadiaNexus.Lifecycle:EndGame(gameId, engine._sessionId)
         engine._sessionId = nil
@@ -209,11 +227,20 @@ function ArcadiaNexus.Match.EndGameClient(engine, gameId)
     end
 end
 
+-- K-02 (PLAN_ARCHITEKTUR_PAKET9 Schritt 2): Core ruft MatchShell (UI) nicht mehr auf. Die Spielansicht geht als
+-- Ereignis MATCH_GAME_VIEW hinaus – direkt über den EventBus, nicht über den Buchungspuffer von Engine:Emit,
+-- damit die Reihenfolge wie bisher synchron bleibt. Den Umhänge-Zustand meldet MatchShell über SetBoardProbe.
 function ArcadiaNexus.Match.PresentGameView(gameId, view)
-    local shell = ArcadiaNexus.MatchShell
-    if shell then shell.OnGameView(gameId, view) end
+    local bus = ArcadiaNexus.EventBus
+    if bus then bus:Emit("MATCH_GAME_VIEW", gameId, view) end
+end
+
+local boardProbe = nil
+--- @param fn function|nil  → true, solange die UI ein Spielbrett umhängt
+function ArcadiaNexus.Match.SetBoardProbe(fn)
+    boardProbe = type(fn) == "function" and fn or nil
 end
 
 function ArcadiaNexus.Match.IsPresentingBoard()
-    return ArcadiaNexus.MatchShell and ArcadiaNexus.MatchShell._reparenting == true
+    return boardProbe ~= nil and boardProbe() == true
 end

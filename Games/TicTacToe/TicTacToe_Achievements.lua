@@ -43,6 +43,16 @@ ArcadiaNexus.RegisterAchievements({
 
     {
         id="TTT_WINS", gameId="TICTACTOE", category="GESCHICK",
+        -- Ältere Stände: Fortschritt auf die erreichte Stufe zurücksetzen (früher Persistence).
+        normalizeProgress = function(progress, unlocked)
+            if progress.ruleVersion == 2 then return end
+            progress.legacyCurrent = progress.current or 0
+            local tier, earned = 0, 0
+            for i, id in ipairs({ "TTT_WINS_BRONZE", "TTT_WINS_SILBER", "TTT_WINS_GOLD" }) do
+                if unlocked[id] then tier, earned = i, ({ 5, 25, 75 })[i] end
+            end
+            progress.tier, progress.current, progress.legacyEarned, progress.ruleVersion = tier, earned, earned, 2
+        end,
         title_de="Kreis und Kreuz", title_en="X Marks the Spot",
         desc_de="Gewinne Bretter gegen die KI in Tic-Tac-Toe.", desc_en="Win Tic-Tac-Toe boards against the AI.",
         icon="Interface\\Icons\\INV_Misc_Rune_01",
@@ -60,6 +70,16 @@ ArcadiaNexus.RegisterAchievements({
 
     {
         id="TTT_HARD", gameId="TICTACTOE", category="GESCHICK",
+        -- Ältere Stände: Fortschritt auf die erreichte Stufe zurücksetzen (früher Persistence).
+        normalizeProgress = function(progress, unlocked)
+            if progress.ruleVersion == 2 then return end
+            progress.legacyCurrent = progress.current or 0
+            local tier, earned = 0, 0
+            for i, id in ipairs({ "TTT_HARD_BRONZE", "TTT_HARD_SILBER", "TTT_HARD_GOLD" }) do
+                if unlocked[id] then tier, earned = i, ({ 1, 10, 30 })[i] end
+            end
+            progress.tier, progress.current, progress.legacyEarned, progress.ruleVersion = tier, earned, earned, 2
+        end,
         title_de="Kein Kinderspiel", title_en="No Easy Win",
         desc_de="Besiege die KI auf Schwer.", desc_en="Defeat the AI on Hard difficulty.",
         icon="Interface\\Icons\\Ability_Rogue_Shadowstep",
@@ -77,6 +97,16 @@ ArcadiaNexus.RegisterAchievements({
 
     {
         id="TTT_STREAK", gameId="TICTACTOE", category="GESCHICK",
+        -- Ältere Stände: Fortschritt auf die erreichte Stufe zurücksetzen (früher Persistence).
+        normalizeProgress = function(progress, unlocked)
+            if progress.ruleVersion == 2 then return end
+            progress.legacyCurrent = progress.current or 0
+            local tier, earned = 0, 0
+            for i, id in ipairs({ "TTT_STREAK_BRONZE", "TTT_STREAK_SILBER", "TTT_STREAK_GOLD" }) do
+                if unlocked[id] then tier, earned = i, ({ 3, 5, 8 })[i] end
+            end
+            progress.tier, progress.current, progress.legacyEarned, progress.ruleVersion = tier, earned, earned, 2
+        end,
         title_de="Serie halten", title_en="On a Roll",
         desc_de="Gewinne Best-of-3-Serien derselben Regelvariante ohne Niederlage, Remis oder Abbruch.",
         desc_en="Win best-of-3 series with the same rules, without losses, draws or abandonment.",

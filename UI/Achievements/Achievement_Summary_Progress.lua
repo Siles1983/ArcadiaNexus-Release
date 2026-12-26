@@ -211,38 +211,13 @@ local function BuildStatusBar(parent, labelText, unlocked, total, w, catKey, wit
     return ConfigureStatusBar(btn, parent, labelText, unlocked, total, w, catKey, withHover)
 end
 
--- Achievements nach category zählen
+-- Zählung: eine Quelle im AchievementManager (auch für die Vorschau der Seitenleiste).
 local function GetStatsByCategory(catKey)
-    if not catKey then return 0, 0 end
-    local ad = ArcadiaNexus.AchievementData or {}
-    local ul = (ArcadiaNexus.AchievementStore and ArcadiaNexus.AchievementStore.GetUnlocked()) or {}
-    local total, unlocked = 0, 0
-    for _, group in ipairs(ad) do
-        local groupCat = group.category or group.gameId
-        if not group.retired and groupCat == catKey then
-            for _, tier in ipairs(group.tiers or {}) do
-                total = total + 1
-                if ul[tier.id] then unlocked = unlocked + 1 end
-            end
-        end
-    end
-    return unlocked, total
+    return ArcadiaNexus.AchievementManager:GetCategoryCounts(catKey)
 end
 
 local function GetOverallStats()
-    local SHm = ArcadiaNexus.AchSumH
-    if SHm and SHm.GetOverallStats then return SHm.GetOverallStats() end
-    local ad = ArcadiaNexus.AchievementData or {}
-    local ul = (ArcadiaNexus.AchievementStore and ArcadiaNexus.AchievementStore.GetUnlocked()) or {}
-    local total, unlocked = 0, 0
-    for _, group in ipairs(ad) do
-        if not group.retired then
-            for _, tier in ipairs(group.tiers or {}) do
-                total = total + 1
-                if ul[tier.id] then unlocked = unlocked + 1 end
-            end
-        end
-    end
+    local unlocked, total = ArcadiaNexus.AchievementManager:GetOverallCounts()
     return { total = total, unlocked = unlocked }
 end
 
@@ -257,13 +232,26 @@ local function BuildCategoryMap()
     return { { id = "ALLGEMEIN", label = L["cat_ALLGEMEIN"] or "Allgemein" } }
 end
 
+--- Kategorien mit mindestens einem Erfolg, samt Zählung. Angelegte Kategorien ohne Spiel (0/0) bleiben weg.
+--- @return table[]  { id, label, unlocked, total }
+function PROG.GetCategories()
+    local cats = {}
+    for _, cat in ipairs(BuildCategoryMap()) do
+        local unlocked, total = GetStatsByCategory(cat.id)
+        if total > 0 then
+            cats[#cats + 1] = { id = cat.id, label = cat.label, unlocked = unlocked, total = total }
+        end
+    end
+    return cats
+end
+
 function PROG.Build(parent, yOff)
     PROG.ReleaseAll()
 
     local L    = ArcadiaNexus.GetLocaleTable("UI")
     local W    = parent:GetWidth() or STATUSBAR_W
     local xC   = math.floor((W - STATUSBAR_W) / 2)
-    local cats = BuildCategoryMap()
+    local cats = PROG.GetCategories()
 
     local blockH = 0
 
@@ -289,8 +277,7 @@ function PROG.Build(parent, yOff)
     local numRows = math.ceil(#cats / 2)
 
     for i, cat in ipairs(cats) do
-        local ul, tot = GetStatsByCategory(cat.id)
-        catBars[i]    = BuildStatusBar(parent, cat.label, ul, tot, CAT_W, cat.id)
+        catBars[i] = BuildStatusBar(parent, cat.label, cat.unlocked, cat.total, CAT_W, cat.id)
     end
 
     for row = 1, numRows do

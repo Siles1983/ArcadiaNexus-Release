@@ -6,7 +6,6 @@
 local ArcadiaNexus = _G.ArcadiaNexus
 
 ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "deDE", {
-    game_title     = "Azeroth's Tiny Guardians",
 
     pet_murloc     = "Baby Murloc",
     pet_dragon     = "Drachenwelpe",
@@ -38,21 +37,16 @@ ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "deDE", {
     btn_stop       = "Beenden",
     btn_care       = "Pflegen",
     btn_new_pet    = "Neues Pet",
-    btn_dev_evolve = "Nächste Stufe (Dev)",
-    btn_dev_evolve_reset = "Baby (Dev)",
-    lbl_pet_name   = "Name",
+    lbl_dev_marker = "DEV",
     lbl_living     = "In Pflege",
     lbl_retired    = "Ruhestand",
 
     state_adopting = "Wähle deinen Begleiter!",
     state_sleeping = "Schläft gerade...",
     state_evolving = "Entwickelt sich!",
-    state_active   = "Pet aktiv",
 
     lbl_xp           = "XP",
-    lbl_evolution    = "Nächste Evolution",
     lbl_stall        = "Stall",
-    lbl_cooldown     = "Bereit in",
     lbl_adopt_hint   = "Klicke auf ein Pet, um es zu adoptieren.",
     lbl_name_hint    = "Gib deinem Pet einen Namen.",
     btn_back         = "Zurück",
@@ -67,7 +61,6 @@ ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "deDE", {
     lbl_stall_empty  = "Noch keine Pets im Stall. Adoptiere ein neues Pet!",
     lbl_retired_on   = "Aufgezogen am",
     lbl_stall_count  = "Pets im Stall",
-    lbl_stall_detail = "Stall-Details",
     lbl_species      = "Art",
     lbl_status       = "Status",
     lbl_stage        = "Stufe",
@@ -79,12 +72,6 @@ ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "deDE", {
     lbl_petted       = "Gestreichelt",
     lbl_healed       = "Geheilt",
     lbl_slept        = "Schlafphasen",
-    dev_layout_hint  = "DevMode: Layout-Rahmen",
-
-    err_cooldown     = "Noch nicht bereit.",
-    err_sleeping     = "Pet schläft.",
-    err_too_tired    = "Zu müde zum Trainieren.",
-    err_train_sad    = "Zu traurig zum Trainieren.",
 
     trait_greedy        = "Verfressen",
     trait_picky         = "Pingelig",
@@ -153,14 +140,12 @@ ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "deDE", {
     box_sounds       = "Sound",
     box_visual       = "Visuelles",
     box_guide        = "Anleitung",
-    box_stall        = "Stall",
     sound_enabled    = "Sound aktiviert",
     sound_interact   = "Interaktions-Ton",
     sound_evolve     = "Evolutions-Ton",
     sound_comment    = "Kommentar-Ton",
     lbl_show_bubbles = "Sprechblasen anzeigen",
     lbl_show_emotes  = "Emotionen anzeigen",
-    btn_reset        = "Reset",
 
     guide_1 = "Starte das Spiel und wähle eines von 6 Pets.",
     guide_2 = "Erfülle die 5 Bedürfnisse: Hunger, Glück, Energie, Gesundheit, Sauberkeit.",
@@ -170,10 +155,12 @@ ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "deDE", {
     guide_6 = "Dein Spielstil formt die Persönlichkeit deines Pets.",
     guide_7 = "Im Stall wechselst du zwischen deinen Pets oder adoptierst neue.",
     guide_8 = "Erwachsene Pets können in den Ruhestand geschickt werden.",
+
+    -- Bestenliste (PLAN_ARCHITEKTUR_PAKET9 Schritt 4, U-16; bis 1.2.7 in UI/Core/Language.lua)
+    lb_adoptions = "Adoptierte Pets",
 })
 
 ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "enUS", {
-    game_title     = "Azeroth's Tiny Guardians",
 
     pet_murloc     = "Baby Murloc",
     pet_dragon     = "Dragon Whelp",
@@ -205,21 +192,16 @@ ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "enUS", {
     btn_stop       = "Quit",
     btn_care       = "Care",
     btn_new_pet    = "New Pet",
-    btn_dev_evolve = "Next stage (Dev)",
-    btn_dev_evolve_reset = "Baby (Dev)",
-    lbl_pet_name   = "Name",
+    lbl_dev_marker = "DEV",
     lbl_living     = "In care",
     lbl_retired    = "Retired",
 
     state_adopting = "Choose your companion!",
     state_sleeping = "Sleeping...",
     state_evolving = "Evolving!",
-    state_active   = "Pet active",
 
     lbl_xp           = "XP",
-    lbl_evolution    = "Next evolution",
     lbl_stall        = "Stable",
-    lbl_cooldown     = "Ready in",
     lbl_adopt_hint   = "Click a pet to adopt it.",
     lbl_name_hint    = "Give your pet a name.",
     btn_back         = "Back",
@@ -234,7 +216,6 @@ ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "enUS", {
     lbl_stall_empty  = "No pets in the stable yet. Adopt a new companion!",
     lbl_retired_on   = "Raised on",
     lbl_stall_count  = "Pets in stable",
-    lbl_stall_detail = "Stable details",
     lbl_species      = "Species",
     lbl_status       = "Status",
     lbl_stage        = "Stage",
@@ -246,12 +227,6 @@ ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "enUS", {
     lbl_petted       = "Petted",
     lbl_healed       = "Healed",
     lbl_slept        = "Sleep sessions",
-    dev_layout_hint  = "DevMode: layout frames",
-
-    err_cooldown     = "Not ready yet.",
-    err_sleeping     = "Pet is sleeping.",
-    err_too_tired    = "Too tired to train.",
-    err_train_sad    = "Too sad to train.",
 
     trait_greedy        = "Greedy",
     trait_picky         = "Picky",
@@ -320,14 +295,12 @@ ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "enUS", {
     box_sounds       = "Sound",
     box_visual       = "Visuals",
     box_guide        = "Guide",
-    box_stall        = "Stable",
     sound_enabled    = "Sound enabled",
     sound_interact   = "Interaction sound",
     sound_evolve     = "Evolution sound",
     sound_comment    = "Comment sound",
     lbl_show_bubbles = "Show speech bubbles",
     lbl_show_emotes  = "Show emotes",
-    btn_reset        = "Reset",
 
     guide_1 = "Start the game and choose one of 6 pets.",
     guide_2 = "Care for 5 needs: hunger, happiness, energy, health, hygiene.",
@@ -337,4 +310,7 @@ ArcadiaNexus.RegisterLocale("AZEROTHTINYGUARDIANS", "enUS", {
     guide_6 = "Your play style shapes your pet's personality.",
     guide_7 = "Use the stable to switch between pets or adopt new ones.",
     guide_8 = "Adult pets can be retired and stay in the stable.",
+
+    -- Bestenliste (PLAN_ARCHITEKTUR_PAKET9 Schritt 4, U-16; bis 1.2.7 in UI/Core/Language.lua)
+    lb_adoptions = "Pets adopted",
 })

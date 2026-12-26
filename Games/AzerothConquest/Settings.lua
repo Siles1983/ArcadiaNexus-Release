@@ -60,28 +60,21 @@ end
 
 function S:GetActiveSlot() return GetDB().activeSlot or 1 end
 function S:SetActiveSlot(slot)
-    if type(slot)=="number" and slot%1==0 and slot>=1 and slot<=3 then GetDB().activeSlot=slot end
+    -- Nur noch Slot 1 (MAX_SLOTS, Roadmap 1.25); früher wurden 2–3 weiter angenommen (PLAN_AUDIT_2026-11-22, G-26).
+    if type(slot)=="number" and slot%1==0 and slot>=1 and slot<=S.MAX_SLOTS then GetDB().activeSlot=slot end
 end
 function S:LoadSlot(slot)
     local saves = GetDB().saves or {}
     if slot ~= nil and slot ~= 1 then return saves[slot] end
     return saves[1]
 end
+--- Ein Spielstand (Slot 1). Die frühere Übernahme alter Slots 2/3 beim Lesen ist entfernt: Lesen verändert
+--- nichts, und die neue DB enthält keine Spielstände aus 1.2.4 (Roadmap 1.25, AC-LEGACY-01).
 function S:LoadSave()
-    local save = self:LoadSlot(1)
-    if save then return save end
-    local saves = GetDB().saves
-    if not saves then return nil end
-    for i = 2, 3 do
-        if saves[i] then
-            saves[1] = saves[i]
-            saves[2], saves[3] = nil, nil
-            return saves[1]
-        end
-    end
+    return self:LoadSlot(1)
 end
 function S:SaveSlot(slot,data)
-    if type(slot)~="number" or slot%1~=0 or slot<1 or slot>3 then return false end
+    if type(slot)~="number" or slot%1~=0 or slot<1 or slot>S.MAX_SLOTS then return false end -- G-26
     local db=GetDB(); db.saves=db.saves or {}; db.saves[slot]=ArcadiaNexus.AC_Logic:Copy(data)
     if data then db.saves[slot].timestamp=time() end
     return true

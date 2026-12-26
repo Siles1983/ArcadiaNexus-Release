@@ -1,4 +1,5 @@
 -- Goblin Blast: complete owned worlds, fixed gameplay clocks and one twelve-stage run.
+-- Endlos-Modus und gemeinsamer Takt; den Ablauf der Kampagne ergänzt CampaignEngine.lua.
 local ArcadiaNexus=_G.ArcadiaNexus
 ArcadiaNexus.GB_Engine={board=nil,state="IDLE",_sessionId=nil,_generation=0}
 local E=ArcadiaNexus.GB_Engine
@@ -13,16 +14,23 @@ local function PlayGB(event)
         PlaySound(SOUNDKIT.IG_QUEST_ABANDON or 847, "SFX")
     elseif event == "powerup" and S:Get("soundOnPowerup") then
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF or 775, "SFX")
-    elseif (event == "hit" or event == "lost") and S:Get("soundOnDie") then
+    elseif (event == "hit" or event == "lost" or event == "shield") and S:Get("soundOnDie") then
         PlaySound(SOUNDKIT.INTERFACE_SOUND_LOST_TARGET_UNIT or 847, "SFX")
     elseif (event == "level_won" or event == "final_won") and S:Get("soundOnWin") then
         PlaySound(SOUNDKIT.READY_CHECK or 8960, "SFX")
     end
 end
+E._PlaySound=PlayGB
 
 local function Call(method,...)
     local R=ArcadiaNexus.GB_Renderer; if R and R[method] then R[method](R,...) end
 end
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, P2).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+
 function E:_StartLoop() _gameLoop:Start(function(dt) E:_Tick(dt) end,{stateCheck=function() return E.state=="PLAYING" end}) end
 function E:_StopLoop() _gameLoop:Stop() end
 function E:_Neutralize()
@@ -31,6 +39,12 @@ function E:_Neutralize()
     if self.board then self.board.heldDirs={} end
 end
 function E:_SaveProgress()
+    if self.board and self.board.mode=="campaign" then
+        if self.state=="BRIEFING" or self.state=="PLAYING" or self.state=="PAUSED" then
+            ArcadiaNexus.GB_Settings:SaveCampaignRun(self.activeSlot,ArcadiaNexus.GB_Logic:SnapshotCampaign(self.board))
+        end
+        return
+    end
     if self.board and (self.state=="PLAYING" or self.state=="LEVELWIN" or self.state=="PAUSED") then
         local phase=self.state=="PAUSED" and self._resumePhase=="LEVELWIN" and "PAUSED_LEVELWIN" or self.state
         ArcadiaNexus.GB_Settings:SaveSlot(self.activeSlot,ArcadiaNexus.GB_Logic:Snapshot(self.board,phase))
@@ -45,24 +59,35 @@ end
 function E:_Payload(result,closed)
     local b=self.board; local st=b.stats
     return {gameId=GAME_ID,difficulty=b.difficulty,ruleVersion=2,runId=b.runId,score=b.score,result=result,closed=closed,
-        legacyContinuation=b.legacyContinuation,legacyScore=b.legacyScore,levelPerformances=ArcadiaNexus.GB_Logic:Copy(b.levelPerformances),
+        levelPerformances=ArcadiaNexus.GB_Logic:Copy(b.levelPerformances),
         stats={walls=st.walls,enemies=st.enemies,powerups=st.powerups,maxChain=st.maxChain,levelReached=b.level,
             clearedLevel=b.clearedLevel,stagesCleared=b.stagesCleared}}
 end
-function E:_Book(result,closed)
+--- clearSlot: Spielende; der Spielstand wird erst gelöscht, wenn das Ergebnis gesichert oder gebucht ist
+--- (Roadmap 1.25, Schritt 2). Sonst bleibt er erhalten.
+function E:_Book(result,closed,clearSlot)
     local S=ArcadiaNexus.GB_Settings; local data=self:_Payload(result,closed)
-    S:SavePending(data); ArcadiaNexus.Engine:Emit("GAME_RESULT",data)
-    if data.processed then S:ClearPending(data.runId) end
+    local saved=S:SavePending(data)
+    if clearSlot and saved then S:DeleteSlot(clearSlot) end
+    ArcadiaNexus.Engine:Emit("GAME_RESULT",data)
+    if data.processed then S:ClearPending(data.runId); if clearSlot and not saved then S:DeleteSlot(clearSlot) end
+    elseif clearSlot and not saved and GH_LogError then GH_LogError("GoblinBlast","Ergebnis nicht gesichert, Spielstand bleibt erhalten") end
     return data
 end
 function E:_Tick(dt)
     if self.state~="PLAYING" or not self.board then return end
+    if self:DialogOpen() then self:_Neutralize(); return end
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_Neutralize() end
     local b=self.board; local gen=self._generation
     local events=ArcadiaNexus.GB_Logic:Update(b,dt)
     -- Resolve/freeze/save/book before sounds, sprites, or external callbacks.
-    if b.state=="LEVEL_WON" then self:_HandleLevelWin() elseif b.state=="LOST" then self:_HandleGameOver() end
-    if self.board~=b or self._generation~=gen then return end
+    if b.mode=="campaign" then
+        if b.state~="RUNNING" then
+            Call("OnFrame",b,events) -- das letzte Bild steht, bis der Dialog kommt
+            self:_FinishCampaign(b.state=="LEVEL_WON" and "WIN" or "LOSS")
+        end
+    elseif b.state=="LEVEL_WON" then self:_HandleLevelWin() elseif b.state=="LOST" then self:_HandleGameOver() end
+    if self.board~=b or self._generation~=gen or b.terminal and b.mode=="campaign" then return end
     for _,event in ipairs(events) do if event.type~="level_won" and event.type~="lost" then PlayGB(event.type) end end
     Call("OnFrame",b,events)
 end
@@ -83,7 +108,7 @@ function E:StartGame(config,resumeSaved)
     self:RetryPending()
     local receipt=b.runId and ArcadiaNexus.LocalResults:GetReceipt(b.runId)
     if receipt and receipt.closed then Call("ShowInvalidSave"); return false end
-    self:_SaveProgress(); self:_StopLoop(); self:_Neutralize(); self._generation=self._generation+1
+    self:_SaveProgress(); self:_StopLoop(); self:_Neutralize(); self._campaignGuard:Cancel(); self._generation=self._generation+1
     local previous=self._sessionId
     self._sessionId=ArcadiaNexus.Lifecycle:RestartGame(GAME_ID,self._sessionId)
     if not self._sessionId then self._sessionId=previous; return false end
@@ -119,8 +144,7 @@ function E:ContinueToNextLevel(expected)
     local L=ArcadiaNexus.GB_Logic
     local nextBoard=L:NewBoard({difficulty=b.difficulty,level=b.level+1,score=b.score,lives=b.lives,radius=b.player.radius,
         bombsMax=b.player.bombsMax,time=b.time,stats=L:Copy(b.stats),runId=b.runId,clearedLevel=b.clearedLevel,
-        stagesCleared=b.stagesCleared,levelPerformances=L:Copy(b.levelPerformances),nextEnemyId=b.nextEnemyId,nextBombId=b.nextBombId,
-        legacyContinuation=b.legacyContinuation,legacyScore=b.legacyScore})
+        stagesCleared=b.stagesCleared,levelPerformances=L:Copy(b.levelPerformances),nextEnemyId=b.nextEnemyId,nextBombId=b.nextBombId})
     self:_Neutralize(); self.board=nextBoard; self.state="PLAYING"; self._generation=self._generation+1
     self:_SaveProgress(); local gen=self._generation; Call("OnLevelAdvanced",nextBoard)
     if self.board==nextBoard and self._generation==gen and self.state=="PLAYING" then self:_StartLoop() end
@@ -129,9 +153,9 @@ end
 function E:_Finish(result)
     local b=self.board; if not b or b.terminal then return end
     b.terminal=true; b.runResult=result; self.state="GAMEOVER"; self:_StopLoop(); self:_Neutralize()
-    ArcadiaNexus.GB_Settings:DeleteSlot(self.activeSlot)
+    local slot=self.activeSlot
     if self._sessionId then ArcadiaNexus.Lifecycle:EndGame(GAME_ID,self._sessionId); self._sessionId=nil end
-    local gen=self._generation; b.resultData=self:_Book(result,true)
+    local gen=self._generation; b.resultData=self:_Book(result,true,slot)
     if self.board~=b or self._generation~=gen then return end
     PlayGB(result=="WIN" and "final_won" or "lost")
     Call(result=="WIN" and "ShowFinalWin" or "OnGameLost",b,b.resultData.newHighscore==true)
@@ -160,11 +184,13 @@ function E:HandleKeyDown(key,token)
     if self._held[token] then return end
     self._held[token]=keys[key] or key
     if self._blocked[token] then return end
-    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_Neutralize(); return end
+    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() or self:DialogOpen() then self:_Neutralize(); return end
     if key=="ESCAPE" then self:StopGame(); return elseif key=="P" then self:TogglePause(); return end
+    if self.state=="BRIEFING" then if key=="SPACE" then self:EndBriefing() end return end
     if self.state~="PLAYING" then self._blocked[token]=true; return end
     local L=ArcadiaNexus.GB_Logic
-    if keys[key] then L:PressDir(self.board,keys[key]) elseif key=="SPACE" then L:PlaceBomb(self.board) end
+    if keys[key] then L:PressDir(self.board,keys[key]) elseif key=="SPACE" then L:PlaceBomb(self.board)
+    elseif key=="E" and self:IsCampaign() then L:Detonate(self.board) end
 end
 function E:HandleKeyUp(key,token)
     token=token or key; self._held,self._blocked=self._held or {},self._blocked or {}
@@ -173,24 +199,17 @@ function E:HandleKeyUp(key,token)
     for held,command in pairs(self._held) do if command==dir and not self._blocked[held] then return end end
     ArcadiaNexus.GB_Logic:ReleaseDir(self.board,keys[key])
 end
-function E:HandlePadButton(btn,pressed)
-    local key=({PADLEFT="LEFT",PADRIGHT="RIGHT",PADUP="UP",PADDOWN="DOWN",PAD1="SPACE",PAD4="P",PADFORWARD="P",PADBACK="ESCAPE"})[btn]
-    if key then if pressed then self:HandleKeyDown(key,btn) else self:HandleKeyUp(key,btn) end end
-end
-function E:HandlePadAxis(x,y,deadzone)
-    local dz=deadzone or .35; local dir
-    if math.max(math.abs(x),math.abs(y))>dz then dir=math.abs(x)>math.abs(y) and (x<0 and "LEFT" or "RIGHT") or (y<0 and "DOWN" or "UP") end
-    for _,key in ipairs({"LEFT","RIGHT","UP","DOWN"}) do
-        if key==dir then self:HandleKeyDown(key,"axis"..key) else self:HandleKeyUp(key,"axis"..key) end
-    end
-end
 function E:SaveAndPause()
+    self._campaignGuard:Cancel()
     self:_SaveProgress(); self:_StopLoop(); self:_Neutralize()
     if self._sessionId then ArcadiaNexus.Lifecycle:PauseGame(GAME_ID,self._sessionId); ArcadiaNexus.Lifecycle:EndGame(GAME_ID,self._sessionId); self._sessionId=nil end
     self.state="IDLE"; self.board=nil; self._generation=self._generation+1
 end
 function E:StopGame()
+    local mapSlot=self:IsCampaign() and self.activeSlot
     self:SaveAndPause(); local gen=self._generation
     ArcadiaNexus.Engine:Emit("GB_GAME_STOPPED")
-    if self._generation==gen and self.state=="IDLE" then Call("EnterIdleState") end
+    if self._generation==gen and self.state=="IDLE" then
+        if mapSlot then Call("ShowMap",mapSlot) else Call("EnterIdleState") end
+    end
 end

@@ -51,15 +51,18 @@ local function PlaySHGSound(event)
     end
 end
 
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+local function Held() return E:DialogOpen() end
+
 -- ── Timer-Infrastruktur ───────────────────────────────────────
 function E:_InvalidateTimers()
     _timerGuard:Cancel()
     local R=ArcadiaNexus.SHG_Renderer
     if R and R.CancelAnimations then R:CancelAnimations() end
-end
-
-function E:_RunSequence(steps, onDone)
-    _timerGuard:RunSequence(steps, onDone)
 end
 
 -- ── State-Setter ──────────────────────────────────────────────
@@ -77,14 +80,23 @@ function E:StartGame(config)
     local S     = ArcadiaNexus.SHG_Settings
     local diff  = (config and config.difficulty) or (S and S:Get("difficulty")) or "easy"
     local Logic = ArcadiaNexus.SHG_Logic
-    S:EnsureMigration()
+    S:EnsureSlots()
     local slot,mode=config.slot or 1,config.mode or "new"
-    if not Logic:IsUnits(slot) or slot<1 or slot>3 or mode~="new" and mode~="continue" then return false end
+    if not Logic:IsUnits(slot) or slot<1 or slot>ArcadiaNexus.SHG_Settings.MAX_SLOTS or mode~="new" and mode~="continue" then return false end
     local save,gs=S:LoadSlot(slot)
     if mode=="continue" then
         if not self:CanContinueSave(save) then return false end
         gs=Logic:Copy(save)
     else
+        -- Ein ungebuchtes Ergebnis wird vor dem Überschreiben nachgebucht (PLAN_AUDIT_2026-11-22, G-33, E-AU3):
+        -- Fortsetzen bucht über RetryResult; scheitert das, bleibt der alte Stand offen („Buchung ausstehend“).
+        if save and config.overwrite and save.phase=="RESULT_PENDING" then
+            if self:CanContinueSave(save) then
+                if not self:StartGame({slot=slot,mode="continue"}) then return false end
+                if not E.gameState or E.gameState.phase=="RESULT_PENDING" then return false end
+                self:SaveAndPause(); save=S:LoadSlot(slot)
+            else GH_LogError("ShellGame","Ungebuchtes Ergebnis nicht buchbar, Spielstand wird überschrieben") end
+        end
         if not Logic:IsDifficulty(diff) or save and not config.overwrite then return false end
         gs=Logic:NewGameState(diff,100,0)
     end
@@ -116,7 +128,7 @@ function E:_IsRound(sid,gs,runId)
 end
 function E:_Schedule(delay,fn)
     local sid,gs=self._sessionId,self.gameState; local runId=gs and gs.runId
-    _timerGuard:After(delay,function() if E:_IsRound(sid,gs,runId) then fn() end end)
+    _timerGuard:AfterHold(delay,Held,function() if E:_IsRound(sid,gs,runId) then fn() end end)
 end
 function E:CanContinueSave(save)
     local LR=ArcadiaNexus.LocalResults
@@ -159,11 +171,12 @@ function E:SaveAndPause()
     end
     self:_InvalidateTimers()
 
-    local R = ArcadiaNexus.SHG_Renderer
-    if R then R:OnGameStopped() end
+    -- Erst leeren, dann zeichnen: Der Startbildschirm gibt die Schwierigkeit nur ohne laufenden Tisch frei
     E.gameState = nil
     self.activeSlot=nil
     E.state     = "IDLE"
+    local R = ArcadiaNexus.SHG_Renderer
+    if R then R:OnGameStopped() end
     return true
 end
 
@@ -271,7 +284,7 @@ end
 
 -- ── Spieler-Tipp ─────────────────────────────────────────────
 function E:MakeGuess(cupIndex)
-    if E.state ~= "GUESSING" then return false end
+    if E.state ~= "GUESSING" or self:DialogOpen() then return false end
     local gs = E.gameState
     if not gs then return end
 
@@ -298,10 +311,14 @@ function E:RetryResult(silent)
     if not data.processed then self:_Snapshot(); if R and not silent then R:ShowResultPending(gs) end; return false end
     gs.resultData=data; self:_SetState(gs.chips2<50 and "GAMEOVER" or "RESULT"); self:_Snapshot()
     if not silent then
-        if not data.localReplay then PlaySHGSound(gs.phase=="GAMEOVER" and "bankrupt" or data.result=="WIN" and "win" or "lose") end
-        if R then
-            if gs.reason=="ABORT" then R:ShowSavedResult(gs)
-            else R:ShowResult(gs,data.result=="WIN",gs.net2/2,gs.phase=="GAMEOVER") end
+        local function sound()
+            if not data.localReplay then PlaySHGSound(gs.phase=="GAMEOVER" and "bankrupt" or data.result=="WIN" and "win" or "lose") end
+        end
+        -- Der Klang verrät das Ergebnis: Beim Aufdecken löst ihn der Renderer aus, sobald der gewählte Becher offen ist.
+        if R and gs.reason~="ABORT" then R:ShowResult(gs,data.result=="WIN",gs.net2/2,gs.phase=="GAMEOVER",sound)
+        else
+            sound()
+            if R then R:ShowSavedResult(gs) end
         end
     end
     return true

@@ -3,6 +3,9 @@
     UI/Settings/HubSettings_TabGames.lua
 
     Enthält:
+        - _BuildGameListsSection / _SaveGameList / _LoadGameList / _DeleteGameList
+          (Spielelisten über GameListStore, Roadmap 1.5 Schritt 1)
+        - _RefreshCategoryOptions (Kategoriefilter, filtert nur die Anzeige)
         - _BuildTabGames (Dual Listbox: Spiele ausblenden / einblenden)
         - _RefreshGamesList (Breiten + Listen befüllen, OnShow)
         - _ToggleGameVisibility (Doppelklick-Handler)
@@ -11,12 +14,14 @@
         UI/Settings/HubSettings_Core.lua → ArcadiaNexus.HubSettings
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local UI          = ArcadiaNexus.UI
 local HubSettings = ArcadiaNexus.HubSettings
+local Kit         = ArcadiaNexus.SettingsKit
 
+-- Echter Text oder nil (U-14): Rückfälle `L(x) or …` greifen; fehlende Schlüssel zeigen nicht mehr "[key]".
 local function L(key)
-    local tbl = ArcadiaNexus.GetLocaleTable and ArcadiaNexus.GetLocaleTable("UI")
-    return tbl and tbl[key] or nil
+    return ArcadiaNexus.LocaleText("UI", key)
 end
 
 local function CopyHiddenGames(src)
@@ -85,64 +90,221 @@ end
 -- TAB: SPIELE – Dual Listbox
 -- ============================================================
 
+local CAT_ALL = "ALL"
+
+local function GameCategory(info)
+    return info.category or "SONSTIGE"
+end
+
+--- Abschnitt Spielelisten: gespeicherte Liste (Dropdown, Laden, Löschen), Speichern unter (Name, Speichern), Status.
+function HubSettings:_BuildGameListsSection(page, content)
+    page:Section("hubsettings_gamelists_section", "Spielelisten")
+    self._gameListOptions = {}
+    self._selectedGameList = nil
+
+    local nameBox
+    local dd = Kit.Dropdown(content, 200, self._gameListOptions,
+        function() return HubSettings._selectedGameList end,
+        function(key)
+            HubSettings._selectedGameList = key
+            local e = ArcadiaNexus.GameListStore.List()[key]
+            if e and nameBox then nameBox:SetText(e.name) end
+            HubSettings:_RefreshGameListsBox()
+        end,
+        "hubsettings_gamelists_dd", "hubsettings_gamelists_dd_tt")
+    self._gameListDD = dd
+
+    local loadBtn = Kit.Button(content, "hubsettings_gamelists_load", "Laden", 80, nil, "hubsettings_gamelists_load_tt")
+    loadBtn:SetScript("OnClick", function() HubSettings:_LoadGameList(HubSettings._selectedGameList) end)
+    self._gameListLoadBtn = loadBtn
+
+    local deleteBtn = Kit.Button(content, "hubsettings_gamelists_delete", "Löschen", 80, nil, "hubsettings_gamelists_delete_tt")
+    deleteBtn:SetScript("OnClick", function()
+        local idx = HubSettings._selectedGameList
+        local e = idx and ArcadiaNexus.GameListStore.List()[idx]
+        if not e then return end
+        HubSettings:_ShowConfirm(
+            L("hubsettings_gamelists_delete_title") or "Liste löschen?",
+            string.format(L("hubsettings_gamelists_delete_body") or "Die Liste „%s“ wird gelöscht.", e.name),
+            function() HubSettings:_DeleteGameList(idx) end)
+    end)
+    self._gameListDeleteBtn = deleteBtn
+    page:Row("hubsettings_gamelists_dd", "Gespeicherte Liste", "hubsettings_gamelists_dd_tt", dd, loadBtn,
+        { more = { deleteBtn } })
+
+    nameBox = Kit.EditBox(content, 200, 24, "hubsettings_gamelists_name", "hubsettings_gamelists_name_tt")
+    self._gameListNameBox = nameBox
+    local saveBtn = Kit.Button(content, "hubsettings_gamelists_save", "Speichern", 80, nil, "hubsettings_gamelists_save_tt")
+    saveBtn:SetScript("OnClick", function() HubSettings:_SaveGameList(nameBox:GetText()) end)
+    self._gameListSaveBtn = saveBtn
+    page:Row("hubsettings_gamelists_name", "Speichern unter", "hubsettings_gamelists_name_tt", nameBox, saveBtn,
+        { y = 0, gap = 8 })
+
+    local status = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    status:SetText("")
+    page:Note(nil, nil, status)
+    status:SetTextColor(0.75, 0.70, 0.55)
+    self._gameListStatus = status
+end
+
+function HubSettings:_SetGameListStatus(key, fallback, ...)
+    if not self._gameListStatus then return end
+    local text = L(key) or fallback
+    if select("#", ...) > 0 then text = string.format(text, ...) end
+    self._gameListStatus:SetText(text)
+end
+
+--- Dropdown-Einträge und Button-Zustände an den Store angleichen.
+function HubSettings:_RefreshGameListsBox()
+    local opts = self._gameListOptions
+    if not opts then return end
+    local lists = ArcadiaNexus.GameListStore.List()
+    for i = #opts, 1, -1 do opts[i] = nil end
+    for i, e in ipairs(lists) do opts[i] = { key = i, label = e.name } end
+    if self._selectedGameList and not lists[self._selectedGameList] then self._selectedGameList = nil end
+    if self._gameListDD then
+        self._gameListDD.RefreshDisplay()
+        if not self._selectedGameList then
+            self._gameListDD:SetText(#lists > 0 and (L("hubsettings_gamelists_pick") or "Liste wählen …")
+                or (L("hubsettings_gamelists_none") or "Keine Listen gespeichert"))
+        end
+    end
+    local has = self._selectedGameList ~= nil
+    for _, btn in ipairs({ self._gameListLoadBtn, self._gameListDeleteBtn }) do
+        if has then btn:Enable() else btn:Disable() end
+    end
+end
+
+--- Speichert die Zwischenkopie unter einem Namen; gleicher Name fragt vor dem Überschreiben nach.
+function HubSettings:_SaveGameList(rawName, confirmed)
+    local GLS = ArcadiaNexus.GameListStore
+    local name = GLS.NormalizeName(rawName)
+    if not name then
+        self:_SetGameListStatus("hubsettings_gamelists_err_name", "Bitte einen Namen eingeben.")
+        return
+    end
+    self:_EnsurePendingHiddenGames()
+    if GLS.Find(name) and not confirmed then
+        self:_ShowConfirm(
+            L("hubsettings_gamelists_overwrite_title") or "Liste überschreiben?",
+            string.format(L("hubsettings_gamelists_overwrite_body") or "Es gibt schon eine Liste „%s“. Überschreiben?", name),
+            function() HubSettings:_SaveGameList(name, true) end)
+        return
+    end
+    local idx, reason = GLS.Save(name, self._pendingHiddenGames)
+    if not idx then
+        if reason == "full" then
+            self:_SetGameListStatus("hubsettings_gamelists_err_full", "Höchstens %d Listen. Bitte zuerst eine löschen.", GLS.MAX_LISTS)
+        end
+        return
+    end
+    self._selectedGameList = idx
+    self:_RefreshGameListsBox()
+    self:_SetGameListStatus("hubsettings_gamelists_saved", "Liste „%s“ gespeichert.", name)
+end
+
+--- Lädt eine Liste in die Zwischenkopie. Übernommen wird erst mit „Bestätigen & Neu laden“.
+function HubSettings:_LoadGameList(index)
+    local map = index and ArcadiaNexus.GameListStore.Load(index)
+    if not map then return end
+    self._pendingHiddenGames = map
+    self:_RefreshGamesList()
+    local e = ArcadiaNexus.GameListStore.List()[index]
+    self:_SetGameListStatus("hubsettings_gamelists_loaded", "Liste „%s“ geladen. Mit „Bestätigen & Neu laden“ übernehmen.", e and e.name or "")
+end
+
+function HubSettings:_DeleteGameList(index)
+    local e = ArcadiaNexus.GameListStore.List()[index]
+    if not (e and ArcadiaNexus.GameListStore.Delete(index)) then return end
+    self._selectedGameList = nil
+    self:_RefreshGameListsBox()
+    self:_SetGameListStatus("hubsettings_gamelists_deleted", "Liste „%s“ gelöscht.", e.name)
+end
+
+--- Kategorie-Dropdown: „Alle“ plus jede Kategorie, die verwaltbare Spiele hat.
+function HubSettings:_RefreshCategoryOptions()
+    local opts = self._gamesCatOptions
+    if not opts then return end
+    for i = #opts, 1, -1 do opts[i] = nil end
+    opts[1] = { key = CAT_ALL, label = L("hubsettings_games_cat_all") or "Alle Kategorien" }
+    local used = {}
+    local GR = ArcadiaNexus.GameRegistry
+    if GR then GR.Iterate(GR.FILTER_HUB_MANAGE, function(info) used[GameCategory(info)] = true end) end
+    local CR = ArcadiaNexus.CategoryRegistry
+    local seen = {}
+    if CR then
+        for _, def in ipairs(CR.GetDefs()) do
+            if used[def.id] then
+                opts[#opts + 1] = { key = def.id, label = CR.GetLabel(def.id, L) }
+                seen[def.id] = true
+            end
+        end
+    end
+    for id in pairs(used) do
+        if not seen[id] then opts[#opts + 1] = { key = id, label = CR and CR.GetLabel(id, L) or id } end
+    end
+    local cur = self._gamesCatFilter or CAT_ALL
+    if cur ~= CAT_ALL and not used[cur] then self._gamesCatFilter = CAT_ALL end
+    if self._gamesCatDD then self._gamesCatDD.RefreshDisplay() end
+end
+
+local LIST_H = 300   -- Höhe der Doppelliste (Kopfzeile + Liste)
+
+--- Seite „Spiele“ (PLAN_SETTINGSPANEL Schritt 4): erst Sichtbare Spiele (das Wichtige), dann Spielelisten.
 function HubSettings:_BuildTabGames(parent)
-    local P = UI.BOX_PAD
+    local page = Kit.Page(parent, { shift = -60 })
+    self._gamesPage = page
 
-    -- ── Dual Listbox ──────────────────────────────────────────
-    local LIST_H = 400
-    local listBox, listContent = UI.CreateBox(parent,
-        L("hubsettings_games_section") or "Spiele verwalten",
-        P, 0, 0, LIST_H, P)
+    -- ── Sichtbare Spiele ──────────────────────────────────────
+    page:Section("hubsettings_games_section", "Sichtbare Spiele")
 
-    -- ── Buttons unter der Box ─────────────────────────────────
-    local BTN_Y = LIST_H + 10
+    -- Kategoriefilter (nur Anzeige, nicht die Daten)
+    self._gamesCatFilter = CAT_ALL
+    self._gamesCatOptions = {}
+    local catDD = Kit.Dropdown(parent, 200, self._gamesCatOptions,
+        function() return HubSettings._gamesCatFilter end,
+        function(key)
+            HubSettings._gamesCatFilter = key
+            HubSettings:_RefreshGamesList()
+        end,
+        "hubsettings_games_cat", "hubsettings_games_cat_tt")
+    page:Row("hubsettings_games_cat", "Kategorie", "hubsettings_games_cat_tt", catDD)
+    self._gamesCatDD = catDD
 
-    local confirmBtn = UI.CreateButton(parent, L("hubsettings_games_confirm_btn") or "Bestätigen & Neu laden", 180, 26)
-    confirmBtn:SetPoint("TOP", parent, "TOP", -94, -BTN_Y)
+    -- Bedienung und Neuladen muss man vor dem Klicken wissen: bleibt sichtbar.
+    page:Note(nil, (L("hubsettings_games_desc") or "Doppelklick auf ein Spiel zum Ausblenden oder Einblenden.") ..
+        " " .. (L("hubsettings_games_reload_hint") or "|cffffaa00Änderungen werden erst nach /reload sichtbar.|r"))
+
+    local listContent = CreateFrame("Frame", nil, parent)
+    page:Block(listContent, LIST_H)
+
+    local confirmBtn = Kit.Button(parent, "hubsettings_games_confirm_btn", "Übernehmen & neu laden", nil, nil, "hubsettings_games_confirm_btn_tt")
     confirmBtn:SetScript("OnClick", function()
         HubSettings:_EnsurePendingHiddenGames()
-        HubSettings:_ShowConfirm(
+        HubSettings:_ShowReloadConfirm(
             L("hubsettings_games_confirm_title") or "Änderungen übernehmen?",
             L("hubsettings_games_confirm_body")  or
                 "Das Addon wird neu geladen. Versteckte Spiele werden erst danach nicht mehr angezeigt.",
             function()
                 HubSettings:_ApplyPendingHiddenGames()
-                ReloadUI()
             end
         )
     end)
 
-    local resetHiddenBtn = UI.CreateButton(parent, L("hubsettings_games_reset_btn") or "Liste zurücksetzen", 180, 26)
-    resetHiddenBtn:SetPoint("LEFT", confirmBtn, "RIGHT", 8, 0)
+    local resetHiddenBtn = Kit.Button(parent, "hubsettings_games_reset_btn", "Alle einblenden", nil, nil, "hubsettings_games_reset_btn_tt")
     resetHiddenBtn:SetScript("OnClick", function()
-        -- Alle Spiele wieder als sichtbar markieren (wirkt erst nach Bestätigen & Reload)
+        -- Alle Spiele wieder als sichtbar markieren (wirkt erst nach Übernehmen & neu laden)
         HubSettings._pendingHiddenGames = {}
         HubSettings:_RefreshGamesList()
     end)
+    page:Row("hubsettings_games_apply_row", "Änderungen", "hubsettings_games_apply_row_tt", confirmBtn, resetHiddenBtn)
 
-    self._gamesListBox     = listBox
     self._gamesListContent = listContent
 
-    -- ── Beschreibungstext ─────────────────────────────────────
-    local descFS = listContent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    descFS:SetPoint("TOPLEFT", listContent, "TOPLEFT", 0, 0)
-    descFS:SetPoint("RIGHT",   listContent, "RIGHT",   0, 0)
-    descFS:SetJustifyH("LEFT")
-    descFS:SetWordWrap(true)
-    descFS:SetTextColor(0.75, 0.70, 0.55)
-    descFS:SetText(
-        (L("hubsettings_games_desc") or "Doppelklick auf ein Spiel zum Ausblenden oder Einblenden.") ..
-        " " ..
-        (L("hubsettings_games_reload_hint") or "|cffffaa00Änderungen werden erst nach /reload sichtbar.|r")
-    )
+    -- ── Spielelisten ──────────────────────────────────────────
+    self:_BuildGameListsSection(page, parent)
 
-    -- ── Divider unter Beschreibung ────────────────────────────
-    local descDiv = listContent:CreateTexture(nil, "ARTWORK")
-    descDiv:SetTexture("Interface\\AchievementFrame\\UI-Achievement-Divider")
-    descDiv:SetPoint("TOPLEFT",  listContent, "TOPLEFT",  0, -28)
-    descDiv:SetPoint("TOPRIGHT", listContent, "TOPRIGHT", 0, -28)
-    descDiv:SetHeight(8)
-    descDiv:SetHorizTile(true)
+    page:Finish(560) -- vorläufige Breite; refreshLayout setzt die echte
 
     -- ── Spalten-Header ────────────────────────────────────────
     local leftHdr = listContent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -193,11 +355,22 @@ end
 -- DUAL-LISTBOX: Breiten + Listen befüllen (OnShow)
 -- ============================================================
 
+--- Scrollposition nach dem Neuaufbau einer Liste, begrenzt auf ihre neue Länge; die Leiste zieht mit.
+local function RestoreScroll(sf, sc, bar, offset)
+    sf:UpdateScrollChildRect()   -- Scrollbereich gilt sonst erst im nächsten Frame
+    local range = math.max(0, sc:GetHeight() - sf:GetHeight())
+    offset = math.min(offset, range)
+    sf:SetVerticalScroll(offset)
+    if bar then bar:SetScrollPercentage(range > 0 and offset / range or 0) end
+end
+
 function HubSettings:_RefreshGamesList()
     local lc = self._gamesListContent
     if not lc then return end
 
     self:_EnsurePendingHiddenGames()
+    self:_RefreshCategoryOptions()
+    self:_RefreshGameListsBox()
 
     local totalW = lc:GetWidth()
     if not totalW or totalW < 50 then
@@ -209,7 +382,7 @@ function HubSettings:_RefreshGamesList()
     local DIV_W = 2
     local COL_OUTER_W = math.floor((totalW - DIV_W) / 2)
     local SF_W  = COL_OUTER_W - SB_W - GAP
-    local HDR_Y = 38
+    local HDR_Y = 4
     local SF_Y  = HDR_Y + 20
 
     local leftX  = 0
@@ -217,78 +390,12 @@ function HubSettings:_RefreshGamesList()
     local rightX = COL_OUTER_W + DIV_W
 
     -- ── Scrollbars initialisieren (einmalig) ──────────────────
-    if not self._gamesLeftSB then
-        local leftSB = CreateFrame("EventFrame", nil, lc, "MinimalScrollBar")
-        leftSB:SetHideIfUnscrollable(true)
-        leftSB.hideTrack = false
-        leftSB.Track:SetAlpha(0.9)
-        leftSB.Track:Show()
-        leftSB.Track:SetWidth(8)
-        local trackBGL = lc:CreateTexture(nil, "BACKGROUND", nil, -6)
-        trackBGL:SetWidth(6)
-        trackBGL:SetTexture("Interface\\Buttons\\WHITE8X8")
-        trackBGL:SetVertexColor(0.55, 0.55, 0.55, 0.45)
-        leftSB.TrackBG = trackBGL
-        self._gamesLeftSB = leftSB
-        self._gamesLeftSF.ScrollBar = leftSB
-
-        self._gamesLeftSF:EnableMouseWheel(true)
-        self._gamesLeftSF:SetScript("OnVerticalScroll", function(self2, offset)
-            local range = self2:GetVerticalScrollRange()
-            if range > 0 then
-                leftSB:SetScrollPercentage(offset / range)
-            else
-                leftSB:SetScrollPercentage(0)
-            end
-        end)
-        leftSB:RegisterCallback("OnScroll", function(_, pct)
-            local range = self._gamesLeftSF:GetVerticalScrollRange()
-            self._gamesLeftSF:SetVerticalScroll(pct * range)
-        end)
-        self._gamesLeftSF:SetScript("OnMouseWheel", function(self2, delta)
-            local step = 20
-            local new = self2:GetVerticalScroll() - delta * step
-            if new < 0 then new = 0 end
-            if new > self2:GetVerticalScrollRange() then new = self2:GetVerticalScrollRange() end
-            self2:SetVerticalScroll(new)
-        end)
-    end
-
-    if not self._gamesRightSB then
-        local rightSB = CreateFrame("EventFrame", nil, lc, "MinimalScrollBar")
-        rightSB:SetHideIfUnscrollable(true)
-        rightSB.hideTrack = false
-        rightSB.Track:SetAlpha(0.9)
-        rightSB.Track:Show()
-        rightSB.Track:SetWidth(8)
-        local trackBGR = lc:CreateTexture(nil, "BACKGROUND", nil, -6)
-        trackBGR:SetWidth(6)
-        trackBGR:SetTexture("Interface\\Buttons\\WHITE8X8")
-        trackBGR:SetVertexColor(0.55, 0.55, 0.55, 0.45)
-        rightSB.TrackBG = trackBGR
-        self._gamesRightSB = rightSB
-        self._gamesRightSF.ScrollBar = rightSB
-
-        self._gamesRightSF:EnableMouseWheel(true)
-        self._gamesRightSF:SetScript("OnVerticalScroll", function(self2, offset)
-            local range = self2:GetVerticalScrollRange()
-            if range > 0 then
-                rightSB:SetScrollPercentage(offset / range)
-            else
-                rightSB:SetScrollPercentage(0)
-            end
-        end)
-        rightSB:RegisterCallback("OnScroll", function(_, pct)
-            local range = self._gamesRightSF:GetVerticalScrollRange()
-            self._gamesRightSF:SetVerticalScroll(pct * range)
-        end)
-        self._gamesRightSF:SetScript("OnMouseWheel", function(self2, delta)
-            local step = 20
-            local new = self2:GetVerticalScroll() - delta * step
-            if new < 0 then new = 0 end
-            if new > self2:GetVerticalScrollRange() then new = self2:GetVerticalScrollRange() end
-            self2:SetVerticalScroll(new)
-        end)
+    for _, side in ipairs({ "Left", "Right" }) do
+        if not self["_games" .. side .. "SB"] then
+            local bar = ArcadiaNexus.UI.CreateNexusScrollbar(self["_games" .. side .. "SF"], lc)
+            bar:SetHideIfUnscrollable(true)
+            self["_games" .. side .. "SB"] = bar
+        end
     end
 
     if self._gamesMidDiv then
@@ -322,12 +429,6 @@ function HubSettings:_RefreshGamesList()
     self._gamesLeftSB:ClearAllPoints()
     self._gamesLeftSB:SetPoint("TOPRIGHT",    lc, "TOPLEFT",  divX - GAP, -(SF_Y))
     self._gamesLeftSB:SetPoint("BOTTOMRIGHT", lc, "BOTTOMLEFT", divX - GAP, 0)
-    self._gamesLeftSB.Track:ClearAllPoints()
-    self._gamesLeftSB.Track:SetPoint("TOP",    self._gamesLeftSB, "TOP",    0, -16)
-    self._gamesLeftSB.Track:SetPoint("BOTTOM", self._gamesLeftSB, "BOTTOM", 0,  16)
-    self._gamesLeftSB.TrackBG:ClearAllPoints()
-    self._gamesLeftSB.TrackBG:SetPoint("TOP",    self._gamesLeftSB, "TOP",    0, -16)
-    self._gamesLeftSB.TrackBG:SetPoint("BOTTOM", self._gamesLeftSB, "BOTTOM", 0,  16)
 
     self._gamesRightSF:ClearAllPoints()
     self._gamesRightSF:SetPoint("TOPLEFT",    lc, "TOPLEFT",  rightX, -SF_Y)
@@ -338,12 +439,13 @@ function HubSettings:_RefreshGamesList()
     self._gamesRightSB:ClearAllPoints()
     self._gamesRightSB:SetPoint("TOPRIGHT",    lc, "TOPRIGHT",  -(GAP), -(SF_Y))
     self._gamesRightSB:SetPoint("BOTTOMRIGHT", lc, "BOTTOMRIGHT", -(GAP), 0)
-    self._gamesRightSB.Track:ClearAllPoints()
-    self._gamesRightSB.Track:SetPoint("TOP",    self._gamesRightSB, "TOP",    0, -16)
-    self._gamesRightSB.Track:SetPoint("BOTTOM", self._gamesRightSB, "BOTTOM", 0,  16)
-    self._gamesRightSB.TrackBG:ClearAllPoints()
-    self._gamesRightSB.TrackBG:SetPoint("TOP",    self._gamesRightSB, "TOP",    0, -16)
-    self._gamesRightSB.TrackBG:SetPoint("BOTTOM", self._gamesRightSB, "BOTTOM", 0,  16)
+
+    -- Der Neuaufbau (Doppelklick, jeder Layout-Lauf) lässt die Listen stehen, nur ein anderer Filter beginnt oben (U-08)
+    local catFilter = self._gamesCatFilter or CAT_ALL
+    local sameFilter = self._gamesListFilter == catFilter
+    self._gamesListFilter = catFilter
+    local leftOffset  = sameFilter and self._gamesLeftSF:GetVerticalScroll() or 0
+    local rightOffset = sameFilter and self._gamesRightSF:GetVerticalScroll() or 0
 
     -- ── Buttons-Listen aufräumen ──────────────────────────────
     if not self._gameListBtnPool then
@@ -359,7 +461,9 @@ function HubSettings:_RefreshGamesList()
     local GR = ArcadiaNexus and ArcadiaNexus.GameRegistry
     if GR then
         GR.Iterate(GR.FILTER_HUB_MANAGE, function(info)
-            if hidden[info.id] then
+            if catFilter ~= CAT_ALL and GameCategory(info) ~= catFilter then
+                return
+            elseif hidden[info.id] then
                 table.insert(hiddenList, { id = info.id, label = info.label })
             else
                 table.insert(visible, { id = info.id, label = info.label })
@@ -422,10 +526,7 @@ function HubSettings:_RefreshGamesList()
     end
     self._gamesLeftSC:SetHeight(math.max(yOff, 1))
     ArcadiaNexus.UI.UpdateScrollbar(self._gamesLeftSF, self._gamesLeftSC)
-    C_Timer.After(0.05, function()
-        if self._gamesLeftSF then self._gamesLeftSF:SetVerticalScroll(0) end
-        if self._gamesLeftSB then pcall(function() self._gamesLeftSB:SetScrollPercentage(0) end) end
-    end)
+    RestoreScroll(self._gamesLeftSF, self._gamesLeftSC, self._gamesLeftSB, leftOffset)
 
     yOff = 0
     for _, entry in ipairs(hiddenList) do
@@ -436,10 +537,7 @@ function HubSettings:_RefreshGamesList()
     end
     self._gamesRightSC:SetHeight(math.max(yOff, 1))
     ArcadiaNexus.UI.UpdateScrollbar(self._gamesRightSF, self._gamesRightSC)
-    C_Timer.After(0.05, function()
-        if self._gamesRightSF then self._gamesRightSF:SetVerticalScroll(0) end
-        if self._gamesRightSB then pcall(function() self._gamesRightSB:SetScrollPercentage(0) end) end
-    end)
+    RestoreScroll(self._gamesRightSF, self._gamesRightSC, self._gamesRightSB, rightOffset)
 end
 
 -- ============================================================
@@ -463,12 +561,15 @@ end
 ArcadiaNexus.RegisterHubSettingsTab({
     id            = "GAMES",
     labelKey      = "hubsettings_tab_games",
+    tooltipKey    = "hubsettings_tab_games_tt",
     labelFallback = "Spiele",
     order         = 20,
+    group         = "arcadia",
     buildContent  = function(parent)
         HubSettings:_BuildTabGames(parent)
     end,
     refreshLayout = function(hs, pw)
+        if hs._gamesPage then hs._gamesPage:Finish(pw) end
         if hs._RefreshGamesList then hs:_RefreshGamesList() end
     end,
     onSelect = function(hs)

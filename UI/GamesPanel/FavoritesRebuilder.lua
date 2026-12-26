@@ -11,6 +11,7 @@
         UI/GamesPanel/CategoryButton.lua    → ArcadiaNexus.UI.BuildGameButton
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local function FavMgr()         return ArcadiaNexus.UI.FavMgr end
 local function BuildGameButton(sc, game, prefix) return ArcadiaNexus.UI.BuildGameButton(sc, game, prefix) end
 
@@ -37,7 +38,10 @@ function ArcadiaNexus.UI.RebuildFavButtons(sc, namePrefix, btnsKey, refreshCondi
                 end
             end
             btn.Refresh = Refresh
-            btn:SetScript("OnClick", function(self) clickFn(self.catID) end)
+            btn:SetScript("OnClick", function(self, button)
+                if button == "RightButton" then return end   -- öffnet nur das Kontextmenü (CategoryButton, N-019)
+                clickFn(self.catID)
+            end)
             table.insert(btnListRef, btn)
             table.insert(btnsKey, btn)
         end

@@ -1,4 +1,5 @@
 -- M7: logical moves/results own state; animations are bounded presentation.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local E={state="IDLE",_revision=0,_elapsed=0,_moveCount=0}; A.SLP_Engine=E
 local guard=A.TimerGuard.New(); local ticker=A.TimerGuard.New()
@@ -19,8 +20,20 @@ function E:IsConfigLocked() return self.state~="IDLE" and self.state~="SLOT_MENU
 function E:_SetState(state) self.state=state; UI("OnStateChanged",state); UI("UpdateHUD") end
 function E:GetElapsed() return (self._elapsed or 0)+(self._startTime and GetTime()-self._startTime or 0) end
 function E:_StopTimer() self._elapsed=self:GetElapsed(); self._startTime=nil; ticker:Cancel() end
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+function E:DialogOpen()
+    local H=A.UI
+    return H~=nil and H.IsInputOverlayOpen~=nil and H.IsInputOverlayOpen()
+end
+--- Die Uhr steht, solange ein Dialog offen ist, und läuft danach mit dem alten Stand weiter.
+function E:_HoldClock()
+    if self:DialogOpen() then
+        if self._startTime then self._elapsed=self:GetElapsed(); self._startTime=nil end
+    elseif not self._startTime then self._startTime=GetTime() end
+end
 function E:_StartTimer()
     self._startTime=GetTime(); ticker:Cancel(); ticker:EveryTicker(1,function() UI("UpdateHUD") end)
+    ticker:EveryTicker(0.1,function() E:_HoldClock() end)
 end
 function E:_InvalidateTimers()
     guard:Cancel(); loop:Stop()
@@ -86,6 +99,7 @@ function E:StartGame(config)
         self._slot=slot; self._puzzle=L:Copy(pending.puzzle); self._runId=pending.runId; self._result=L:Copy(pending)
         self._difficulty=self._puzzle.difficulty; self._cols=self._puzzle.cols; self._imageIdx=self._puzzle.imageIndex
         L.board=L:Copy(pending.finalBoard); L.cols=self._cols; L.emptyPos=self._cols*self._cols; self._moveCount=pending.stats.moves
+        UI("HideSlotMenu")
         self._elapsed=pending.stats.elapsedMs/1000; UI("BuildGrid",self._cols,self._imageIdx); return self:RetryResult()
     end
     if config.mode=="continue" then
@@ -113,7 +127,7 @@ function E:StartGame(config)
 end
 function E:OnTileClicked(pos)
     local L=A.SLP_Logic
-    if self.state~="PLAYING" or not L:CanMove(pos) then return false end
+    if self.state~="PLAYING" or self:DialogOpen() or not L:CanMove(pos) then return false end
     local target=L.emptyPos; local tile=L.board[pos]; local before=L:Copy(L.board)
     if not L:ExecuteMove(pos) then return false end
     self._moveCount=L.moves; self._revision=self._revision+1
@@ -154,6 +168,7 @@ function E:_PresentWin()
     local run,rev=self._runId,self._revision; local done=false
     local function ready()
         if done or self._runId~=run or self._revision~=rev or self.state~="WIN" then return end
+        if self:DialogOpen() then return end             -- Der Loop fragt je Bild erneut
         done=true; loop:Stop(); UI("ShowWinResult",self._result)
     end
     local elapsed=0; loop:Start(function(dt) elapsed=elapsed+dt; if elapsed>=1.5 then ready() end end)

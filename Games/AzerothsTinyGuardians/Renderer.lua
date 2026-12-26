@@ -92,7 +92,6 @@ local CFG = {
     stall_btn_care = { point = "TOP", x = -110, y = -428, w = 110, h = 26 },
     stall_btn_new  = { point = "TOP", x = 0,    y = -428, w = 110, h = 26 },
     stall_btn_back = { point = "TOP", x = 110,  y = -428, w = 110, h = 26 },
-    dev_evolve_btn = { point = "TOPRIGHT", relativePoint = "TOPRIGHT", x = -8, y = -8, w = 140, h = 26 },
 }
 
 R.CFG = CFG
@@ -197,6 +196,14 @@ local function L(key)
     return _L[key] or key
 end
 
+-- Per Dev-Sprung hochgestufte Tiere tragen die Marke dauerhaft, auch ohne Dev-Addon (PLAN_DEVMODE Schritt 7).
+local function WithDevMarker(text, pet)
+    if pet and pet.devTouched then
+        return string.format("%s |cffff5050[%s]|r", text, L("lbl_dev_marker"))
+    end
+    return text
+end
+
 local function StageLabel(stage)
     if stage == "YOUTH" then return L("stage_youth") end
     if stage == "ADULT" then return L("stage_adult") end
@@ -277,15 +284,12 @@ function R:Init()
     self:_CreateGoldPopup()
     self:_CreateControls()
     self:EnterIdleState()
-    if ArcadiaNexus.ATG_DevLayout then
-        ArcadiaNexus.ATG_DevLayout:Attach(self)
-    end
 end
 
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
 
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
@@ -313,9 +317,6 @@ function R:_CreateMainFrame()
 
     f:SetScript("OnShow", function()
         R:EnterIdleState()
-        if ArcadiaNexus.ATG_DevLayout then
-            ArcadiaNexus.ATG_DevLayout:Refresh()
-        end
     end)
 end
 
@@ -399,7 +400,6 @@ function R:_RefreshControls()
     if self._retireBtn and stallOpen then
         self._retireBtn:Hide()
     end
-    self:RefreshDevEvolveButton()
 end
 
 function R:_EnsureCamGuard()
@@ -436,7 +436,7 @@ end
 function R:_EndModelDrag(which)
     local model = (which == "stall") and self._stallModel or self._petModel
     if model then
-        model:SetScript("OnUpdate", nil)
+        ArcadiaNexus.GameLoop.StopAnimation(model)
     end
     if self._modelDrag and (not which or self._modelDrag.which == which) then
         self._modelDrag = nil
@@ -444,29 +444,6 @@ function R:_EndModelDrag(which)
     if which then
         self:_ScheduleCamReset(which)
     end
-end
-
-function R:ApplyPadRotation(x)
-    x = tonumber(x) or 0
-    if math.abs(x) < 0.25 then return end
-    local which = "play"
-    local model = self._petModel
-    if (not model or not model.IsShown or not model:IsShown()) and self._stallModel
-        and self._stallModel.IsShown and self._stallModel:IsShown() then
-        which = "stall"
-        model = self._stallModel
-    end
-    if not model or not model.SetRotation then return end
-    local rot
-    if which == "stall" then
-        rot = (self._stallRotation or self._stallRotDefault or 0) + x * 0.12
-        self._stallRotation = rot
-    else
-        rot = (self._playRotation or self._playRotDefault or 0) + x * 0.12
-        self._playRotation = rot
-    end
-    model:SetRotation(rot)
-    self:_ScheduleCamReset(which)
 end
 
 function R:_EnableModelDrag(model, which)
@@ -489,12 +466,13 @@ function R:_EnableModelDrag(model, which)
         }
         local guard = R:_EnsureCamGuard()
         if guard then guard:Cancel() end
-        model:SetScript("OnUpdate", function()
+        -- Drehen beim Ziehen über GameLoop.Animate (PLAN_AUDIT_2026-11-22, G-06).
+        ArcadiaNexus.GameLoop.Animate(model, function()
             local drag = R._modelDrag
             if not drag or drag.which ~= which then return end
             if not IsMouseButtonDown("LeftButton") then
                 R:_EndModelDrag(which)
-                return
+                return false
             end
             local cx = GetCursorPosition()
             local dx = (cx - drag.lastX) * 0.01
@@ -1081,17 +1059,6 @@ function R:_CreatePlayPanel()
         end
     end
 
-    local evoSpec = CFG.dev_evolve_btn or { w = 140, h = 26, x = -8, y = -8 }
-    local evoBtn = UI.CreateArcadiaButton(panel, L("btn_dev_evolve"), evoSpec.w or 140, evoSpec.h or CFG.btn_h)
-    evoBtn:SetPoint(evoSpec.point or "TOPRIGHT", pf, evoSpec.relativePoint or "TOPRIGHT", evoSpec.x or -8, evoSpec.y or -8)
-    evoBtn:SetLabel(L("btn_dev_evolve"))
-    evoBtn:Hide()
-    evoBtn:SetScript("OnClick", function()
-        local Eng = ArcadiaNexus.ATG_Engine
-        if Eng and Eng.DevAdvanceStage then Eng:DevAdvanceStage() end
-    end)
-    self._devEvolveBtn = evoBtn
-
     if UI then
         traitsFS:SetPoint("TOP", actionBlock, "BOTTOM", 0, -CFG.traits_gap)
 
@@ -1177,8 +1144,8 @@ function R:_CreateStallPanel()
     scroll:SetScrollChild(listChild)
     self._stallListChild = listChild
 
-    if CreateNexusScrollbar then
-        CreateNexusScrollbar(scroll, holder)
+    if ArcadiaNexus.UI.CreateNexusScrollbar then
+        ArcadiaNexus.UI.CreateNexusScrollbar(scroll, holder)
         if scroll.ScrollBar then
             scroll.ScrollBar:Hide()
             if scroll.ScrollBar.Thumb then scroll.ScrollBar.Thumb:Hide() end
@@ -1459,7 +1426,7 @@ function R:ShowStallDetail(entry)
     local P = ArcadiaNexus.ATG_PetData
     local title = entry.title or entry.name or "?"
     if self._stallDetailTitle then
-        self._stallDetailTitle:SetText(title)
+        self._stallDetailTitle:SetText(WithDevMarker(title, entry))
     end
 
     local traitText = FormatTraits(entry.traits) or "-"
@@ -1577,7 +1544,7 @@ function R:RefreshStallList()
         if P then
             row.icon:SetTexture(P:GetIcon(entry.petType, entry.stage or "ADULT"))
         end
-        row.nameFS:SetText(entry.title or entry.name or "?")
+        row.nameFS:SetText(WithDevMarker(entry.title or entry.name or "?", entry))
         local traitText = FormatTraits(entry.traits)
         local statusLabel = (entry.status == "retired") and L("lbl_retired") or L("lbl_living")
         row.metaFS:SetText(string.format(
@@ -1599,25 +1566,6 @@ function R:RefreshStallList()
         end)
         row.frame:Show()
     end
-end
-
-function R:RefreshDevEvolveButton()
-    if not self._devEvolveBtn then return end
-    local Eng = ArcadiaNexus.ATG_Engine
-    local dev = ArcadiaNexus.IsDevMode and ArcadiaNexus.IsDevMode()
-    local playing = Eng and Eng.state == "PLAYING" and Eng.gameState
-    local playOpen = self._playPanel and self._playPanel:IsShown()
-    if not dev or not playing or not playOpen then
-        self._devEvolveBtn:Hide()
-        return
-    end
-    local stage = Eng.gameState.stage
-    if stage == "ADULT" then
-        self._devEvolveBtn:SetLabel(L("btn_dev_evolve_reset"))
-    else
-        self._devEvolveBtn:SetLabel(L("btn_dev_evolve"))
-    end
-    self._devEvolveBtn:Show()
 end
 
 function R:RefreshRetireButton(gs, phase)
@@ -2112,9 +2060,9 @@ function R:RefreshHUD(gs)
     self:_ApplyPetVisualState(gs)
     if self._nameFS then
         if gs.stage == "ADULT" and gs.title and gs.title ~= "" then
-            self._nameFS:SetText(gs.title)
+            self._nameFS:SetText(WithDevMarker(gs.title, gs))
         else
-            self._nameFS:SetText(gs.name or "")
+            self._nameFS:SetText(WithDevMarker(gs.name or "", gs))
         end
     end
     if self._traitsFS then
@@ -2147,7 +2095,6 @@ function R:RefreshHUD(gs)
     end
     local E = ArcadiaNexus.ATG_Engine
     self:RefreshRetireButton(gs, E and E.phase or "ACTIVE")
-    self:RefreshDevEvolveButton()
 end
 
 function R:RefreshActionButtons(gs, phase)
@@ -2277,7 +2224,8 @@ function R:OnPhaseChanged(phase)
     self:RefreshActionButtons(gs, phase)
 end
 
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { collection = true },
+    gameOfDay = false,   -- Pflege gibt keine XP, nur der Ruhestand (PLAN_HUB_FEINSCHLIFF E-HF2)
     id        = "AZEROTHTINYGUARDIANS",
     label     = "Azeroth's Tiny Guardians",
     category  = "IDLE",

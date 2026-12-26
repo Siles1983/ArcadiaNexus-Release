@@ -10,6 +10,7 @@
 --   - OnHide → StopGame() (kein SaveAndPause nötig)
 --   - GAME_RESULT genau einmal bei Treffer, Fehlstart oder Fake-Klick
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RS_Engine = {}
 local E = ArcadiaNexus.RS_Engine
 
@@ -175,11 +176,28 @@ end
 -- ============================================================
 -- TICK
 -- ============================================================
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Der Versuch wartet, die festen Zeitpunkte wandern mit. Stand
+--- das Signal schon, beginnt danach ein neuer Versuch, sonst ließe sich die Reaktionszeit mit einer Pause drücken
+--- (Audit 1.3.0, N-059). Rückgabe: true = in diesem Bild ruht das Spiel.
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
+end
+function E:_Hold()
+    local open, now = self:DialogOpen(), GetTime()
+    if self._heldAt and self._deadline then self._deadline = self._deadline + now - self._heldAt end
+    local was = self._heldAt
+    self._heldAt = open and now or nil
+    if was and not open and self.state == "SIGNAL" then self:_StartWaiting(); return true end
+    return open
+end
+
 function E:_Tick(dt)
     local Logic = GetLogic()
     local R     = GetRenderer()
     local gs    = self._gameState
     if not Logic or not gs or not self:_Owned(gs) then return end
+    if self:_Hold() then return end
     local now=GetTime()
 
     if E.state == "WAITING" then
@@ -233,7 +251,7 @@ function E:StartGame(difficulty)
 
     self:_StopLoop()
 
-    self._currentDiff = diff
+    self._currentDiff, self._heldAt = diff, nil
 
     self:_StartWaiting()
     if R then R:OnGameStarted(self._gameState); R:ShowWaiting(self._gameState) end
@@ -244,13 +262,13 @@ end
 -- ============================================================
 -- WAITING-STATE
 -- ============================================================
-function E:_StartWaiting(gs)
+function E:_StartWaiting()
     local Logic = GetLogic()
     local R     = GetRenderer()
     local open, blocked = InspectPending()
     if blocked or open then return end
 
-    gs=Logic:NewState(self._currentDiff)
+    local gs=Logic:NewState(self._currentDiff)
     gs.runId=ArcadiaNexus.LocalResults:NewRun("REACTIONSTRIKE")
     self._gameState=gs
     E.state           = "WAITING"
@@ -314,6 +332,7 @@ function E:HandleInput(inputType)
     local R     = GetRenderer()
     local gs    = self._gameState
     if inputType~="STRIKE" or not Logic or not gs or not self:_Owned(gs) then return false end
+    if self:_Hold() then return false end
     if self._deadline and GetTime()>=self._deadline then
         local old=self.state; self:_Tick(0)
         if old=="WAITING" or self._gameState~=gs then return false end

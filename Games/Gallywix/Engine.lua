@@ -1,4 +1,5 @@
 -- Solo match ownership and timelines. Debug calibration is kept separately.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 A.GWX_Engine = { state = "IDLE", rotationDegrees = 0 }
 local E = A.GWX_Engine
@@ -307,7 +308,8 @@ function E:FinishGame()
     if not s.unranked then
         if A.GameResultProcessor and self._runId then
             A.Engine:Emit("GAME_RESULT",data)
-            if not data.processed then return false end
+            -- Gescheiterte Buchung nicht stumm (PLAN_AUDIT_2026-11-22, G-18; Muster Nonogram): Hinweis mit Wiederholen.
+            if not data.processed then self:_Present("ShowPending",s,data); return false end
         else A.Engine:Emit("GAME_RESULT",data) end
     else data.awardedXP,data.newHighscore=0,false end
     self._resultEmitted=true
@@ -351,4 +353,11 @@ function E:_RestorePresentation()
     self:_Present("SetGallywixVisible",kind=="intervention_spin" or kind=="apply" and self._intervention~=nil or spin and spin.intervention or false)
     self:_Present("SetGallywixDancing",spin and spin.intervention or false)
     self:_Present("SetRotation",self.rotationDegrees)
+end
+
+--- Gallywix in der laufenden Runde: true/false, oder nil ohne laufende Runde (Settings-Panel, PLAN_ARCHITEKTUR_PAKET9 6b).
+function E:CurrentGallywixEnabled()
+    local gs = self.gameState
+    if not gs then return nil end
+    return gs.gallywixEnabled == true
 end

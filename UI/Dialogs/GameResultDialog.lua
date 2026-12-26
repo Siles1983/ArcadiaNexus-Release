@@ -21,7 +21,8 @@
       highscore     (number, optional)
       hideHighscore (bool, optional – unterdrückt Auto-Lookup aus ScoreManager)
       lines         ({string}, optional – Zusatzzeilen)
-      symbolRow     ({ {icon, color={r,g,b}} }, optional – runde, eingefärbte Icons wie im Spiel)
+      symbolRow     ({ {icon, atlas?, color={r,g,b}} }, optional – runde, eingefärbte Icons wie im Spiel;
+                    atlas wird genutzt, wenn der Client ihn kennt, sonst icon)
       gameId        (string, optional – für XP-Berechnung)
       difficulty    (string, optional)
       result        ("WIN"|"LOSS"|"DRAW", optional – für XP-Berechnung)
@@ -30,10 +31,9 @@
       fadeIn        (bool, default true)
       frameLevel    (number, optional)
       onShow        (function, optional)
-      onHide        (function, optional)
 ]]
 
-ArcadiaNexus    = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.UI = ArcadiaNexus.UI or {}
 
 local UI = ArcadiaNexus.UI
@@ -331,6 +331,12 @@ local function ClearButtons(btnBar, shell)
     btnBar._buttons = {}
 end
 
+-- Größe immer über diesen Weg setzen: Die goldene Fläche liegt in btn.content und folgt dem Knopf nicht von selbst.
+local function SizeButton(btn, w, h)
+    btn:SetSize(w, h)
+    if btn.content then btn.content:SetSize(w, h) end
+end
+
 local function LayoutButtons(btnBar, buttons, shell)
     ClearButtons(btnBar, shell)
     if not buttons or #buttons == 0 then return 0 end
@@ -341,8 +347,7 @@ local function LayoutButtons(btnBar, buttons, shell)
         local w = cfg.width  or BTN_W
         local h = cfg.height or BTN_H
         local btn = shell.buttonPool:Acquire({ parent = btnBar })
-        btn:SetSize(w, h)
-        if btn.content then btn.content:SetSize(w, h) end
+        SizeButton(btn, w, h)
         if btn.SetLabel then
             btn:SetLabel(cfg.label or "?")
         else
@@ -370,11 +375,11 @@ local function LayoutButtons(btnBar, buttons, shell)
     elseif count == 3 then
         local w = buttons[1].width or BTN_W
         btnBar._buttons[1]:SetPoint("TOP", btnBar, "TOP", -(w + BTN_GAP) / 2, 0)
-        btnBar._buttons[1]:SetSize(w, BTN_H)
+        SizeButton(btnBar._buttons[1], w, BTN_H)
         btnBar._buttons[2]:SetPoint("LEFT", btnBar._buttons[1], "RIGHT", BTN_GAP, 0)
-        btnBar._buttons[2]:SetSize(w, BTN_H)
+        SizeButton(btnBar._buttons[2], w, BTN_H)
         btnBar._buttons[3]:SetPoint("TOP", btnBar, "TOP", 0, -(BTN_H + BTN_ROW_GAP))
-        btnBar._buttons[3]:SetSize(w, BTN_H)
+        SizeButton(btnBar._buttons[3], w, BTN_H)
         return BTN_H * 2 + BTN_ROW_GAP
 
     else
@@ -386,7 +391,7 @@ local function LayoutButtons(btnBar, buttons, shell)
             local col = (i - 1) % 2
             local row = math.floor((i - 1) / 2)
             local w = buttons[i].width or BTN_W
-            btn:SetSize(w, BTN_H)
+            SizeButton(btn, w, BTN_H)
             if col == 0 then
                 local w2 = buttons[i + 1] and (buttons[i + 1].width or BTN_W)
                 -- Mitte des linken Buttons, gleiche Formel wie bei zwei Buttons.
@@ -429,7 +434,13 @@ local function UpdateSymbolRow(row, symbols)
         end
         holder:ClearAllPoints()
         holder:SetPoint("LEFT", row, "LEFT", (i - 1) * (SYM_SIZE + SYM_GAP), 0)
-        holder.icon:SetTexture(spec.icon)
+        -- `atlas` (optional) hat Vorrang, wenn der Client ihn kennt; sonst gilt `icon` (Icon-Ausschnitt ohne Rand).
+        if spec.atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(spec.atlas) then
+            holder.icon:SetAtlas(spec.atlas)
+        else
+            holder.icon:SetTexture(spec.icon)
+            holder.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        end
         local c = spec.color or { 1, 1, 1 }
         holder.icon:SetVertexColor(c[1] or 1, c[2] or 1, c[3] or 1, 1)
         holder:Show()
@@ -638,10 +649,7 @@ function UI.ShowResultDialog(config)
 
     if config.onShow then config.onShow() end
 
-    local GI = ArcadiaNexus.GameInput
-    if GI and GI.OnUiOverlay then
-        pcall(GI.OnUiOverlay, shell.btnBar and shell.btnBar._buttons)
-    end
+    if UI.PushInputOverlay then UI.PushInputOverlay(shell.overlay) end
 end
 
 function UI.HideResultDialog(parent)
@@ -653,16 +661,22 @@ function UI.HideResultDialog(parent)
         end
         shell.overlay:Hide()
         shell.overlay:SetAlpha(1)
-    end
-    local GI = ArcadiaNexus.GameInput
-    if GI and GI.OnUiOverlayClosed then
-        pcall(GI.OnUiOverlayClosed)
+        if UI.PopInputOverlay then UI.PopInputOverlay(shell.overlay) end
     end
 end
 
 function UI.IsResultDialogVisible(parent)
     local shell = parent and _instances[parent]
     return shell and shell.overlay and shell.overlay:IsShown() or false
+end
+
+--- Das gerade sichtbare Ergebnis-Overlay (höchstens eines, es gibt nur ein aktives Spiel) oder nil.
+--- Für Rückfragen, die darüber liegen müssen (ShowChoicePopup `cover`, M-09).
+function UI.ShownResultOverlay()
+    for _, shell in pairs(_instances) do
+        local overlay = shell and shell.overlay
+        if overlay and overlay.IsVisible and overlay:IsVisible() then return overlay end
+    end
 end
 
 -- ============================================================

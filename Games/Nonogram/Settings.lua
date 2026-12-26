@@ -46,33 +46,6 @@ function S:Reset()
     end
 end
 
--- ============================================================
--- STATISTIKEN
--- ============================================================
-function S:GetStats()
-    local db = GetDB()
-    if not db.stats then
-        db.stats = {
-            played        = 0,
-            wins          = 0,
-            losses        = 0,
-            puzzlesSolved = 0,
-        }
-    end
-    return db.stats
-end
-
-function S:RecordResult(result)
-    local stats = S:GetStats()
-    stats.played = (stats.played or 0) + 1
-    if result == "WIN" then
-        stats.wins          = (stats.wins or 0) + 1
-        stats.puzzlesSolved = (stats.puzzlesSolved or 0) + 1
-    else
-        stats.losses = (stats.losses or 0) + 1
-    end
-end
-
 local A=ArcadiaNexus
 local function Data()
     local db=GetDB(); db.slots=db.slots or {}; db.pendingResults=db.pendingResults or {}

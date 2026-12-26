@@ -3,7 +3,7 @@
     Hotseat lokal; MP nur über HasMultiplayer() + Match-Runtime.
 ]]
 
-ArcadiaNexus = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.SI7_Engine = {}
 local E = ArcadiaNexus.SI7_Engine
 

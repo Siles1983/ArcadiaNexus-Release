@@ -65,25 +65,27 @@ end
 function S:EnsureCounters()
     local db=GetDB()
     if db.reactionRuleVersion==2 then return end
-    local ach=ArcadiaNexus.AchievementStore.Get()
-    local fake=ach.progress.RS_FAKEOUT
+    -- Nur lesen (PLAN_AUDIT_2026-11-22, G-08): Den Erfolgsfortschritt hebt normalizeProgress der Gruppe RS_FAKEOUT.
+    local AS=ArcadiaNexus.AchievementStore
+    local fake=AS.GetProgress().RS_FAKEOUT
     local baseline=math.max(db.fakeoutsSurvived or 0,fake and fake.current or 0)
     for i,id in ipairs({"RS_FAKEOUT_BRONZE","RS_FAKEOUT_SILBER","RS_FAKEOUT_GOLD"}) do
-        if ach.unlocked[id] then baseline=math.max(baseline,({5,20,50})[i]) end
+        if AS.IsUnlocked(id) then baseline=math.max(baseline,({5,20,50})[i]) end
     end
-    db.legacyFakeoutsSurvived=db.fakeoutsSurvived or 0
+    -- Bleibt wegen des Imports: importierte Fehlalarm-Erfolge setzen den neuen Zähler auf die erreichte Stufe.
+    -- Entfernt (Altformate Stufe A): Kopien alter gameSettings-Werte nach legacyFakeoutsSurvived/legacyLastMs.
     db.fakeoutsSurvived=baseline
-    if fake then fake.legacyCurrent=fake.current; fake.current=baseline end
-    db.legacyLastMs=db.lastMs; db.lastMs={}; db.reactionRuleVersion=2
+    db.lastMs={}; db.reactionRuleVersion=2
 end
 
 function S:RecordFakeout()
     self:EnsureCounters()
     local db=GetDB()
-    local prog=ArcadiaNexus.AchievementStore.Get().progress.RS_FAKEOUT
+    local prog=ArcadiaNexus.AchievementStore.GetProgress().RS_FAKEOUT
     db.fakeoutsSurvived=math.max(db.fakeoutsSurvived,prog and prog.current or 0)+1
     local AM=ArcadiaNexus.AchievementManager
-    if AM then AM:HandleReactionFakeout() end
+    -- Ein überstandener Fehlalarm ist Achievement-Fortschritt, kein beendetes Spiel.
+    if AM then AM:Trigger("RS_FAKEOUT", { gameId = "REACTIONSTRIKE", fakeoutEvent = true }) end
     return db.fakeoutsSurvived
 end
 

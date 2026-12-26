@@ -3,6 +3,7 @@
     Games/BubbleShooter/BubbleShooter_Leaderboard.lua
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local LR = ArcadiaNexus.LeaderboardRegistry
 if not LR or not LR.SECTION then return end
 local S = LR.SECTION
@@ -14,8 +15,6 @@ table.insert(stats.rows, { fromStats = "maxDrop",  labelKey = "lb_max_drop",  va
 local arcade={"endless_easy","endless_normal","endless_hard","time_easy","time_normal","time_hard"}
 local campaign={"shot_easy","shot_normal","shot_hard"}
 local scores=S.TopScores(3); scores.difficulties=arcade
-local history=S.TopScores(3); history.difficulties=campaign
-history.field="legacyCampaignScores"; history.titleKey="lb_campaign_legacy"
 local progress={type="stats",titleKey="lb_campaign_progress",difficulties=campaign,rows={
     {field="completedLevels",labelKey="lb_campaign_levels",valueColor="gold"},
     {field="campaignStars",labelKey="lb_campaign_stars",valueColor="gold"}}}
@@ -36,6 +35,5 @@ ArcadiaNexus.RegisterLeaderboard({
         scores,
         progress,
         stats,
-        history,
     },
 })

@@ -3,22 +3,20 @@
     Zugriff: local L = ArcadiaNexus.GetLocaleTable("LOA")
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RegisterLocale("LOA", "deDE", {
     capture_arrived="Gegner zurück in der Basis",
     btn_back = "Zurück",
-    legacy_stats = "Historische Partien",
-    opponents_suffix = " KI",
-    slot_info = "%d KI · %s",
+    slot_info = "%d KI · %d/4 im Ziel",
     status_rolling = "Würfel läuft …",
     status_moving = "Figur unterwegs …",
     status_pending = "Zugwechsel …",
-    attempts_hint = " · Versuch %d/3 · Sechserfolge %d/3",
+    sign_you = "Du",
+    sign_ai = "KI",
+    attempts_line = "Versuch %d/%d",
+    sixes_line = "Sechser %d/3",
     target_capture = "Ziel: Gegner schlagen",
     target_move = "Ziel: markiertes Feld",
-    legacy_title = "Alten Spielstand fortsetzen",
-    legacy_body = "Dieser alte Spielstand unterscheidet die offene Auswahl nicht von einem bereits ausgeführten Zug. Welche Situation war gespeichert? Das Brett bleibt erhalten.",
-    legacy_open = "Wurf noch offen",
-    legacy_consumed = "Zug bereits ausgeführt",
     bad_save_title = "Spielstand nicht ladbar",
     bad_save_body = "Ungültige oder bereits beendete Partie. Der gespeicherte Stand bleibt erhalten.",
 
@@ -26,10 +24,7 @@ ArcadiaNexus.RegisterLocale("LOA", "deDE", {
     btn_new_game    = "Neues Spiel",
     btn_new_game_ov = "Neues Spiel",
 
-    hint_start      = "|cffaaaaaa Einstellungen wählen und Neues Spiel starten.\n\nKlicke auf den Würfel um zu würfeln,\ndann auf deine Figur um sie zu ziehen.",
 
-    status_human    = "|cff%02x%02x%02xDu (%s)|r  %d/4",
-    status_ai       = "|cff%02x%02x%02xKI (%s)|r  %d/4  %s",
     status_roll     = "|cff00ff00Dein Zug – Würfeln!|r",
     status_pick     = "|cffffff00Figur wählen|r",
     status_ai_think = "|cffaaaaaa KI denkt...|r",
@@ -41,37 +36,20 @@ ArcadiaNexus.RegisterLocale("LOA", "deDE", {
     result_loss_title = "|cffff4444Niederlage!|r",
     result_loss_sub   = "|cffaaaaaa Die KI hat alle Figuren ins Ziel gebracht.|r",
 
-    box_options     = "Spiel-Optionen",
     box_sounds      = "Sound",
     box_guide       = "Anleitung",
 
-    label_theme     = "Thema:",
-    label_color     = "Deine Fraktion:",
     faction_stormwind    = "Stormwind",
     faction_orgrimmar    = "Orgrimmar",
     faction_thunder_bluff = "Thunder Bluff",
     faction_ironforge    = "Ironforge",
-    color_blue      = "Stormwind",
-    color_red       = "Orgrimmar",
-    color_green     = "Thunder Bluff",
-    color_yellow    = "Ironforge",
-    label_preview   = "|cffaaaaaa Vorschau (Du / KI):|r",
-    preview_you     = "|cffaaaaaaSpieler|r",
-    preview_ai      = "|cffaaaaaaKI|r",
-    preview_you_fmt = "|cff%02x%02x%02xDu (%s)|r",
-    preview_ai_fmt  = "|cff%02x%02x%02xKI (%s)|r",
 
     btn_start       = "Spiel starten",
-    btn_resume      = "Fortsetzen",
-    popup_start_title = "Spiel starten",
 
-    label_players   = "Modus:",
     players_1       = "Du + 1 KI",
     players_2       = "Du + 2 KI",
     players_3       = "Du + 3 KI",
 
-    status_current  = "|cff%02x%02x%02x%s|r  %d/4  %s",
-    dice_result     = "|cffffd700Würfel: %d|r",
 
     sound_enabled   = "Sounds aktiviert",
     sound_roll      = "Würfeln",
@@ -81,34 +59,30 @@ ArcadiaNexus.RegisterLocale("LOA", "deDE", {
     sound_win       = "Sieg",
 
     guide_goal      = "|cffffff00Ziel:|r Bringe alle 4 Figuren ins Ziel.",
-    guide_dice      = "|cffffff00Würfeln:|r Klicke auf den Würfel-Button.",
+    guide_dice      = "|cffffff00Würfeln:|r Klicke auf den Holzwürfel, sobald er leuchtet.",
     guide_six       = "|cffffff00Würfeln:|r Keine Figur auf dem Feld: bis zu 3 Würfe, bis eine 6 fällt. Sonst nur 1 Wurf. Eine 6: nochmals würfeln.",
-    guide_move      = "|cffffff00Figur ziehen:|r Gültige Figuren leuchten gelb.",
+    guide_move      = "|cffffff00Figur ziehen:|r Ziehbare Figuren tragen einen goldenen Ring. Fährst du darüber, zeigt ein Pfeil das Zielfeld; rot und gezackt heißt: Dort schlägst du einen Gegner.",
     guide_capture   = "|cffffff00Schlagen:|r Landest du auf einer gegnerischen Figur, muss sie zurück ins Haus (auch das Startfeld). Eigene Figuren werden nie geschlagen und dürfen sich stapeln.",
-    guide_safe      = "|cffffff00Stapeln:|r Mehrere Figuren derselben Farbe dürfen auf einem Feld stehen. Sie werden leicht nach links/rechts versetzt, damit du sie einzeln anklicken kannst.",
+    guide_safe      = "|cffffff00Stapeln:|r Mehrere Figuren derselben Farbe dürfen auf einem Feld stehen. Sie rücken dort zusammen und lassen sich einzeln anklicken.",
     guide_home = "Ziel: Exakte Zahl bis Feld 44, kein belegtes eigenes Zielfeld als Landepunkt. Überspringen ist erlaubt. Vier Figuren auf den vier Zielfeldern gewinnen; der erste KI-Sieg beendet deine Partie.",
     guide_ai        = "|cffffff00KI:|r Schlägt bevorzugt, sonst vorderste Figur.",
     guide_hint = "Reihenfolge Rot > Gelb > Grün > Blau; die erste vorhandene Farbe beginnt. Drei vollständige Slots speichern Wurf, Bewegung und Zugwechsel mit Restzeit. Fraktion und KI-Anzahl bleiben während der Partie fest.",
 
-    btn_reset       = "Reset",
 })
 
 ArcadiaNexus.RegisterLocale("LOA", "enUS", {
     capture_arrived="Opponent returned to base",
     btn_back = "Back",
-    legacy_stats = "Historical games",
-    opponents_suffix = " AI",
-    slot_info = "%d AI · %s",
+    slot_info = "%d AI · %d/4 home",
     status_rolling = "Dice rolling …",
     status_moving = "Piece moving …",
     status_pending = "Changing turn …",
-    attempts_hint = " · Attempt %d/3 · Six streak %d/3",
+    sign_you = "You",
+    sign_ai = "AI",
+    attempts_line = "Attempt %d/%d",
+    sixes_line = "Sixes %d/3",
     target_capture = "Destination: capture opponent",
     target_move = "Destination: highlighted square",
-    legacy_title = "Continue an old save",
-    legacy_body = "This old save cannot distinguish an open selection from an already completed move. Which situation was saved? The board is preserved.",
-    legacy_open = "Roll still open",
-    legacy_consumed = "Move already played",
     bad_save_title = "Cannot load save",
     bad_save_body = "Invalid or already completed game. The stored save is preserved.",
 
@@ -116,10 +90,7 @@ ArcadiaNexus.RegisterLocale("LOA", "enUS", {
     btn_new_game    = "New Game",
     btn_new_game_ov = "New Game",
 
-    hint_start      = "|cffaaaaaa Choose settings and start a New Game.\n\nClick the dice to roll,\nthen click your piece to move.",
 
-    status_human    = "|cff%02x%02x%02xYou (%s)|r  %d/4",
-    status_ai       = "|cff%02x%02x%02xAI (%s)|r  %d/4  %s",
     status_roll     = "|cff00ff00Your turn – Roll!|r",
     status_pick     = "|cffffff00Choose a piece|r",
     status_ai_think = "|cffaaaaaa AI thinking...|r",
@@ -131,37 +102,20 @@ ArcadiaNexus.RegisterLocale("LOA", "enUS", {
     result_loss_title = "|cffff4444Defeat!|r",
     result_loss_sub   = "|cffaaaaaa The AI moved all pieces to the goal.|r",
 
-    box_options     = "Game Options",
     box_sounds      = "Sound",
     box_guide       = "Guide",
 
-    label_theme     = "Theme:",
-    label_color     = "Your faction:",
     faction_stormwind     = "Stormwind",
     faction_orgrimmar     = "Orgrimmar",
     faction_thunder_bluff = "Thunder Bluff",
     faction_ironforge     = "Ironforge",
-    color_blue      = "Stormwind",
-    color_red       = "Orgrimmar",
-    color_green     = "Thunder Bluff",
-    color_yellow    = "Ironforge",
-    label_preview   = "|cffaaaaaa Preview (You / AI):|r",
-    preview_you     = "|cffaaaaaaPlayer|r",
-    preview_ai      = "|cffaaaaaaAI|r",
-    preview_you_fmt = "|cff%02x%02x%02xYou (%s)|r",
-    preview_ai_fmt  = "|cff%02x%02x%02xAI (%s)|r",
 
     btn_start       = "Start Game",
-    btn_resume      = "Continue",
-    popup_start_title = "Start Game",
 
-    label_players   = "Mode:",
     players_1       = "You + 1 AI",
     players_2       = "You + 2 AI",
     players_3       = "You + 3 AI",
 
-    status_current  = "|cff%02x%02x%02x%s|r  %d/4  %s",
-    dice_result     = "|cffffd700Dice: %d|r",
 
     sound_enabled   = "Sounds enabled",
     sound_roll      = "Roll dice",
@@ -171,14 +125,13 @@ ArcadiaNexus.RegisterLocale("LOA", "enUS", {
     sound_win       = "Victory",
 
     guide_goal      = "|cffffff00Goal:|r Move all 4 pieces to the goal.",
-    guide_dice      = "|cffffff00Dice:|r Click the dice button.",
+    guide_dice      = "|cffffff00Dice:|r Click the wooden die when it glows.",
     guide_six       = "|cffffff00Rolling:|r No piece on the board: up to 3 rolls until a 6. Otherwise only 1 roll. A 6: roll again.",
-    guide_move      = "|cffffff00Move:|r Valid pieces glow yellow.",
+    guide_move      = "|cffffff00Move:|r Movable pieces wear a golden ring. Hover one and an arrow marks its destination; a red jagged arrow means you capture an opponent there.",
     guide_capture   = "|cffffff00Capture:|r Landing on an opponent sends them back to base (including the start square). Your own pieces are never captured and may stack.",
-    guide_safe      = "|cffffff00Stacking:|r Several pieces of the same color may share a square. They are offset left/right so you can click them separately.",
+    guide_safe      = "|cffffff00Stacking:|r Several pieces of the same color may share a square. They move closer together and can still be clicked one by one.",
     guide_home = "Home: exact number up to square 44, no landing on an occupied own home square. Jumping over is allowed. Four pieces on the four home squares win; the first AI win ends your game.",
     guide_ai        = "|cffffff00AI:|r Prefers captures, else leading piece.",
     guide_hint = "Order Red > Yellow > Green > Blue; the first participating color starts. Three complete slots retain dice, movement and turn transitions with remaining time. Faction and AI count stay fixed during the game.",
 
-    btn_reset       = "Reset",
 })

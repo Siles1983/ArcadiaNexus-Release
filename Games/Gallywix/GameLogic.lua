@@ -1,4 +1,5 @@
 -- Pure solo rules. Wheel geometry remains in Logic.lua.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = ArcadiaNexus
 A.GWX_GameLogic = {}
 local L = A.GWX_GameLogic

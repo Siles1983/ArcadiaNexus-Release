@@ -1,7 +1,8 @@
 -- Host-owned rules and compact public snapshots. No puzzle ID or hidden answer
 -- leaves _hostHidden. START carries seats only; SNAPSHOT carries the board.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
-A.GWX_Match={}
+A.GWX_Match={GAME_PROTO=2}
 local M=A.GWX_Match
 local L=A.GWX_GameLogic
 local categories={"all","characters","places","weapons","lore"}
@@ -171,7 +172,7 @@ function M.ApplyAction(pub,hid,action,value)
     return ok
 end
 function M.Options(engine)
-    return {gameId="GALLYWIX",gameProto=2,maxSeats=3,newPublic=M.Empty,
+    return {gameId="GALLYWIX",gameProto=M.GAME_PROTO,maxSeats=3,newPublic=M.Empty,
         packLobby=M.Pack,packPublic=M.Pack,unpackLobby=M.Unpack,unpackPublic=M.Unpack,
         privateForSeat=function() return nil end,canTryStart=M.Ready,
         assignSeats=function(node)

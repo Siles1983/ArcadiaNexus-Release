@@ -1,4 +1,5 @@
 -- Session-owned campaign lifecycle; renderer failures never prevent booking a result.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local E={state='IDLE',_revision=0}; A.SC_Engine=E
 local function L() return A.SC_Logic end

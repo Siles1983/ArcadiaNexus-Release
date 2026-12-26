@@ -196,7 +196,7 @@ end
 function Logic:ResetRound(gs)
     if gs.phase~="RESULT" or gs.chips2<50 then return false end
     gs.phase="BETTING"; gs.bet2=0; gs.betConfirmed=false; gs.settled=nil
-    gs.guess,gs.return2,gs.net2,gs.startChips2,gs.reason,gs.resultData=nil,nil,nil,nil,nil,nil,nil
+    gs.guess,gs.return2,gs.net2,gs.startChips2,gs.reason,gs.resultData=nil,nil,nil,nil,nil,nil
     gs.sequence={}; gs.cupAtSlot={}; self:SyncAmounts(gs); return true
 end
 function Logic:ValidateSave(gs)
@@ -207,7 +207,6 @@ function Logic:ValidateSave(gs)
     for _,key in ipairs({"roundNo","roundsPlayed","roundsWon","roundsLost"}) do if not self:IsUnits(gs[key]) then return false end end
     if gs.roundsPlayed~=gs.roundsWon+gs.roundsLost then return false end
     if gs.phase=="BETTING" then return gs.bet2<=gs.chips2 and gs.chips2>=50 and gs.roundNo==gs.roundsPlayed end
-    if gs.phase=="GAMEOVER" and gs.roundNo==0 then return gs.legacyCapital==true and gs.chips2<50 and gs.bet2==0 and gs.roundsPlayed==0 end
     if gs.phase~="RESULT" and gs.phase~="GAMEOVER" and gs.phase~="RESULT_PENDING"
         and gs.phase~="REVEAL" and gs.phase~="SHUFFLE" and gs.phase~="GUESSING" then return false end
     if gs.roundNo<1 or gs.bet2<50 or not self:IsUnits(gs.startChips2) or gs.startChips2<gs.bet2

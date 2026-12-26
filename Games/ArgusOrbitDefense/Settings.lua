@@ -14,13 +14,13 @@ S.Defaults = {
     difficulty          = "normal",
     gameMode            = "endless",
     soundEnabled        = true,
-    soundOnShoot        = true,    -- shoot_01.wav
-    soundOnExplode      = true,    -- player_destroy.wav (Meteore, Hunter, Schiff)
-    soundOnPowerUpBomb  = true,    -- powerup_bomb.wav
-    soundOnPowerUpLife  = true,    -- powerup_life.wav
-    soundOnPowerUpShield= true,    -- powerup_shield.wav
-    soundOnEngine       = true,    -- engine.wav (Spieler + Hunter)
-    soundOnLifeLost     = true,    -- player_destroy.wav
+    soundOnShoot        = true,    -- shoot_01.ogg
+    soundOnExplode      = true,    -- player_destroy.ogg (Meteore, Hunter, Schiff)
+    soundOnPowerUpBomb  = true,    -- powerup_bomb.ogg
+    soundOnPowerUpLife  = true,    -- powerup_life.ogg
+    soundOnPowerUpShield= true,    -- powerup_shield.ogg
+    soundOnEngine       = true,    -- engine.ogg (Spieler + Hunter)
+    soundOnLifeLost     = true,    -- player_destroy.ogg
     soundOnWaveClear    = true,    -- WoW-Fallback
     soundOnWin          = true,    -- WoW-Fallback
     soundOnLose         = true,    -- WoW-Fallback
@@ -71,18 +71,7 @@ end
 local function EnsureSaves(db)
     if not db.saves then db.saves = {} end
     if not db.activeSlot then db.activeSlot = 1 end
-    if not db.saves[1] and db.savedLevel then
-        db.saves[1] = {
-            level = db.savedLevel,
-            score = db.savedScore or 0,
-            lives = db.savedLives or 3,
-            diff  = db.savedDiff or "normal",
-            mode  = db.savedMode or "levels",
-            timestamp = time(),
-        }
-        db.savedLevel, db.savedScore, db.savedLives = nil, nil, nil
-        db.savedDiff, db.savedMode = nil, nil
-    end
+    -- Altformat savedLevel/… entfernt: die neue DB enthält keine Spielstände aus 1.2.x (Altformate Stufe A).
     return db.saves
 end
 
@@ -128,18 +117,22 @@ function S:SaveProgress(state,slot,phase)
     if save then self:SaveSlot(slot,save) end
 end
 function S:LoadProgress(slot) return ArcadiaNexus.AOD_Logic:Copy(self:LoadSlot(slot)) end
+--- Offenes Ergebnis sichern. true nur, wenn es wirklich abgelegt ist; ein fremder Wert bleibt unangetastet.
 function S:SavePending(data)
-    local db=GetDB(); db.pendingResults=db.pendingResults or {}
-    db.pendingResults[data.runId]=ArcadiaNexus.AOD_Logic:Copy(data)
+    local db=GetDB()
+    if db.pendingResults==nil then db.pendingResults={} end
+    if type(db.pendingResults)~="table" or type(data)~="table" or data.runId==nil then return false end
+    local ok,copy=pcall(function() return ArcadiaNexus.AOD_Logic:Copy(data) end)
+    if not ok or type(copy)~="table" then return false end
+    db.pendingResults[data.runId]=copy
+    return true
 end
 function S:ClearPending(id) local db=GetDB(); if db.pendingResults then db.pendingResults[id]=nil end end
 function S:GetPending() return GetDB().pendingResults or {} end
 function S:ApplyResult(data)
     local db=GetDB()
-    if not db.counterVersion then
-        db.legacyCounters={wins=db.wins or 0,losses=db.losses or 0,played=db.played or 0}
-        db.wins,db.losses,db.played=0,0,0; db.counterVersion=2
-    end
+    -- Früher: Altzähler nach legacyCounters (counterVersion). Die neue DB beginnt ohne Altzähler.
+    db.wins, db.losses, db.played = db.wins or 0, db.losses or 0, db.played or 0
     db.totalMeteors=(db.totalMeteors or 0)+(data.meteorDelta or 0)
     db.totalHunters=(db.totalHunters or 0)+(data.hunterDelta or 0)
     db.stagesCleared=(db.stagesCleared or 0)+(data.stagesDelta or 0)

@@ -1,3 +1,4 @@
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 A.GWX_Renderer = {}
 local R = A.GWX_Renderer
@@ -63,42 +64,9 @@ local function FieldLabel(index)
     return string.format("%02d - %s", index, type(value) == "number" and tostring(value) or Locale()[value])
 end
 
-function R:_CreateRotationDiagnostic()
-    -- Persistent, stationary overlay. Never parent it to the rotating texture.
-    local overlay = CreateFrame("Frame", nil, self._wheelPivot)
-    overlay:SetSize(CFG.wheel_size,CFG.wheel_size)
-    overlay:SetPoint("CENTER",self._wheelPivot,"CENTER",0,0)
-    overlay:SetFrameLevel((self._wheelPivot:GetFrameLevel() or 1) + 1)
-    overlay:EnableMouse(false)
-    self._rotationDiagnostic = overlay
-    self._referenceCircle = {}
-    -- Native UI lines: circle chords deviate by <0.03 UI px from the ideal
-    -- circle at this radius. No generated bitmap or texture resampling.
-    for i = 1, CFG.diagnostic_segments do
-        local first = (i - 1) * 2 * math.pi / CFG.diagnostic_segments
-        local last = i * 2 * math.pi / CFG.diagnostic_segments
-        local line = overlay:CreateLine(nil, "OVERLAY")
-        line:SetColorTexture(0, 1, 1, 0.95)
-        line:SetThickness(1)
-        local radius=CFG.diagnostic_radius_ratio*CFG.wheel_size
-        line:SetStartPoint("CENTER", overlay, radius * math.cos(first), radius * math.sin(first))
-        line:SetEndPoint("CENTER", overlay, radius * math.cos(last), radius * math.sin(last))
-        self._referenceCircle[i] = line
-    end
-    self._referenceCross = {}
-    for i = 1, 2 do
-        local arm = overlay:CreateTexture(nil, "OVERLAY")
-        arm:SetColorTexture(1, 0.15, 0.8, 0.95)
-        arm:SetSize(i == 1 and CFG.diagnostic_cross_size or 1, i == 2 and CFG.diagnostic_cross_size or 1)
-        arm:SetPoint("CENTER", overlay, "CENTER", 0, 0)
-        self._referenceCross[i] = arm
-    end
-    overlay:Hide()
-end
-
 function R:Init()
     if self.frame then return end
-    local panel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel and _G.ArcadiaNexusUI.GetGamesPanel()
+    local panel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not panel then return end
     local UI = A.UI
     local v = UI.CreateGameViewport(panel, { outerName = "ArcadiaNexus_GWX_Container" })
@@ -127,16 +95,24 @@ function R:Init()
     self._keyFrame = CreateFrame("Frame", nil, self._canvas)
     self._keyFrame:SetAllPoints(self._canvas)
     self._keyFrame:EnableKeyboard(true)
-    self._keyFrame:SetPropagateKeyboardInput(true)
+    ArcadiaNexus.UI.SetKeyPropagation(self._keyFrame, true)
     self._keyFrame:SetScript("OnKeyDown", function(frame, key)
-        local handled = R:HandleKey(key)
+        -- Dev-Tasten (F8) übernimmt nur ein angemeldetes Dev-Addon (PLAN_DEVMODE Schritt 7).
+        local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+        if not focus and A.DevKey and A.DevKey(GAME_ID, key) then
+            if not (InCombatLockdown and InCombatLockdown()) then ArcadiaNexus.UI.SetKeyPropagation(frame, false) end
+            return
+        end
+        -- Offener Dialog (Ergebnis, Rückfrage): Spieltasten ruhen (PLAN_AUDIT_2026-11-22, G-07; UIHelpers.lua).
+        local UI = ArcadiaNexus.UI
+        local handled = not (UI.IsInputOverlayOpen and UI.IsInputOverlayOpen()) and R:HandleKey(key)
         if not (InCombatLockdown and InCombatLockdown()) then
-            frame:SetPropagateKeyboardInput(not handled)
+            ArcadiaNexus.UI.SetKeyPropagation(frame, not handled)
         end
     end)
     self._keyFrame:SetScript("OnKeyUp", function(frame,key)
         if R._heldKeys then R._heldKeys[key]=nil end
-        if not (InCombatLockdown and InCombatLockdown()) then frame:SetPropagateKeyboardInput(not R:CapturesKey(key)) end
+        if not (InCombatLockdown and InCombatLockdown()) then ArcadiaNexus.UI.SetKeyPropagation(frame, not R:CapturesKey(key)) end
     end)
     -- Approved trade-prince logo; wheel layers belong to gameplay only.
     self.logo = UI.CreateGameLogo(self._canvas, LOGO_ASSET, {
@@ -162,28 +138,9 @@ function R:Init()
         "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     self._factionMask:SetAllPoints(self._factionSymbol)
     self._factionSymbol:AddMaskTexture(self._factionMask)
+    -- Diagnose-Vorgaben (Zustand im Spiel; Panel, Referenzkreis und F8 im Dev-Addon, PLAN_DEVMODE Schritt 7).
     self._factionPreview = "auto"
-    self._factionPreviewHolder = CreateFrame("Frame", nil, self._canvas)
-    self._factionPreviewHolder:SetSize(CFG.faction_preview_w, CFG.faction_preview_h)
-    self._factionPreviewHolder:SetPoint("BOTTOMLEFT", self._canvas, "BOTTOMLEFT",
-        CFG.faction_preview_x, CFG.faction_preview_y)
-    self._factionPreviewHolder:SetFrameLevel((self._canvas:GetFrameLevel() or 1)+40)
-    self._factionPreviewDropdown = UI.CreateSimpleDropdown(self._factionPreviewHolder, 0, 0,
-        CFG.faction_preview_w, Locale().faction_preview, {
-            {key = "auto", label = Locale().faction_auto},
-            {key = "Alliance", label = Locale().faction_alliance},
-            {key = "Horde", label = Locale().faction_horde},
-            {key = "Neutral", label = Locale().faction_neutral},
-        }, function() return R._factionPreview end,
-        function(key) R:SetFactionPreview(key) end)
     self._presenterPreview="auto"
-    self._presenterPreviewDropdown=UI.CreateSimpleDropdown(self._factionPreviewHolder,0,52,
-        CFG.faction_preview_w,Locale().presenter_preview,{
-            {key="auto",label=Locale().faction_auto},
-            {key="Jaina",label=Locale().presenter_jaina},
-            {key="Sylvanas",label=Locale().presenter_sylvanas},
-        },function() return R._presenterPreview end,function(key) R:SetPresenterPreview(key) end)
-    self:_CreateRotationDiagnostic()
     -- Separate stationary pointer, never included in the rotating texture.
     self.pointer = self._wheelPivot:CreateTexture(nil, "OVERLAY", nil, 7)
     self.pointer:SetTexture(POINTER_ASSET, "CLAMP", "CLAMP")
@@ -203,22 +160,7 @@ function R:Init()
     anchor:SetSize(CFG.dd_w, CFG.btn_h)
     anchor:SetPoint("CENTER", bar.frame, "CENTER", bar.segX[1], bar.y.dropdownOfs)
     self.selection = "random"
-    local options = { { key = "random", label = Locale().random } }
-    for i = 1, #A.GWX_Logic.fields do options[#options + 1] = { key = i, label = FieldLabel(i) } end
-    self._debugFieldDropdown = UI.CreateSimpleDropdown(self._factionPreviewHolder, 0, 104, CFG.faction_preview_w, Locale().debug_field, options,
-        function() return R.selection end,
-        function(key) R.selection = key end)
     self._interventionPreview,self._interventionTarget="auto","random"
-    self._interventionDropdown=UI.CreateSimpleDropdown(self._factionPreviewHolder,0,156,CFG.faction_preview_w,
-        Locale().debug_gallywix,{
-            {key="auto",label=Locale().debug_auto},{key="off",label=Locale().debug_off},{key="force",label=Locale().debug_force},
-        },function() return R._interventionPreview end,function(key)
-            if IsDevMode() and R._diagnosticEnabled and (key=="auto" or key=="off" or key=="force") then R._interventionPreview=key end
-        end)
-    self._interventionTargetDropdown=UI.CreateSimpleDropdown(self._factionPreviewHolder,0,208,CFG.faction_preview_w,
-        Locale().debug_gallywix_target,options,function() return R._interventionTarget end,function(key)
-            if IsDevMode() and R._diagnosticEnabled and (key=="random" or A.GWX_Logic:IsValidIndex(key)) then R._interventionTarget=key end
-        end)
     self.category = "all"
     local categories = {}
     for _, key in ipairs(A.GWX_Words.categories) do categories[#categories+1]={key=key,label=Locale()["category_"..key]} end
@@ -246,14 +188,9 @@ function R:Init()
         canContinue=function(save) return A.GWX_Engine:CanContinue(save) end,
         onNewGame=function(slot) A.GWX_Engine:StartGame({slot=slot}) end,
         onContinue=function(slot) A.GWX_Engine:StartGame({slot=slot,resume=true}) end,
-        onCancel=function() R:EnterIdleState() end,
     })
     self:_CreateGameUI()
     self:_CreateGallywix()
-    self._gallywixDebugText=self._factionPreviewHolder:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
-    self._gallywixDebugText:SetPoint("TOPLEFT",self._factionPreviewHolder,"TOPLEFT",0,-264)
-    self._gallywixDebugText:SetSize(CFG.faction_preview_w,56)
-    self._gallywixDebugText:SetJustifyH("LEFT")
     self:RefreshGallywixStatus()
     self.frame:SetScript("OnSizeChanged", function() R:FitPlayfield() end)
     self:FitPlayfield()
@@ -261,33 +198,66 @@ function R:Init()
     self:EnterIdleState()
 end
 
+-- ── Diagnose-Vorgaben (PLAN_DEVMODE Schritt 7) ───────────────────────────────────────────
+-- Die Bedienung (F8, Panel mit Auswahllisten, Referenzkreis) liegt im Dev-Addon
+-- (ArcadiaNexusEditors/Dev/GallywixPanel.lua). Im Spiel bleiben nur Zustand und Einstiegspunkte, jeweils mit
+-- IsDevMode-Schranke; jede Vorgabe macht die Partie zur Testpartie (s.unranked: keine Bestenliste, 0 XP).
+-- Ohne Dev-Addon ist die Diagnose immer aus und alle Vorgaben stehen auf auto/random.
 function R:SetDiagnosticEnabled(enabled)
     if A.GWX_Engine.mode and A.GWX_Engine.mode~="hotseat" then enabled=false end
     self._diagnosticEnabled = enabled and true or false
-    local debugShown = IsDevMode() and self._diagnosticEnabled
-    if debugShown then self._factionPreviewHolder:Show() else self._factionPreviewHolder:Hide() end
-    if not debugShown then
+    if not (IsDevMode() and self._diagnosticEnabled) then
         self._factionPreview = "auto"
-        self._factionPreviewDropdown:RefreshDisplay()
         self._presenterPreview="auto"
-        self._presenterPreviewDropdown:RefreshDisplay()
         self.selection = "random"
-        self._debugFieldDropdown:RefreshDisplay()
         self._interventionPreview,self._interventionTarget="auto","random"
-        self._interventionDropdown:RefreshDisplay(); self._interventionTargetDropdown:RefreshDisplay()
     end
     self:RefreshFactionSymbol()
     self:_RefreshPresenter()
-    if IsDevMode() and self._diagnosticEnabled and self._wheelPresented then
-        self._rotationDiagnostic:Show()
-    else
-        self._rotationDiagnostic:Hide()
-    end
+end
+
+function R:SetTestField(key)
+    if not (IsDevMode() and self._diagnosticEnabled) then return end
+    if key~="random" and not A.GWX_Logic:IsValidIndex(key) then return end
+    self.selection=key
+end
+
+function R:SetInterventionPreview(key)
+    if IsDevMode() and self._diagnosticEnabled and (key=="auto" or key=="off" or key=="force") then self._interventionPreview=key end
+end
+
+function R:SetInterventionTarget(key)
+    if IsDevMode() and self._diagnosticEnabled and (key=="random" or A.GWX_Logic:IsValidIndex(key)) then self._interventionTarget=key end
 end
 
 function R:GetInterventionPreview()
     if IsDevMode() and self._diagnosticEnabled then return self._interventionPreview,self._interventionTarget end
     return "auto","random"
+end
+
+--- Feste, nur lesende Sicht für das Dev-Panel und den Referenzkreis (PLAN_DEVMODE Schritt 7).
+--- { canvas, wheel = Rad-Frame (dreht nicht), scale, presented, diagnostic, choice, size, radius, segments, crossSize,
+---   holder = { w, h, x, y }, fields = { [i] = Label }, values = { faction, presenter, testField, intervention,
+---   interventionTarget }, status = { model, sound, dance } }. Jeder Aufruf liefert neue Tabellen.
+function R:DevView()
+    if not self._canvas or not self._wheelPivot then return nil end
+    local E, s = A.GWX_Engine, A.GWX_Engine.gameState
+    local fields = {}
+    for i = 1, #A.GWX_Logic.fields do fields[i] = FieldLabel(i) end
+    local choice = s ~= nil and E.state ~= "FINISHED" and s.active == (s.localSeat or 1) and s.phase == "CHOICE"
+    return {
+        canvas = self._canvas, wheel = self._wheelPivot,
+        scale = (self._wheelSize or CFG.wheel_size) / CFG.wheel_size,
+        presented = self._wheelPresented == true, diagnostic = self._diagnosticEnabled == true, choice = choice,
+        size = CFG.wheel_size, radius = CFG.diagnostic_radius_ratio * CFG.wheel_size, segments = CFG.diagnostic_segments,
+        crossSize = CFG.diagnostic_cross_size,
+        holder = { w = CFG.faction_preview_w, h = CFG.faction_preview_h, x = CFG.faction_preview_x, y = CFG.faction_preview_y },
+        fields = fields,
+        values = { faction = self._factionPreview, presenter = self._presenterPreview, testField = self.selection,
+            intervention = self._interventionPreview, interventionTarget = self._interventionTarget },
+        status = { model = self._gallywixModelStatus or "waiting", sound = self._gallywixSoundStatus or "waiting",
+            dance = self._gallywixDanceID },
+    }
 end
 
 function R:SetFactionPreview(key)
@@ -463,12 +433,11 @@ function R:_CreateBorder()
     self._borderFrame,self._borderTex=frame,texture
 end
 function R:CapturesKey(key)
-    if key=="F8" and IsDevMode() then return true end
     local E=A.GWX_Engine
     local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
     if focus then return false end
     return E.state=="PLAYING" and E.gameState~=nil and A.GameSession:IsSession(E,E._sessionId)
-        and (key:match("^[A-Z]$") or key=="SPACE" or key=="ENTER" or key=="TAB"
+        and (key:match("^[A-Z]$") or key=="SPACE" or key=="TAB"   -- Enter bleibt beim Chat (W-1)
             or key=="UP" or key=="DOWN" or key=="LEFT" or key=="RIGHT") and true or false
 end
 function R:HandleKey(key)
@@ -476,12 +445,10 @@ function R:HandleKey(key)
     self._heldKeys=self._heldKeys or {}
     if self._heldKeys[key] then return true end
     self._heldKeys[key]=true
-    if key=="F8" then self:SetDiagnosticEnabled(not self._diagnosticEnabled); return true end
     local E,s=A.GWX_Engine,A.GWX_Engine.gameState
     if key=="SPACE" then self:PrimaryAction()
-    elseif key=="ENTER" and s.phase=="ROUND_END" then E:NextRound()
     elseif s.active==(s.localSeat or 1) then
-        if (key=="ENTER" or key=="TAB") and s.phase=="CHOICE" then self.solutionInput:SetFocus()
+        if key=="TAB" and s.phase=="CHOICE" then self.solutionInput:SetFocus()
         elseif key=="V" and s.phase=="CHOICE" then E:BuyVowel()
         elseif key:match("^[A-Z]$") then E:GuessLetter(key) end
     end
@@ -491,7 +458,7 @@ function R:RefreshKeyboardCapture()
     if not self._keyFrame then return end
     local focused=self.solutionInput and self.solutionInput:HasFocus()
     self._keyFrame:EnableKeyboard(not self._hidden and not focused)
-    if not (InCombatLockdown and InCombatLockdown()) then self._keyFrame:SetPropagateKeyboardInput(true) end
+    if not (InCombatLockdown and InCombatLockdown()) then ArcadiaNexus.UI.SetKeyPropagation(self._keyFrame, true) end
 end
 function R:_SetWheelPose(size,x,y)
     self._wheelSize,self._wheelX,self._wheelY=size,x,y
@@ -504,7 +471,6 @@ function R:_SetWheelPose(size,x,y)
     self.pointer:ClearAllPoints()
     self.pointer:SetPoint("BOTTOM",self._wheelPivot,"TOP",CFG.pointer_x*factor,
         size*(CFG.pointer_tip_y_ratio-CFG.pointer_size_ratio*(1-CFG.pointer_tip_v)))
-    if self._rotationDiagnostic then self._rotationDiagnostic:SetScale(factor) end
     self:_PositionFactionSymbol(self._visualRotation or 0)
 end
 function R:BeginWheelMotion(mode)
@@ -642,14 +608,8 @@ function R:_CreatePresenter()
     self._presenterName=Text(self._gameUI,"GameFontNormalSmall",CFG.presenter_name_x,CFG.presenter_name_y,CFG.presenter_name_w)
     self._presenterName:SetScale(CFG.presenter_name_scale)
 end
-function R:RefreshGallywixStatus()
-    if not self._gallywixDebugText then return end
-    local L=Locale()
-    self._gallywixDebugText:SetText(string.format(L.debug_gallywix_status,
-        L["gallywix_model_"..(self._gallywixModelStatus or "waiting")],
-        L["gallywix_sound_"..(self._gallywixSoundStatus or "waiting")],
-        self._gallywixDanceID and tostring(self._gallywixDanceID) or "-"))
-end
+-- Meldepunkt: Modell-, Ton- oder Animationsstatus hat sich geändert. Die Anzeige liegt im Dev-Addon (liest DevView).
+function R:RefreshGallywixStatus() end
 function R:_CreateGallywix()
     if self._gallywixScene then return end
     -- A single character uses PlayerModel's native display camera. Load only
@@ -849,8 +809,6 @@ function R:RenderGame(s)
     local seat=s.localSeat or 1
     local choice=not terminal and s.active==seat and s.phase=="CHOICE"
     local roundEnd=not terminal and s.phase=="ROUND_END"
-    self._debugFieldDropdown:SetEnabled(choice)
-    self._interventionDropdown:SetEnabled(choice); self._interventionTargetDropdown:SetEnabled(choice)
     self.spinButton:SetEnabled(choice or roundEnd)
     self.spinButton:SetLabel(roundEnd and L.btn_next or s.phase=="SPINNING" and L.btn_spinning or L.btn_spin)
     self.hudText:SetText(string.format(L.hud_round,s.round,rules.ROUND_COUNT,self:PlayerName(s.active)) .. (s.unranked and "  |  "..L.unranked or ""))
@@ -903,8 +861,25 @@ function R:ShowResult(s,result,data)
         end,onExit=function() A.GWX_Engine:StopGame() end})
 end
 
-A.RegisterGame({
+--- Buchung gescheitert (G-18): „Erneut versuchen“ bucht dasselbe Ergebnis nach; „Beenden“ sichert, das Fortsetzen
+--- des Spielstands bucht dann nach.
+function R:ShowPending(s,data)
+    local loc=Locale()
+    A.UI.ShowArcadeResult(self._canvas,{gameId=GAME_ID,title=loc.msg_pending,result="LOSS",xp=0,hideHighscore=true,L=loc,
+        isCurrent=function()
+            local E=A.GWX_Engine
+            return E.gameState==s and E.state=="FINISHED" and not E._resultEmitted and E._terminalData==data
+        end,
+        onRetry=function() A.GWX_Engine:FinishGame() end,
+        onExit=function() A.GWX_Engine:StopGame() end})
+end
+
+-- Abschluss-Verhalten für Core/GameRegistry.lua (Phase 2.7).
+local LIFECYCLE = {
+    leave = "SaveAndPause",
+}
+A.RegisterGame({ save = { slots = 3 }, lifecycle = LIFECYCLE,
     id = GAME_ID, label = "Gallywix - Wheel of Fortune", category = "WORT",
     renderer = "GWX_Renderer", engine = "GWX_Engine", container = "_gwxContainer",
-    logo = LOGO_ASSET, xp = 12, matchSeats = 3,
+    logo = LOGO_ASSET, xp = 12, matchSeats = 3, matchProto = A.GWX_Match.GAME_PROTO,
 })

@@ -11,6 +11,7 @@
     Box 4 (unten rechts)– Titel-Katalog (Auswahl, Header-Sichtbarkeit)
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local Stats = {}
 ArcadiaNexus.StatsUI = Stats
 
@@ -41,6 +42,8 @@ local BOX_W    = math.floor((AVAIL_W - GAP) / 2) - 20
 local BOX_H    = math.floor((AVAIL_H - GAP - HERO_H - HERO_GAP) / 2)
 local PAD      = 8
 local GRID_W   = BOX_W * 2 + GAP
+-- Rechts im Kopf: Umschalter „Übersicht | Verlauf“ (Stats_History.lua), Gold und Login-Serie.
+local HERO_RIGHT_W = 290
 local CONTENT_TOP = 32
 local CONTENT_BOTTOM = 8
 -- Wasserzeichen in der Spielstatistik: Quadrat, kürzere Kante der Box ~244.
@@ -50,29 +53,6 @@ local BOX2_WM_ALPHA = 0.18
 -- ============================================================
 -- BERECHNUNGS-HELPER
 -- ============================================================
-function Stats:GetFavoriteGame()
-    local SM = ArcadiaNexus.ScoreManager
-    if SM and SM.GetRankedGames then
-        local top = SM:GetRankedGames()[1]
-        if top then return top.gameId, top.plays end
-        return nil, 0
-    end
-    local SS = ArcadiaNexus.StatsStore
-    local lb = SS and SS.GetLeaderboard()
-    if not lb then return nil, 0 end
-    local best, bestCount = nil, 0
-    for gameId, diffs in pairs(lb) do
-        local total = 0
-        for _, entry in pairs(diffs) do
-            total = total + (entry.wins   or 0)
-                          + (entry.losses or 0)
-                          + (entry.draws  or 0)
-        end
-        if total > bestCount then bestCount = total; best = gameId end
-    end
-    return best, bestCount
-end
-
 function Stats:GetCategoryLabel(catId)
     local L = ArcadiaNexus.GetLocaleTable("UI")
     local CR = ArcadiaNexus.CategoryRegistry
@@ -125,11 +105,18 @@ function Stats:GetHighestScoreEver(lb)
         lb = SS and SS.GetLeaderboard()
     end
     if not lb then return 0, nil, nil end
+    -- Nur Werte, die die Bestenliste als Top 3 zeigt (keine historischen Highscores,
+    -- PLAN_HISTORISCHE_HIGHSCORES), und keine entfernten Spiele.
+    local LR, RC = ArcadiaNexus.LeaderboardRegistry, ArcadiaNexus.RetiredContent
     local best, bestGame, bestDiff = 0, nil, nil
     for gameId, diffs in pairs(lb) do
-        for diff, entry in pairs(diffs) do
-            for _, hs in ipairs(entry.highscores or {}) do
-                if hs > best then best = hs; bestGame = gameId; bestDiff = diff end
+        if not (RC and RC:IsGame(gameId)) then
+            for diff, entry in pairs(diffs) do
+                if not (LR and LR.ShowsHighscores) or LR.ShowsHighscores(gameId, diff) then
+                    for _, hs in ipairs(entry.highscores or {}) do
+                        if hs > best then best = hs; bestGame = gameId; bestDiff = diff end
+                    end
+                end
             end
         end
     end
@@ -144,19 +131,8 @@ function Stats:GetWinRate()
 end
 
 function Stats:GetAchievementCount()
-    local AS = ArcadiaNexus.AchievementStore
-    local unlockedMap = AS and AS.GetUnlocked() or {}
-    local unlocked = 0
-    for _ in pairs(unlockedMap) do unlocked = unlocked + 1 end
-    -- BUG-FIX: Gruppen nutzen .tiers, nicht .achievements
-    local total = 0
-    local AD = ArcadiaNexus.AchievementData
-    if AD then
-        for _, g in ipairs(AD) do
-            total = total + #(g.tiers or {})
-        end
-    end
-    return unlocked, total
+    -- Dieselbe Zählung wie Erfolgsseite und Seitenleiste, ohne Heldentaten (Audit 1.3.0, N-055).
+    return ArcadiaNexus.AchievementManager:GetOverallCounts()
 end
 
 function Stats:GetGameLabel(gameId)
@@ -167,9 +143,21 @@ function Stats:GetGameLabel(gameId)
     return gameId or "–"
 end
 
-function Stats:GetDiffLabel(diff)
+--- Anzeigename einer Variante. Mit gameId wie in der Bestenliste: labelKey aus dem Schema des Spiels,
+--- zuerst in dessen Locale, dann in der UI-Locale (z. B. Pinball-Tisch "darkmoon_midway" → "Darkmoon Midway").
+function Stats:GetDiffLabel(diff, gameId)
     local L = ArcadiaNexus.GetLocaleTable("UI")
     if not diff then return "–" end
+    local LR = ArcadiaNexus.LeaderboardRegistry
+    if gameId and LR and LR.GetSchema and LR.GetSchema(gameId) then
+        for _, d in ipairs(LR.GetDifficulties(gameId)) do
+            if d.id == diff and d.labelKey then
+                local text = ArcadiaNexus.LocaleText and ArcadiaNexus.LocaleText(gameId, d.labelKey)
+                    or L[d.labelKey]
+                if text and text ~= "" and text ~= ("[" .. d.labelKey .. "]") then return text end
+            end
+        end
+    end
     local d = diff:lower()
     if     d == "easy"   then return L["lb_diff_easy"]    or "Einfach"
     elseif d == "normal" then return L["lb_diff_normal"]  or "Normal"
@@ -257,10 +245,11 @@ end
 function Stats:BuildPanel(parent)
     if self._panel then return self._panel end
 
-    local p = CreateFrame("Frame", "NexusStatsPanel", parent, "BackdropTemplate")
+    local p = CreateFrame("Frame", "ArcadiaNexus_StatsPanel", parent, "BackdropTemplate")
     p:SetAllPoints(parent)
     p:Hide()
     self._panel = p
+    ArcadiaNexus.UI.CreateHubBackground(p)
 
     -- Subframes für die 4 Boxen (werden in _Rebuild befüllt)
     self._box1Content = nil
@@ -271,16 +260,18 @@ function Stats:BuildPanel(parent)
     -- Identitätskopf + Boxen einmalig aufbauen (Struktur ist statisch)
     self:_BuildHero(p)
     self:_BuildBoxes(p)
+    -- Umschalter „Übersicht | Verlauf“ (Stats_History.lua, lädt nach dem Settings-Baukasten)
+    if self._BuildHistoryView then self:_BuildHistoryView(p) end
 
     -- Auf relevante Events reagieren
-    ArcadiaNexus.Engine:On("XP_UPDATED",     function() if p:IsShown() then pcall(function() Stats:_Rebuild() end) end end)
-    ArcadiaNexus.Engine:On("GOLD_UPDATED",   function() if p:IsShown() then pcall(function() Stats:_Rebuild() end) end end)
-    ArcadiaNexus.Engine:On("STREAK_UPDATED", function() if p:IsShown() then pcall(function() Stats:_Rebuild() end) end end)
-    ArcadiaNexus.Engine:On("GAME_RESULT",    function() if p:IsShown() then pcall(function() Stats:_Rebuild() end) end end)
-    ArcadiaNexus.Engine:On("CHALLENGE_PROGRESS", function() if p:IsShown() then pcall(function() Stats:_Rebuild() end) end end)
-    ArcadiaNexus.Engine:On("CHALLENGE_COMPLETE", function() if p:IsShown() then pcall(function() Stats:_Rebuild() end) end end)
-    ArcadiaNexus.Engine:On("ACHIEVEMENT_UNLOCKED", function() if p:IsShown() then pcall(function() Stats:_Rebuild() end) end end)
-    ArcadiaNexus.Engine:On("ACHIEVEMENTS_REGISTERED", function() if p:IsShown() then pcall(function() Stats:_Rebuild() end) end end)
+    ArcadiaNexus.Engine:On("XP_UPDATED",     function() if p:IsShown() then ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end) end end)
+    ArcadiaNexus.Engine:On("GOLD_UPDATED",   function() if p:IsShown() then ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end) end end)
+    ArcadiaNexus.Engine:On("STREAK_UPDATED", function() if p:IsShown() then ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end) end end)
+    ArcadiaNexus.Engine:On("GAME_RESULT",    function() if p:IsShown() then ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end) end end)
+    ArcadiaNexus.Engine:On("CHALLENGE_PROGRESS", function() if p:IsShown() then ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end) end end)
+    ArcadiaNexus.Engine:On("CHALLENGE_COMPLETE", function() if p:IsShown() then ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end) end end)
+    ArcadiaNexus.Engine:On("ACHIEVEMENT_UNLOCKED", function() if p:IsShown() then ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end) end end)
+    ArcadiaNexus.Engine:On("ACHIEVEMENTS_REGISTERED", function() if p:IsShown() then ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end) end end)
 
     return p
 end
@@ -331,14 +322,14 @@ function Stats:_BuildHero(p)
 
     local nameFS = hero:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     nameFS:SetPoint("TOPLEFT", portBox, "TOPRIGHT", 12, -2)
-    nameFS:SetWidth(GRID_W - 68 - 24 - 210)
+    nameFS:SetWidth(GRID_W - 68 - 24 - HERO_RIGHT_W)
     nameFS:SetJustifyH("LEFT")
     nameFS:SetWordWrap(false)
     self._heroNameFS = nameFS
 
     local titleFS = hero:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     titleFS:SetPoint("TOPLEFT", nameFS, "BOTTOMLEFT", 0, -3)
-    titleFS:SetWidth(GRID_W - 68 - 24 - 210)
+    titleFS:SetWidth(GRID_W - 68 - 24 - HERO_RIGHT_W)
     titleFS:SetTextColor(1.00, 0.82, 0.00)
     titleFS:SetJustifyH("LEFT")
     titleFS:SetWordWrap(false)
@@ -496,7 +487,7 @@ function Stats:_BuildBoxes(p)
         help:SetScript("OnEnter", function(self)
             if GameTooltip then
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetText((GetLocale and GetLocale() == "deDE") and "Profilhilfe öffnen" or "Open profile help")
+                GameTooltip:SetText(L["stats_profile_help"] or "")
                 GameTooltip:Show()
             end
         end)
@@ -683,14 +674,14 @@ function Stats:_OpenGame(gameId)
         open(gameId)
         return
     end
-    if NexusTabs and NexusTabs.SetActive then
-        NexusTabs.SetActive("GAMES")
+    if ArcadiaNexus.UI.Tabs and ArcadiaNexus.UI.Tabs.SetActive then
+        ArcadiaNexus.UI.Tabs.SetActive("GAMES")
     end
 end
 
 function Stats:_OpenAchievements()
-    if NexusTabs and NexusTabs.SetActive then
-        NexusTabs.SetActive("ACHIEVEMENTS")
+    if ArcadiaNexus.UI.Tabs and ArcadiaNexus.UI.Tabs.SetActive then
+        ArcadiaNexus.UI.Tabs.SetActive("ACHIEVEMENTS")
     end
 end
 
@@ -703,7 +694,7 @@ function Stats:_BindRowClick(row, onClick, tooltipTitle, tooltipText)
     row:EnableMouse(true)
     if hasClick then
         row:SetScript("OnClick", function()
-            pcall(onClick)
+            ArcadiaNexus.SafeCall("Stats", onClick)
         end)
     else
         row:SetScript("OnClick", nil)
@@ -920,7 +911,7 @@ function Stats:_Rebuild()
 
         if hsVal > 0 then
             local hsLabel = (self:GetGameLabel(hsGame) or "?")
-                .. (hsDiff and ("  ·  " .. self:GetDiffLabel(hsDiff)) or "")
+                .. (hsDiff and ("  ·  " .. self:GetDiffLabel(hsDiff, hsGame)) or "")
             y = self:_Row(newC, y, L["stats_top_score"] or "Höchster Score:",
                 tostring(hsVal) .. "  |cff888888(" .. hsLabel .. ")|r",
                 false, {
@@ -1058,7 +1049,7 @@ function Stats:_BuildBox4Chrome()
             PS.SetTitleVisible(val)
         end
         if ArcadiaNexus.UI and ArcadiaNexus.UI.UpdateBadge then
-            pcall(ArcadiaNexus.UI.UpdateBadge)
+            ArcadiaNexus.SafeCall("Stats", ArcadiaNexus.UI.UpdateBadge)
         end
     end)
     self._titleCB = cb
@@ -1071,10 +1062,10 @@ function Stats:_SelectTitle(key)
     end
     local vis = Profile().titleVisible ~= false
     if vis and ArcadiaNexus.UI and ArcadiaNexus.UI.UpdateBadge then
-        pcall(ArcadiaNexus.UI.UpdateBadge)
+        ArcadiaNexus.SafeCall("Stats", ArcadiaNexus.UI.UpdateBadge)
     end
     if self._panel and self._panel:IsShown() then
-        pcall(function() Stats:_Rebuild() end)
+        ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end)
     end
 end
 
@@ -1140,14 +1131,14 @@ end
 -- ============================================================
 function Stats:Refresh()
     if self._panel and self._panel:IsShown() then
-        pcall(function() self:_Rebuild() end)
+        ArcadiaNexus.SafeCall("Stats", function() self:_Rebuild() end)
     end
 end
 
 function Stats:Show()
     if self._panel then
         self._panel:Show()
-        pcall(function() self:_Rebuild() end)
+        ArcadiaNexus.SafeCall("Stats", function() self:_Rebuild() end)
     end
 end
 

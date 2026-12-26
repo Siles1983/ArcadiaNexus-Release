@@ -1,4 +1,5 @@
 -- Sudoku session, durable input and transactional completion.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local E={state="IDLE"}; A.SDK_Engine=E
 local function StopFeedbackSound()

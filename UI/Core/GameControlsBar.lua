@@ -3,12 +3,19 @@
     Shared bottom control-bar shell for game renderers.
 
     Footer of the content/games panel. Chrome is sliced from the same
-    UI-Tooltip-Border atlas NexusContentPanel uses (Backdrop 8-slice UVs),
+    UI-Tooltip-Border atlas ArcadiaNexus_ContentPanel uses (Backdrop 8-slice UVs),
     vertex-tinted with the same gold. Not the T/L mask files (opaque black)
     and not a Backdrop 9-slice mini-frame.
     Games place widgets on bar.frame. No game rules, no OnClick.
+
+    Fokusmodus (docs/rebuild/PLAN_FOKUSMODUS_FEINSCHLIFF.md, Schritt 2): Jede Leiste meldet sich an ihrem
+    Container an. SetFocusBlend(container, t) blendet Schiene und Pfosten mit 1 - t aus und einen eigenen
+    geschlossenen Rahmen (Dock) mit t ein; t = 0 ist die normale Darstellung.
+    Schritt 3: SetFocusDim(container, a) dimmt die ganze Leiste (samt Dock); IsMouseOver/IsMenuOpen melden,
+    ob sie gerade gebraucht wird. Bedienelemente bleiben auch gedimmt klickbar.
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.UI = ArcadiaNexus.UI or {}
 local UI = ArcadiaNexus.UI
 
@@ -58,6 +65,7 @@ local LAYOUTS = {
 UI.GameControlsBar = {
     LAYOUTS = LAYOUTS,
 }
+local GCB = UI.GameControlsBar
 
 function UI.GameControlsBar.Height()
     return BarH()
@@ -127,6 +135,90 @@ local function RefreshEdgeUVs(cf)
             ApplyLeftUVs(cf._posts[i], ry)
         end
     end
+end
+
+-- Dock: dunkler Hintergrund + geschlossener Goldrahmen, gleiche Ebene wie die Leiste (Bedienelemente liegen darüber).
+local function CreateDock(cf)
+    local cfg = ControlsLayout()
+    local d = cfg.dock or {}
+    local dock = CreateFrame("Frame", nil, cf, "BackdropTemplate")
+    dock:SetAllPoints(cf)
+    dock:SetFrameLevel(cf:GetFrameLevel() or 1)
+    local inset = d.inset or 4
+    dock:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = cfg.texEdge,
+        tile     = true, tileEdge = true, edgeSize = d.edgeSize or cfg.edgeSize,
+        insets   = { left = inset, right = inset, top = inset, bottom = inset },
+    })
+    local bg, c = d.bg or { 0, 0, 0, 0.75 }, cfg.gold
+    dock:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
+    dock:SetBackdropBorderColor(c[1], c[2], c[3], c[4] or 1)
+    if dock.EnableMouse then dock:EnableMouse(false) end
+    dock:SetAlpha(0)
+    dock:Hide()
+    return dock
+end
+
+local function ApplyBlend(cf, t)
+    local rest = 1 - t
+    if cf._rail then cf._rail:SetAlpha(rest) end
+    for i = 1, #(cf._posts or {}) do cf._posts[i]:SetAlpha(rest) end
+    local dock = cf._dock
+    if dock then
+        dock:SetAlpha(t)
+        if t > 0 then dock:Show() else dock:Hide() end
+    end
+end
+
+--- Leisten eines Spielcontainers (Reihenfolge der Erzeugung). Leere Liste, wenn keine.
+function GCB.GetBars(container)
+    return container and container._controlsBars or {}
+end
+
+--- Fokus-Überblendung 0 (normal) … 1 (eigener Rahmen statt Schiene/Pfosten). Gilt auch für später erzeugte Leisten.
+function GCB.SetFocusBlend(container, t)
+    if not container then return end
+    t = tonumber(t) or 0
+    if t < 0 then t = 0 elseif t > 1 then t = 1 end
+    container._controlsBlend = t
+    for _, cf in ipairs(GCB.GetBars(container)) do ApplyBlend(cf, t) end
+end
+
+--- Sichtbarkeit der ganzen Leiste (0–1) im Fokusmodus. Gilt auch für später erzeugte Leisten.
+function GCB.SetFocusDim(container, a)
+    if not container then return end
+    a = tonumber(a) or 1
+    if a < 0 then a = 0 elseif a > 1 then a = 1 end
+    container._controlsDim = a
+    for _, cf in ipairs(GCB.GetBars(container)) do cf:SetAlpha(a) end
+end
+
+--- true, wenn die Maus über einer sichtbaren Leiste des Containers steht.
+function GCB.IsMouseOver(container)
+    for _, cf in ipairs(GCB.GetBars(container)) do
+        if cf:IsVisible() and cf:IsMouseOver() then return true end
+    end
+    return false
+end
+
+local function AnyMenuOpen(f)
+    if f.IsMenuOpen then
+        local ok, open = pcall(f.IsMenuOpen, f)
+        if ok and open then return true end
+    end
+    for _, child in ipairs({ f:GetChildren() }) do
+        if AnyMenuOpen(child) then return true end
+    end
+    return false
+end
+
+--- true, wenn ein Dropdown einer sichtbaren Leiste des Containers sein Menü offen hat.
+function GCB.IsMenuOpen(container)
+    for _, cf in ipairs(GCB.GetBars(container)) do
+        if cf:IsVisible() and AnyMenuOpen(cf) then return true end
+    end
+    return false
 end
 
 local function ResolveOuter(parent)
@@ -202,7 +294,7 @@ function UI.CreateGameControlsBar(parent, layout)
     cf:SetFrameLevel((outer:GetFrameLevel() or 1) + 20)
     cf._posts = {}
 
-    -- Full-bleed rail: L/R ends tuck under NexusContentChrome.
+    -- Full-bleed rail: L/R ends tuck under ArcadiaNexus_ContentChrome.
     local rail = CreateEdgeTexture(cf, 1)
     rail:SetHeight(edge)
     rail:SetPoint("TOPLEFT",  cf, "TOPLEFT",  joinLeft,  0)
@@ -223,6 +315,12 @@ function UI.CreateGameControlsBar(parent, layout)
     cf:SetScript("OnSizeChanged", RefreshEdgeUVs)
     RefreshEdgeUVs(cf)
     RaiseContentChrome(cf)
+
+    cf._dock = CreateDock(cf)
+    outer._controlsBars = outer._controlsBars or {}
+    outer._controlsBars[#outer._controlsBars + 1] = cf
+    ApplyBlend(cf, outer._controlsBlend or 0)
+    cf:SetAlpha(outer._controlsDim or 1)
 
     local barW = select(1, ArcadiaNexus.Layout.GetGamesPanelSize())
     local segX = SegmentCenters(spec.vDividers, barW)

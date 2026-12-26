@@ -11,36 +11,53 @@
 --    fast      – Kugel + Paddle +50% Speed, 8s
 --    slow      – Kugel + Paddle -50% Speed, 8s
 --    small     – Paddle /2, 8s (Malus)
---    strength  – Gepanzerte Blöcke mit 1 Treffer zerstören, 8s
+--    strength  – durchschlägt alle Ziele, auch Eisenkristalle; nie Fels und Tor, 8s
+--
+--  Feld, Bausteine, Zielhilfe: docs/GDD/BlockBreaker/01_GDD.md §2 bis §5
 -- ============================================================
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.BB_Logic = {}
 local Logic = ArcadiaNexus.BB_Logic
 
--- ── Spielfeld-Konstanten (müssen Renderer-Feld 565×370 füllen) ─
-Logic.FIELD_W       = 695
-Logic.FIELD_H       = 480
+-- ── Spielfeld-Konstanten (docs/GDD/BlockBreaker/01_GDD.md) ─────
+Logic.SAVE_VERSION  = 3     -- neues Feld (siebte Runde); ältere Spielstände werden nicht fortgesetzt
+Logic.FIELD_W       = 560
+Logic.FIELD_H       = 376
 Logic.FIELD_COLS    = 20
-Logic.FIELD_ROWS    = 16
+Logic.FIELD_ROWS    = 14
 Logic.BLOCK_W       = 28
 Logic.BLOCK_H       = 16
-Logic.BLOCK_OX      = 2    -- (565 - 20*28) / 2  → 2px, Rest 1px rechts
-Logic.BLOCK_TOP_PAD = 20
-Logic.PADDLE_Y      = 425  -- 25px über dem unteren Rand, wie zuvor
-Logic.PADDLE_SPEED  = 430
-Logic.BALL_RADIUS   = 6
-Logic.BASE_SPEED    = 280
+Logic.BLOCK_OX      = 0
+Logic.BLOCK_TOP_PAD = 12
+Logic.PADDLE_Y      = 336
+Logic.PADDLE_SPEED  = 360
+Logic.BALL_RADIUS   = 5
+Logic.BASE_SPEED    = 225
+Logic.DROP_SPEED    = 80
+Logic.PADDLE_MIN    = 26    -- schmalstes Paddle (Kapsel „small“)
+Logic.LANE_SPEED    = 40    -- Wanderblöcke, px/s
+Logic.AIM_SHARE     = 0.10  -- Zielhilfe: ab diesem Anteil der Blöcke in Sicht …
+Logic.AIM_MIN       = 3     -- … mindestens bei so vielen
+Logic.AIM_ANGLE     = math.rad(15)  -- … dreht der Abprall am Paddle höchstens so weit auf einen Block zu
+Logic.IDLE_LIMIT    = 6     -- Sekunden ohne Paddle und ohne Blocktreffer, dann wird die Bahn leicht verdreht
+Logic.DRY_LIMIT     = 6     -- so viele Paddletreffer ohne Block in Folge, dann dreht der Abprall (Pendeln von Ecke zu Ecke)
+Logic.FLAT_LIMIT    = 0.15  -- kleinster senkrechter Anteil der Ballbewegung
 Logic.MAX_LIVES     = 5
 Logic.MAX_BALLS     = 3   -- Hauptball + max 2 Extra
 
 -- Schwierigkeits-Definitionen (Paddle-Breite an Feld 565 skaliert)
 Logic.DIFFICULTY_DEFS = {
-    easy   = { paddleW=80, speedMul=1.00, accelInterval=0,  accelAmt=0,    lives=5, scoreFac=1.00 },
-    normal = { paddleW=56, speedMul=1.30, accelInterval=15, accelAmt=0.02, lives=3, scoreFac=1.25 },
-    hard   = { paddleW=40, speedMul=1.60, accelInterval=10, accelAmt=0.05, lives=1, scoreFac=2.00 },
+    easy   = { paddleW=72, speedMul=1.00, accelInterval=0,  accelAmt=0,    lives=5, scoreFac=1.00 },
+    normal = { paddleW=52, speedMul=1.30, accelInterval=15, accelAmt=0.02, lives=3, scoreFac=1.25 },
+    hard   = { paddleW=38, speedMul=1.60, accelInterval=10, accelAmt=0.05, lives=1, scoreFac=2.00 },
 }
 
-Logic.BLOCK_POINTS = { [1]=10, [2]=25, [4]=15, [5]=15 }
+-- Blockarten: 1 Kristall, 2 Eisenkristall, 3 Fels, 4 Goldgeode, 5 Eisenkristall angeschlagen,
+-- 6 Sprengkristall, 7 Wanderblock, 8 Siegel, 9 Tor. Fels und Tor sind keine Ziele.
+Logic.BLOCK_POINTS = { [1]=10, [2]=25, [4]=15, [5]=25, [6]=15, [7]=20, [8]=20 }
+Logic.SYMBOLS = { ["1"]=1, ["2"]=2, ["3"]=3, P=4, X=6, [">"]=7, ["<"]=7, S=8, T=9 }
+function Logic.IsTarget(typ) return typ~=nil and typ>0 and typ~=3 and typ~=9 end
 
 -- Drop-Chance für normale Blöcke (Prozent, 1–100)
 Logic.PU_DROP_CHANCE = 8   -- 8% pro zerstörtem normalen Block
@@ -64,12 +81,12 @@ Logic.PU_TYPES = {
 }
 
 -- ── State ─────────────────────────────────────────────────────
-function Logic:NewState(difficulty, savedProgress)
+function Logic:NewState(difficulty)
     difficulty = self.DIFFICULTY_DEFS[difficulty] and difficulty or "easy"
     local def = self.DIFFICULTY_DEFS[difficulty]
     local s = {
         difficulty        = difficulty,
-        ruleVersion=2, layoutVersion=2, phase="PLAYING", simRemainder=0,
+        ruleVersion=self.SAVE_VERSION, layoutVersion=self.SAVE_VERSION, phase="PLAYING", simRemainder=0,
         clearedLevel=0, stagesCleared=0, regularCleared=0, levelId=1, levelStartScore=0, levelStartTime=0, maxCombo=0,
         paddleW           = def.paddleW,
         paddleX           = (self.FIELD_W - def.paddleW) / 2,
@@ -96,6 +113,11 @@ function Logic:NewState(difficulty, savedProgress)
         endlessSpeedBonus = 0,
         grid              = {},
         blocksLeft        = 0,
+        blocksTotal       = 0,
+        sealsLeft         = 0,
+        laneClock         = 0,    -- Uhr der Wanderblöcke; ihre Lage folgt allein daraus
+        idleTime          = 0,    -- Zeit ohne Paddle und ohne Blocktreffer
+        dryHits           = 0,    -- Paddletreffer seit dem letzten Block
         elapsedSecs       = 0,
         -- PU-Timer
         bigTimer          = nil,
@@ -109,35 +131,7 @@ function Logic:NewState(difficulty, savedProgress)
         gameOver          = false,
         won               = false,
     }
-    if savedProgress then
-        s.level=savedProgress.level or 1
-        s.lives=savedProgress.lives or def.lives
-        s.legacyScore=savedProgress.score or 0
-        s.legacyContinuation=true
-        s.endlessMode=s.level>100
-        s.endlessSpeedBonus=math.max(0,s.level-100)*0.20
-        s.speedMul=1+s.endlessSpeedBonus
-        s.legacyCompleted=s.endlessMode
-    end
     return s
-end
-
--- Zeile auf FIELD_COLS strecken (nicht rechts mit 0 auffüllen — das
--- lässt das Raster links kleben und die rechte Feldseite leer).
-local function StretchRow(row, destCols)
-    local n = #row
-    if n == destCols then return row end
-    if n < 1 then return string.rep("0", destCols) end
-    if destCols <= 1 then return row:sub(1, 1) end
-    local out = {}
-    local last = n - 1
-    local destLast = destCols - 1
-    for i = 0, destLast do
-        local src = math.floor(i * last / destLast + 0.5) + 1
-        if src < 1 then src = 1 elseif src > n then src = n end
-        out[i + 1] = row:sub(src, src)
-    end
-    return table.concat(out)
 end
 
 function Logic:RefreshBlockMetrics()
@@ -148,35 +142,87 @@ function Logic:RefreshBlockMetrics()
 end
 
 -- ── Level-Parser ──────────────────────────────────────────────
-function Logic:ParseLevel(state, levelIndex)
-    local realIndex = ((levelIndex - 1) % 100) + 1
-    local entry = ArcadiaNexus.BB_Levels and ArcadiaNexus.BB_Levels[realIndex]
-    if not entry then entry = { map = "11111111111111111111", name = "?" } end
-    self:RefreshBlockMetrics()
-    state.grid = {}
-    state.blocksLeft = 0
-    local row = 1
-    local cols = self.FIELD_COLS
-    for line in (entry.map .. "|"):gmatch("([^|]*)|") do
-        local stretched = StretchRow(line, cols)
-        state.grid[row] = {}
-        for col = 1, cols do
-            local ch = stretched:sub(col, col)
-            local typ = 0
-            if     ch == "1" then typ = 1
-            elseif ch == "2" then typ = 2
-            elseif ch == "3" then typ = 3
-            elseif ch == "P" then typ = 4
-            end
-            state.grid[row][col] = typ
-            if typ == 1 or typ == 2 or typ == 4 then
-                state.blocksLeft = state.blocksLeft + 1
-            end
+-- Bahnen der Wanderblöcke: freie Felder links und rechts bis zum nächsten Block oder Rand. Blöcke einer Bahn wandern
+-- gemeinsam; laufen zwei aufeinander zu, endet jede Bahn in der Mitte dazwischen. Die Bahn bleibt, auch wenn ein
+-- Nachbarblock zerstört ist.
+function Logic:_BuildLanes(rows)
+    local lanes = {}
+    for row, line in ipairs(rows) do
+        local movers = {}
+        for col = 1, self.FIELD_COLS do
+            local ch = line:sub(col, col)
+            if ch == ">" or ch == "<" then movers[#movers+1] = { col=col, dir=ch==">" and 1 or -1 } end
         end
-        row = row + 1
+        local lane, last
+        for _, m in ipairs(movers) do
+            local between = last and line:sub(last.col+1, m.col-1) or nil
+            local open = between and not between:find("[^%.0]")
+            if not lane or not open or last.dir ~= m.dir then
+                local left = m.col
+                while left > 1 and line:sub(left-1, left-1):find("[%.0]") do left = left - 1 end
+                left = (left - 1) * self.BLOCK_W
+                if lane and open then
+                    local mid = (last.col + m.col - 1) / 2 * self.BLOCK_W
+                    lane.right = mid; left = mid
+                end
+                lane = { row=row, dir=m.dir, first=m.col, left=left }
+                lanes[row] = lanes[row] or {}
+                lanes[row][#lanes[row]+1] = lane
+            end
+            lane.last = m.col
+            local right = m.col
+            while right < self.FIELD_COLS and line:sub(right+1, right+1):find("[%.0]") do right = right + 1 end
+            lane.right = right * self.BLOCK_W
+            last = m
+        end
     end
-    state.levelRows = row - 1
-    state.levelName = entry.name or ("Level " .. levelIndex)
+    return lanes
+end
+
+--- Verschiebung der Wanderblöcke einer Bahn in px gegenüber ihrem Startfeld.
+function Logic:_LaneOffset(lane, clock)
+    local min = lane.left - (lane.first - 1) * self.BLOCK_W
+    local span = lane.right - lane.last * self.BLOCK_W - min
+    if span <= 0 then return 0 end
+    local p = ((lane.dir > 0 and -min or 2 * span + min) + self.LANE_SPEED * clock) % (2 * span)
+    return min + (p <= span and p or 2 * span - p)
+end
+
+--- Linke obere Ecke eines Blocks im Feld, Wanderblöcke an ihrer jetzigen Stelle.
+function Logic:BlockPos(state, row, col)
+    local x = self.BLOCK_OX + (col - 1) * self.BLOCK_W
+    if state.grid[row][col] == 7 then
+        for _, lane in ipairs(state.lanes and state.lanes[row] or {}) do
+            if col >= lane.first and col <= lane.last then x = x + self:_LaneOffset(lane, state.laneClock or 0) end
+        end
+    end
+    return x, self.BLOCK_TOP_PAD + (row - 1) * self.BLOCK_H
+end
+
+--- Kampagnenlevel (ab 101 von vorn) oder der Entwurf aus /angbbedit
+function Logic:LevelEntry(state, levelIndex)
+    return state.levelDef or ArcadiaNexus.BB_Levels[(((levelIndex or state.level) - 1) % 100) + 1]
+end
+
+function Logic:ParseLevel(state, levelIndex)
+    local entry = self:LevelEntry(state, levelIndex)
+    local rows = entry.rows
+    self:RefreshBlockMetrics()
+    state.grid, state.blocksLeft, state.sealsLeft = {}, 0, 0
+    for row, line in ipairs(rows) do
+        state.grid[row] = {}
+        for col = 1, self.FIELD_COLS do
+            local typ = self.SYMBOLS[line:sub(col, col)] or 0
+            state.grid[row][col] = typ
+            if self.IsTarget(typ) then state.blocksLeft = state.blocksLeft + 1 end
+            if typ == 8 then state.sealsLeft = state.sealsLeft + 1 end
+        end
+    end
+    state.blocksTotal = state.blocksLeft
+    state.lanes, state.laneClock = self:_BuildLanes(rows), 0
+    state.idleTime = 0
+    state.levelRows = #rows
+    state.levelName = entry.name_de or entry.name or "?"
 end
 
 -- ── Ball am Paddle ────────────────────────────────────────────
@@ -242,6 +288,8 @@ function Logic:_Step(state, dt)
     end
 
     state.elapsedSecs = state.elapsedSecs + dt
+    state.laneClock = (state.laneClock or 0) + dt
+    state.idleTime = state.ballDocked and 0 or (state.idleTime or 0) + dt
     self:_TickPowerUps(state, dt, actions)
     state.paddleX=math.max(0,math.min(self.FIELD_W-state.paddleW,state.paddleX))
 
@@ -301,7 +349,14 @@ function Logic:_PromoteOrLoseLife(state, actions)
     state.paddleW = def.paddleW
     state.paddleX=math.max(0,math.min(self.FIELD_W-state.paddleW,state.paddleX))
     actions[#actions+1] = { type="life_lost" }
-    if state.lives <= 0 then
+    if state.lives <= 0 and not state.practice and not state.devPlaytest then
+        -- Gewerteter Lauf (Siles 2026-11-14): kein Lauf-Ende beim letzten Ball. Das Level startet von vorn
+        -- mit 1 Ball; Punkte des Fehlversuchs verfallen (kein Farmen), Lauf und geschaffte Level bleiben.
+        state.score = state.levelStartScore or state.score
+        state.lives = 1
+        self:ReloadLevel(state)
+        actions[#actions+1] = { type="level_restart" }
+    elseif state.lives <= 0 then
         state.gameOver = true; state.won = false; state.phase="GAMEOVER"
         actions[#actions+1] = { type="game_over" }
     else
@@ -391,12 +446,19 @@ function Logic:_MoveBallObj(state, ball, dt, actions)
         local r1=math.min(state.levelRows or self.FIELD_ROWS,math.floor((math.max(ball.y,ball.y+dy)+r-self.BLOCK_TOP_PAD)/self.BLOCK_H)+1)
         for row=r0,r1 do for col=c0,c1 do
             local typ=state.grid[row] and state.grid[row][col]
-            if typ and typ>0 then
+            if typ and typ>0 and typ~=7 then
                 local t,a,b,push=SweepCircle(ball.x,ball.y,dx,dy,r,self.BLOCK_OX+(col-1)*self.BLOCK_W,
                     self.BLOCK_TOP_PAD+(row-1)*self.BLOCK_H,self.BLOCK_W,self.BLOCK_H)
                 offer(t,"block",a,b,row,col,push)
             end
-        end end
+        end
+        for _,lane in ipairs(state.lanes and state.lanes[row] or {}) do for col=lane.first,lane.last do
+            if state.grid[row][col]==7 then
+                local bx,by=self:BlockPos(state,row,col)
+                local t,a,b,push=SweepCircle(ball.x,ball.y,dx,dy,r,bx,by,self.BLOCK_W,self.BLOCK_H)
+                offer(t,"block",a,b,row,col,push)
+            end
+        end end end
         if not best then ball.x=ball.x+dx; ball.y=ball.y+dy; return end
         ball.x=ball.x+dx*best; ball.y=ball.y+dy*best
         remaining=remaining*(1-best)
@@ -404,18 +466,25 @@ function Logic:_MoveBallObj(state, ball, dt, actions)
         local pierce=false
         if hit.kind=="block" then
             local typ=state.grid[hit.row][hit.col]
-            pierce=state.strengthTimer and state.strengthTimer>0 and typ~=3
+            pierce=state.strengthTimer and state.strengthTimer>0 and self.IsTarget(typ)
             self:_HitBlock(state,ball,hit.row,hit.col,typ,actions)
         end
         if hit.kind=="paddle" then
             local hitPos=math.max(-1,math.min(1,(ball.x-(state.paddleX+state.paddleW/2))/(state.paddleW/2)))
             local angle=hitPos*(math.pi*0.4)
+            angle=self:_AimHelp(state,ball,angle)
+            state.idleTime=0; state.dryHits=(state.dryHits or 0)+1
+            if state.dryHits>self.DRY_LIMIT then
+                state.dryHits=0
+                angle=angle-(angle<0 and -1 or 1)*math.rad(10+10*math.random())     -- zur Mitte hin, nie flacher
+            end
             ball.vx=spd*math.sin(angle); ball.vy=-math.abs(spd*math.cos(angle))
             ball.y=math.min(ball.y,self.PADDLE_Y-r-1e-6)
             state.comboCount=0; actions[#actions+1]={type="bounce_paddle"}
         elseif not pierce then
             local dot=ball.vx*nx+ball.vy*ny
             if dot<0 then ball.vx=ball.vx-2*dot*nx; ball.vy=ball.vy-2*dot*ny end
+            self:_Unstick(state,ball,spd)
             local push=(hit.penetration or 0)+1e-6
             ball.x=ball.x+nx*push; ball.y=ball.y+ny*push
             if hit.kind~="block" then actions[#actions+1]={type="bounce_wall",side=hit.kind} end
@@ -425,52 +494,121 @@ function Logic:_MoveBallObj(state, ball, dt, actions)
     state.contactLimitHits=(state.contactLimitHits or 0)+1
 end
 
-function Logic:_HitBlock(state, ball, row, col, typ, actions)
-    if typ == 3 then return end
-    local strength = state.strengthTimer and state.strengthTimer > 0
-    local destroyed = false; local newTyp = typ
-
-    if     typ == 1 then destroyed=true; newTyp=0
-    elseif typ == 2 then
-        if strength then destroyed=true; newTyp=0
-        else newTyp=5 end
-    elseif typ == 5 then destroyed=true; newTyp=0
-    elseif typ == 4 then destroyed=true; newTyp=0
+--- Flache Bahnen und Endlosschleifen auflösen: kleinster senkrechter Anteil, nach langem Leerlauf eine leichte Drehung.
+function Logic:_Unstick(state, ball, spd)
+    if (state.idleTime or 0) >= self.IDLE_LIMIT then
+        state.idleTime = 0
+        local a = math.atan2(ball.vy, ball.vx) + (math.random() < 0.5 and -1 or 1) * math.rad(10 + 10 * math.random())
+        ball.vx, ball.vy = spd * math.cos(a), spd * math.sin(a)
     end
+    local least = self.FLAT_LIMIT * spd
+    if math.abs(ball.vy) < least then
+        ball.vy = ball.vy < 0 and -least or least
+        ball.vx = (ball.vx < 0 and -1 or 1) * math.sqrt(spd * spd - least * least)
+    end
+end
 
-    state.grid[row][col] = newTyp
-    if destroyed then
-        state.blocksLeft = math.max(0, state.blocksLeft-1)
-        state.comboCount = state.comboCount+1
-        if state.comboCount > (state.maxCombo or 0) then state.maxCombo=state.comboCount end
+--- Freie Sicht vom Ball zu einem Punkt: kein Fels und kein Tor dazwischen (andere Blöcke darf der Ball treffen).
+function Logic:_InSight(state, x0, y0, x1, y1)
+    local steps = math.ceil(math.sqrt((x1-x0)^2 + (y1-y0)^2) / 6)
+    local left, right = self.BALL_RADIUS, self.FIELD_W - self.BALL_RADIUS
+    for i = 1, steps - 1 do
+        local x, y = x0 + (x1-x0) * i / steps, y0 + (y1-y0) * i / steps
+        if x < left then x = 2 * left - x elseif x > right then x = 2 * right - x end    -- Weg über die Bande
+        local row = state.grid[math.floor((y - self.BLOCK_TOP_PAD) / self.BLOCK_H) + 1]
+        local typ = row and row[math.floor((x - self.BLOCK_OX) / self.BLOCK_W) + 1]
+        if typ == 3 or typ == 9 then return false end
+    end
+    return true
+end
 
-        local pts   = self.BLOCK_POINTS[typ] or 10
-        local diff  = state.scoreFac or 1.0
-        local speed = 1.0 + math.floor((state.speedMul-1.0)/0.10)*0.10
-        local combo = 1.0 + math.max(0, state.comboCount-1)*0.10
-        local gain  = math.floor(pts * diff * speed * combo)
-        state.score = state.score + gain
-
-        local cx = self.BLOCK_OX + (col-1)*self.BLOCK_W + self.BLOCK_W/2
-        local cy = self.BLOCK_TOP_PAD+(row-1)*self.BLOCK_H + self.BLOCK_H/2
-
-        if typ == 4 then
-            -- P-Block: garantierter PU-Drop
-            local pool   = self.PU_POOL
-            local puType = pool[math.random(#pool)]
-            table.insert(state.droppedPUs, { x=cx, y=cy, type=puType, vy=100 })
-            actions[#actions+1] = { type="powerup_drop", puType=puType, x=cx, y=cy }
-        elseif math.random(100) <= self.PU_DROP_CHANCE then
-            -- Normaler/gepanzerter Block: zufälliger Drop mit Chance PU_DROP_CHANCE%
-            local pool   = self.PU_POOL
-            local puType = pool[math.random(#pool)]
-            table.insert(state.droppedPUs, { x=cx, y=cy, type=puType, vy=100 })
-            actions[#actions+1] = { type="powerup_drop", puType=puType, x=cx, y=cy }
+--- Zielhilfe: Sind vom Paddle aus nur noch wenige Ziele in Sicht, dreht der Abprall höchstens um AIM_ANGLE auf das am
+--- besten passende zu. Was hinter Fels oder geschlossenem Tor liegt, zählt nicht mit.
+function Logic:_AimHelp(state, ball, angle)
+    local limit, seen, best = math.max(self.AIM_MIN, (state.blocksTotal or 0) * self.AIM_SHARE), 0, nil
+    for row = 1, state.levelRows do for col = 1, self.FIELD_COLS do
+        if self.IsTarget(state.grid[row][col]) then
+            local x, y = self:BlockPos(state, row, col)
+            x, y = x + self.BLOCK_W / 2, y + self.BLOCK_H / 2
+            -- Direkt oder einmal über die linke oder rechte Wand (gespiegeltes Ziel)
+            for i = 1, 3 do
+                local tx = i == 1 and x or 2 * (i == 2 and self.BALL_RADIUS or self.FIELD_W - self.BALL_RADIUS) - x
+                if self:_InSight(state, ball.x, ball.y, tx, y) then
+                    if i == 1 then seen = seen + 1 end
+                    if seen > limit then return angle end
+                    local turn = math.atan2(tx - ball.x, ball.y - y) - angle
+                    if not best or math.abs(turn) < math.abs(best) then best = turn end
+                end
+            end
         end
-        actions[#actions+1] = { type="break_block", row=row, col=col, blockType=typ, points=gain }
-    else
-        actions[#actions+1] = { type="damage_block", row=row, col=col, newTyp=newTyp }
+    end end
+    return best and angle + math.max(-self.AIM_ANGLE, math.min(self.AIM_ANGLE, best)) or angle
+end
+
+function Logic:_DropPowerUp(state, x, y, actions)
+    local puType = self.PU_POOL[math.random(#self.PU_POOL)]
+    table.insert(state.droppedPUs, { x=x, y=y, type=puType, vy=self.DROP_SPEED })
+    actions[#actions+1] = { type="powerup_drop", puType=puType, x=x, y=y }
+end
+
+--- Einen Block zerstören. wave: 0 = vom Ball getroffen, ab 1 = Welle der Sprengung (nur für die Anzeige).
+function Logic:_DestroyBlock(state, row, col, typ, wave, actions)
+    local x, y = self:BlockPos(state, row, col)
+    local cx, cy = x + self.BLOCK_W / 2, y + self.BLOCK_H / 2
+    state.grid[row][col] = 0
+    state.blocksLeft = math.max(0, state.blocksLeft-1)
+    local speed = 1.0 + math.floor((state.speedMul-1.0)/0.10)*0.10
+    local combo = 1.0 + math.max(0, state.comboCount-1)*0.10
+    local gain  = math.floor((self.BLOCK_POINTS[typ] or 10) * (state.scoreFac or 1.0) * speed * combo)
+    state.score = state.score + gain
+    -- Goldgeode: sicherer Drop, sonst PU_DROP_CHANCE.
+    if typ == 4 or math.random(100) <= self.PU_DROP_CHANCE then self:_DropPowerUp(state, cx, cy, actions) end
+    actions[#actions+1] = { type="break_block", row=row, col=col, blockType=typ, points=gain, x=cx, y=cy, wave=wave }
+    if typ == 8 then
+        state.sealsLeft = state.sealsLeft - 1
+        if state.sealsLeft <= 0 then
+            for r = 1, state.levelRows do for c = 1, self.FIELD_COLS do
+                if state.grid[r][c] == 9 then state.grid[r][c] = 0 end
+            end end
+            actions[#actions+1] = { type="gate_open" }
+        end
     end
+    return cx, cy
+end
+
+--- Sprengkristall: reißt alle Ziele auf den acht Nachbarfeldern mit, auch gepanzerte und weitere Sprengkristalle.
+function Logic:_Blast(state, cx, cy, actions)
+    local queue, i = { { cx, cy, 1 } }, 1
+    while queue[i] do
+        local x0, y0, wave = queue[i][1], queue[i][2], queue[i][3]
+        actions[#actions+1] = { type="blast", x=x0, y=y0, wave=wave-1 }
+        for row = 1, state.levelRows do for col = 1, self.FIELD_COLS do
+            local typ = state.grid[row][col]
+            if self.IsTarget(typ) then
+                local x, y = self:BlockPos(state, row, col)
+                if math.abs(x + self.BLOCK_W/2 - x0) < self.BLOCK_W * 1.5 - 1 and math.abs(y + self.BLOCK_H/2 - y0) < self.BLOCK_H * 1.5 - 1 then
+                    local bx, by = self:_DestroyBlock(state, row, col, typ, wave, actions)
+                    if typ == 6 then queue[#queue+1] = { bx, by, wave + 1 } end
+                end
+            end
+        end end
+        i = i + 1
+    end
+end
+
+function Logic:_HitBlock(state, ball, row, col, typ, actions)
+    if not self.IsTarget(typ) then return end
+    state.idleTime = 0; state.dryHits = 0
+    if typ == 2 and not (state.strengthTimer and state.strengthTimer > 0) then
+        state.grid[row][col] = 5
+        actions[#actions+1] = { type="damage_block", row=row, col=col, newTyp=5 }
+        return
+    end
+    -- Eine Sprengung zählt für die Combo als ein Treffer, egal wie viele Blöcke sie mitreißt.
+    state.comboCount = state.comboCount + 1
+    if state.comboCount > (state.maxCombo or 0) then state.maxCombo = state.comboCount end
+    local cx, cy = self:_DestroyBlock(state, row, col, typ, 0, actions)
+    if typ == 6 then self:_Blast(state, cx, cy, actions) end
 end
 
 -- ── Power-Up-Drop ─────────────────────────────────────────────
@@ -542,7 +680,7 @@ function Logic:_ActivatePowerUp(state, puType, actions)
 
     elseif puType == "small" then
         state.bigTimer   = nil
-        state.paddleW    = math.max(32, math.floor(def.paddleW * 0.5))
+        state.paddleW    = math.max(self.PADDLE_MIN, math.floor(def.paddleW * 0.5))
         state.smallTimer = 8
         state.activePUText = "small"
 
@@ -605,6 +743,11 @@ function Logic:ReloadLevel(state)
 end
 
 function Logic:AdvanceLevel(state)
+    if state.levelDef then       -- Entwurf aus dem Dev-Addon (nur devPlaytest): noch einmal
+        state.levelId = (state.levelId or 1) + 1
+        self:ReloadLevel(state)
+        return
+    end
     state.level = state.level + 1
     state.levelId=(state.levelId or 1)+1
     if state.level > 100 then
@@ -632,7 +775,7 @@ function Logic:DevDropPowerUp(state, puType)
     local pw = state.paddleW or 80
     local x  = (state.paddleX or 0) + pw / 2
     state.droppedPUs = state.droppedPUs or {}
-    state.droppedPUs[#state.droppedPUs + 1] = { x = x, y = 24, type = puType, vy = 100 }
+    state.droppedPUs[#state.droppedPUs + 1] = { x = x, y = 24, type = puType, vy = self.DROP_SPEED }
     return true
 end
 
@@ -661,35 +804,35 @@ end
 function Logic:Snapshot(state,engineState)
     if not state or state.devPlaytest or state.phase=="GAMEOVER" or state.runClosed or state.lives<=0 then return nil end
     local save=self:Copy(state); self:Neutralize(save)
-    save.version=2; save.engineState=engineState or state.phase; save.diff=state.difficulty
+    save.version=self.SAVE_VERSION; save.engineState=engineState or state.phase; save.diff=state.difficulty
     save.resultData=nil; save.highScore=nil; save.clearPresented=nil
     return save
 end
 function Logic:Restore(save)
     local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
     local function integer(n) return finite(n) and n>=0 and n%1==0 end
-    if type(save)~="table" or save.version~=2 or save.ruleVersion~=2 or save.layoutVersion~=2
+    if type(save)~="table" or save.version~=self.SAVE_VERSION or save.ruleVersion~=self.SAVE_VERSION or save.layoutVersion~=self.SAVE_VERSION
         or not self.DIFFICULTY_DEFS[save.difficulty] or type(save.runId)~="string" or save.devPlaytest or save.runClosed
         or not ({PLAYING=true,RESPAWNING=true,LEVEL_CLEAR=true})[save.phase]
         or save.engineState~=save.phase and save.engineState~="PAUSED" then return nil end
-    for _,key in ipairs({"score","lives","level","levelId","comboCount","maxCombo","blocksLeft","clearedLevel","stagesCleared","regularCleared"}) do
+    for _,key in ipairs({"score","lives","level","levelId","comboCount","maxCombo","blocksLeft","clearedLevel","stagesCleared","regularCleared","blocksTotal","sealsLeft","dryHits"}) do
         if not integer(save[key]) then return nil end
     end
     if save.lives<1 or save.lives>5 or save.level<1 or save.levelId<1 or save.regularCleared>100 or save.comboCount>save.maxCombo
         or save.regularCleared>save.stagesCleared or save.clearedLevel>save.level then return nil end
     for _,key in ipairs({"paddleX","paddleW","ballX","ballY","ballVX","ballVY","baseSpeed","speedMul","endlessSpeedBonus",
-        "accelTimer","elapsedSecs","levelStartScore","levelStartTime","simRemainder"}) do if not finite(save[key]) then return nil end end
+        "accelTimer","elapsedSecs","levelStartScore","levelStartTime","simRemainder","laneClock","idleTime"}) do if not finite(save[key]) then return nil end end
     local def=self.DIFFICULTY_DEFS[save.difficulty]
     if save.baseSpeed~=self.BASE_SPEED*def.speedMul or save.scoreFac~=def.scoreFac or save.accelInterval~=def.accelInterval or save.accelAmt~=def.accelAmt
         or save.speedMul<1+save.endlessSpeedBonus-1e-8 or save.endlessSpeedBonus<0 or save.elapsedSecs<0 or save.accelTimer<0
         or math.abs(save.endlessSpeedBonus-math.max(0,save.level-100)*0.2)>1e-6
         or save.levelStartScore<0 or save.levelStartScore%1~=0 or save.levelStartScore>save.score or save.levelStartTime<0 or save.levelStartTime>save.elapsedSecs
-        or save.paddleW<32 or save.paddleW>def.paddleW*2 or save.paddleX<0 or save.paddleX>self.FIELD_W-save.paddleW
+        or save.laneClock<0 or save.idleTime<0 or save.paddleW<self.PADDLE_MIN or save.paddleW>def.paddleW*2 or save.paddleX<0 or save.paddleX>self.FIELD_W-save.paddleW
         or save.simRemainder<0 or save.simRemainder>=1/120+1e-8
         or type(save.endlessMode)~="boolean" or save.endlessMode~=(save.level>100)
         or type(save.ballActive)~="boolean" or type(save.ballDocked)~="boolean" or type(save.gameOver)~="boolean" or type(save.won)~="boolean"
         or type(save.balls)~="table" or #save.balls>2 or type(save.droppedPUs)~="table" or #save.droppedPUs>320
-        or type(save.grid)~="table" or not integer(save.levelRows) or save.levelRows<1 or save.levelRows>16 then return nil end
+        or type(save.grid)~="table" or not integer(save.levelRows) or save.levelRows<1 or save.levelRows>self.FIELD_ROWS+1 then return nil end
     for _,key in ipairs({"bigTimer","smallTimer","fastTimer","slowTimer","strengthTimer"}) do
         if save[key]~=nil and (not finite(save[key]) or save[key]<0 or save[key]>(key=="bigTimer" and 10 or 8)) then return nil end
     end
@@ -704,18 +847,19 @@ function Logic:Restore(save)
         for _,key in ipairs({"x","y","vy"}) do if not finite(b[key]) then return nil end end
     end
     local template=self:NewState(save.difficulty); self:ParseLevel(template,save.level)
-    if template.levelRows~=save.levelRows then return nil end
-    local left=0
+    if template.levelRows~=save.levelRows or template.blocksTotal~=save.blocksTotal then return nil end
+    local left,seals=0,0
     for row=1,save.levelRows do
         if type(save.grid[row])~="table" then return nil end
         for col=1,self.FIELD_COLS do
             local typ,original=save.grid[row][col],template.grid[row][col]
-            if not integer(typ) or typ>5 or original==3 and typ~=3 or original==0 and typ~=0
+            if not integer(typ) or typ>9 or original==9 and typ~=(save.sealsLeft>0 and 9 or 0) or original==3 and typ~=3 or original==0 and typ~=0
                 or original~=3 and typ==3 or typ~=0 and typ~=original and not (original==2 and typ==5) then return nil end
-            if typ~=0 and typ~=3 then left=left+1 end
+            if self.IsTarget(typ) then left=left+1 end
+            if typ==8 then seals=seals+1 end
         end
     end
-    if left~=save.blocksLeft or save.phase=="LEVEL_CLEAR" and (left~=0 or not save.won or not save.gameOver or not save.levelWon)
+    if left~=save.blocksLeft or seals~=save.sealsLeft or save.phase=="LEVEL_CLEAR" and (left~=0 or not save.won or not save.gameOver or not save.levelWon)
         or save.phase=="PLAYING" and (save.gameOver or save.won or not save.ballActive and #save.balls==0)
         or save.phase=="RESPAWNING" and (save.gameOver or save.ballActive or #save.balls>0) then return nil end
     if save.phase~="PLAYING" and (not finite(save.transitionRemaining) or save.transitionRemaining<0 or save.transitionRemaining>1) then return nil end
@@ -726,27 +870,19 @@ function Logic:Restore(save)
         if type(p)~="table" or not integer(p.id) or p.id>save.levelId or not integer(p.level) or p.level>save.level
             or not integer(p.score) or p.score>save.score or not integer(p.elapsedMs) then return nil end
     end
-    local state=self:Copy(save); self:Neutralize(state); return state
+    local state=self:Copy(save); self:Neutralize(state)
+    state.lanes=template.lanes      -- Bahnen immer aus dem Level, nie aus dem Spielstand
+    return state
 end
 
--- Read-only projection of a resumable run. No stars or inferred legacy unlocks.
-function Logic:RunOverview(save,defaultDifficulty)
-    if type(save)~="table" then return nil end
-    local gs
-    if save.version then
-        gs=self:Restore(save)
-        if not gs then return nil end
-    else
-        local function integer(n) return type(n)=="number" and n>=0 and n<math.huge and n%1==0 end
-        local diff=save.difficulty or save.diff or defaultDifficulty or "easy"
-        if not self.DIFFICULTY_DEFS[diff] or not integer(save.level) or save.level<1
-            or not integer(save.score or 0) or not integer(save.lives) or save.lives<1 or save.lives>5
-            or save.completed~=nil and type(save.completed)~="boolean" then return nil end
-        gs={level=save.level+(save.completed and 1 or 0),difficulty=diff,lives=save.lives,
-            score=0,legacyScore=save.score or 0,legacyContinuation=true,stagesCleared=0,clearedLevel=0}
-    end
+-- Read-only projection of a resumable run. No stars or inferred unlocks.
+-- Altstände ohne version (1.2.x) haben keine Übersicht mehr (Altformate Stufe B).
+function Logic:RunOverview(save)
+    if type(save)~="table" or not save.version then return nil end
+    local gs=self:Restore(save)
+    if not gs then return nil end
     return {level=gs.level,currentLevel=math.min(gs.level,100),difficulty=gs.difficulty,
-        score=gs.score,lives=gs.lives,legacy=gs.legacyContinuation==true,legacyScore=gs.legacyScore or 0,
+        score=gs.score,lives=gs.lives,
         completedFrom=math.max(1,gs.level-gs.stagesCleared+(gs.phase=="LEVEL_CLEAR" and 1 or 0)),
         clearedLevel=math.min(gs.clearedLevel,100),runId=gs.runId,endless=gs.level>100}
 end

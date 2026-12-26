@@ -22,8 +22,7 @@
       formatInfo    function(save, L) → string
       isPaused      function(save) → bool
       canContinue   function(save) → bool (optional; e.g. completed/invalid runs)
-      onCancel      function() (optional; gamepad cancel returns to game idle)
-      formatPaused  function(save, L) → string  (optional)
+        formatPaused  function(save, L) → string  (optional)
       onNewGame     function(slot)
       onContinue    function(slot)
       confirmParent (Frame, unused – Confirm hängt immer am Slot-Menü, damit es vorne liegt)
@@ -32,7 +31,7 @@
     per-game slot pixel offsets. `config.layout` remains an emergency override only.
 ]]
 
-ArcadiaNexus    = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.UI = ArcadiaNexus.UI or {}
 
 local UI = ArcadiaNexus.UI
@@ -96,11 +95,8 @@ local function Label(gameL, key, fallback)
 end
 
 local function FormatTimestamp(save)
-    if not save or not save.timestamp then return "" end
-    if type(date) == "function" then
-        return date("%d.%m.%y %H:%M", save.timestamp)
-    end
-    return ""
+    if not save then return "" end
+    return ArcadiaNexus.Format.Date(save.timestamp, { time = true })
 end
 
 function UI.CreateSaveSlotMenu(config)
@@ -285,7 +281,7 @@ function UI.CreateSaveSlotMenu(config)
         row._info = info
 
         local ts = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        ts:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -10, 8)
+        ts:SetPoint("TOPRIGHT", row, "TOPRIGHT", -10, -9)          -- neben dem Namen: die Infozeile braucht die ganze Breite
         ts:SetTextColor(0.5, 0.5, 0.45)
         row._ts = ts
 
@@ -334,39 +330,16 @@ function UI.CreateSaveSlotMenu(config)
     end)
     api._contBtn = contBtn
 
-    local function PushGamepadOverlay()
-        local GI = ArcadiaNexus.GameInput
-        if not GI or not GI.OnUiOverlay then return end
-        local list = {}
-        for i = 1, #rows do
-            list[#list + 1] = rows[i]
-        end
-        if api._newBtn then list[#list + 1] = api._newBtn end
-        if api._contBtn then list[#list + 1] = api._contBtn end
-        pcall(GI.OnUiOverlay, list, {
-            onCancel = function()
-                api:Hide()
-                if config.onCancel then config.onCancel() end
-            end,
-        })
-    end
-
     function api:Show()
         menu:Show()
         Refresh()
-        PushGamepadOverlay()
+        if UI.PushInputOverlay then UI.PushInputOverlay(menu) end
     end
 
     function api:Hide()
-        local wasShown = menu:IsShown()
         menu:Hide()
         UI.HideChoicePopup(ConfirmParent())
-        if wasShown then
-            local GI = ArcadiaNexus.GameInput
-            if GI and GI.OnUiOverlayClosed then
-                pcall(GI.OnUiOverlayClosed)
-            end
-        end
+        if UI.PopInputOverlay then UI.PopInputOverlay(menu) end
     end
 
     function api:IsShown()

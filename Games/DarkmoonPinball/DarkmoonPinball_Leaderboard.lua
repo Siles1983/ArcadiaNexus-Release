@@ -2,6 +2,7 @@
     ArcadiaNexus – Darkmoon Pinball Leaderboard
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local LR = ArcadiaNexus.LeaderboardRegistry
 if not LR or not LR.SECTION then return end
 local S = LR.SECTION

@@ -22,6 +22,15 @@
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.AR_Logic = {}
 
+-- Wertung gegen die KI (auch Rätsel): Sieg je Schwierigkeit, Remis 50, Niederlage 0. Engine und Ergebnisvertrag
+-- (Results.lua) nutzen dieselbe Tabelle (PLAN_AUDIT_2026-11-22, 5.2, K-14).
+ArcadiaNexus.AR_Logic.WIN_SCORE = { easy = 100, normal = 150, hard = 200 }
+function ArcadiaNexus.AR_Logic.ResultScore(result, difficulty)
+    if result == "WIN" then return ArcadiaNexus.AR_Logic.WIN_SCORE[difficulty] or 100 end
+    if result == "DRAW" then return 50 end
+    return 0
+end
+
 local Logic = ArcadiaNexus.AR_Logic
 
 -- ============================================================

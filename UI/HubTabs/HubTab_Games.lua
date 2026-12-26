@@ -3,6 +3,7 @@
     Registriert den GAMES Bottom-Tab.
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local function L(key)
     local tbl = ArcadiaNexus.GetLocaleTable("UI")
     return tbl and tbl[key]
@@ -17,6 +18,24 @@ ArcadiaNexus.RegisterHubTab({
     sidebarKey     = "catPanel",
     alwaysActivate = true,
 
+    -- PLAN_SPIELEBIBLIOTHEK Schritt 4: Liste = neben der Leiste, Raster = 800 px mittig ohne Leiste.
+    contentMode = function()
+        local fn = ArcadiaNexus.UI.GetGamesContentMode
+        return fn and fn() or "sidebar"
+    end,
+
+    refreshVisibility = function(active, F)
+        local UI = ArcadiaNexus.UI
+        if F.games then
+            if active then F.games:Show() else F.games:Hide() end
+        end
+        if F.catPanel then
+            local grid = UI.GetLibraryView and UI.GetLibraryView() == "grid"
+            if active and not grid then F.catPanel:Show() else F.catPanel:Hide() end
+        end
+        if UI.RefreshLibraryBack then UI.RefreshLibraryBack() end
+    end,
+
     getContentLabel = function(state)
         local gameCatID = state.activeCategory
         local GR = ArcadiaNexus.GameRegistry
@@ -24,22 +43,13 @@ ArcadiaNexus.RegisterHubTab({
         return gameLabel or L("label_games")
     end,
 
-    onSelect = function(tab, prevTab)
+    onSelect = function(tab, prevTab, gameId)
         local UI = ArcadiaNexus.UI
-        local pendingRun = UI and UI._presentRunningGame
-        if pendingRun then
-            UI._presentRunningGame = nil
-            if UI.RevealRunningGame then
-                pcall(UI.RevealRunningGame, pendingRun)
-            end
-            return
-        end
-        local pending = UI and UI._pendingGameOpen
-        if pending then
-            UI._pendingGameOpen = nil
+        -- gameId: gewünschtes Spiel (Spiel des Tages, Profil), kommt mit der Rückfrage durch Tabs.SetActive.
+        if gameId then
             local fn = UI._ActivateGameFn
             if fn then
-                pcall(fn, pending)
+                ArcadiaNexus.SafeCall("HubTab Games", fn, gameId)
             end
             return
         end
@@ -49,7 +59,7 @@ ArcadiaNexus.RegisterHubTab({
             return
         end
         local GR = ArcadiaNexus.GameRegistry
-        local cat = NexusTabState.activeCategory
+        local cat = ArcadiaNexus.UI.TabState.activeCategory
         local eng = cat and GR and GR.GetEngine and GR.GetEngine(cat)
         if eng and eng.state and eng.state ~= "IDLE" and eng.mode == "hotseat" then
             local wp = UI and UI.WelcomePanel
@@ -58,7 +68,10 @@ ArcadiaNexus.RegisterHubTab({
             if GR.ShowContainer then GR.ShowContainer(cat) end
             return
         end
-        NexusTabState.activeCategory = nil
+        ArcadiaNexus.UI.TabState.activeCategory = nil
+        -- Markierung des zuletzt offenen Spiels in der Leiste lösen (Audit 1.3.0, N-023), wie LibraryView.
+        local F = UI.GetF and UI.GetF()
+        for _, b in ipairs(F and F.catBtns or {}) do if b.Refresh then b.Refresh() end end
         C_Timer.After(0, function()
             local wp = ArcadiaNexus.UI.WelcomePanel
             if wp then wp:Show() end
@@ -67,7 +80,7 @@ ArcadiaNexus.RegisterHubTab({
 
     onDeselect = function(tab, nextTab)
         if nextTab and nextTab.id ~= "GAMES" and nextTab.id ~= "MATCH" then
-            if NexusTabs.LeaveActiveGame() == false then return false end
+            if ArcadiaNexus.UI.Tabs.LeaveActiveGame() == false then return false end
         end
         local wp = ArcadiaNexus.UI.WelcomePanel
         if wp then wp:Hide() end

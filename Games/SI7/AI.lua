@@ -1,4 +1,5 @@
 -- M6 pure prototype. No Engine, Match, timers, UI or hidden agent state.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 local AI = { VERSION = 1 }
 A.SI7_AI = AI
@@ -23,7 +24,7 @@ local function CopyObservation(obs)
     local seen = {}
     for i = 1, 25 do
         local id = obs.ids[i]
-        if type(id) ~= "string" or seen[id] or not A.HGM_Words:GetLocalizedWord(id, obs.locale) then
+        if type(id) ~= "string" or seen[id] or not A.SI7_Catalog:GetLocalizedWord(id, obs.locale) then
             return nil, "observation_invalid"
         end
         copy.ids[i], seen[id] = id, true

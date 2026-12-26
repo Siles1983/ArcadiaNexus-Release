@@ -18,7 +18,7 @@ local function Loc()
 end
 
 -- ── Registrierung (Datei-Ebene) ───────────────────────────────
-ArcadiaNexus.RegisterGame({
+ArcadiaNexus.RegisterGame({ save = { slots = 3 },
     id        = "ARGUSORBDEFENSE",
     label     = "Argus Orbit Defense",
     category  = "ARCADE",
@@ -27,6 +27,23 @@ ArcadiaNexus.RegisterGame({
     container = "_aodContainer",
     logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArgusOrbitDefense\\Assets\\logo\\logo_aod",
     xp        = 10,
+    -- Gamepad (Roadmap 1.5, Schritt 6): dieselben Befehle wie die Tastatur (E:HandleKey).
+    input = {
+        actions = {
+            { id = "ROTATE_LEFT",  key = "LEFT",   pad = "PADDLEFT",   hold = true, labelKey = "pad_action_rotate_left" },
+            { id = "ROTATE_RIGHT", key = "RIGHT",  pad = "PADDRIGHT",  hold = true, labelKey = "pad_action_rotate_right" },
+            { id = "THRUST",       key = "UP",     pad = "PADDUP",     hold = true, labelKey = "pad_action_thrust" },
+            { id = "FIRE",         key = "SPACE",  pad = "PAD1",       hold = true, labelKey = "pad_action_fire" },
+            { id = "PAUSE",        key = "ESCAPE", pad = "PADFORWARD", labelKey = "pad_action_pause" },
+        },
+        send = function(key, down)
+            local action = ({ LEFT = "ROTATE_LEFT", RIGHT = "ROTATE_RIGHT", UP = "THRUST", SPACE = "FIRE", ESCAPE = "PAUSE" })[key]
+            local E = ArcadiaNexus.AOD_Engine
+            if not (action and E) then return end
+            if down and not (E.state == "PLAYING" or action == "PAUSE" and E.state == "PAUSED") then return end
+            E:HandleKey(action, down)
+        end,
+    },
 })
 
 -- ── Asset-Pfade ───────────────────────────────────────────────
@@ -187,8 +204,8 @@ end
 -- ── Container ─────────────────────────────────────────────────
 function R:_CreateMainFrame()
     if self.frame then return end
-    local gamesPanel = _G.ArcadiaNexusUI and _G.ArcadiaNexusUI.GetGamesPanel
-        and _G.ArcadiaNexusUI.GetGamesPanel()
+    local gamesPanel = ArcadiaNexus.UI.Hub and ArcadiaNexus.UI.Hub.GetGamesPanel
+        and ArcadiaNexus.UI.Hub.GetGamesPanel()
     if not gamesPanel then return end
 
     local viewport = ArcadiaNexus.UI.CreateGameViewport(gamesPanel, {
@@ -280,7 +297,7 @@ function R:_CreateFieldFrame()
     end
 
     -- Eigener Frame für Parallax+Fade — wird nie von particleUpdate überschrieben
-    local fadeFrame = CreateFrame("Frame", "ArcadiaNexus_AOD_FadeFrame", field)
+    local fadeFrame = CreateFrame("Frame", nil, field)
     fadeFrame:SetAllPoints(field)
     fadeFrame:EnableMouse(false)
     local _fadeDir = 1
@@ -289,7 +306,9 @@ function R:_CreateFieldFrame()
     local _farX, _nearX = 0, 0
     local FAR_PX  = 12
     local NEAR_PX = 28
-    fadeFrame:SetScript("OnUpdate", function(_, dt)
+    -- Parallax/Fade über GameLoop (PLAN_AUDIT_2026-11-22, G-06), läuft solange das Feld sichtbar ist.
+    local fadeLoop = ArcadiaNexus.GameLoop.Create(nil, fadeFrame)
+    fadeLoop:Start(function(dt)
         _fadeVal = _fadeVal + _fadeDir * _fadeSpeed * dt
         if _fadeVal >= 1 then _fadeVal = 1; _fadeDir = -1
         elseif _fadeVal <= 0 then _fadeVal = 0; _fadeDir = 1 end
@@ -314,7 +333,7 @@ function R:_CreateFieldFrame()
         local py = R._shipParallaxY or 0
         ScrollStar(farTex,  _farX + px * 0.45, py * 0.4, w, h)
         ScrollStar(nearTex, _nearX + px,       py,       w, h)
-    end)
+    end, { maxDt = 0.25 })
 
     -- Border-Overlay (border_aod.tga) — eigener Frame über allen Spielobjekten
     -- fl+5 = Schiff, fl+30 = Border (über Spieler/Feinden), fl+40 = Overlay/Pause
@@ -844,9 +863,8 @@ function R:_CreateSlotMenu()
                 or tostring(save.score or 0)
             local mode=save.gameMode or save.mode or "levels"
             local stage=mode=="endless" and (save.version==2 and tostring(save.wave) or "?") or tostring(save.level or 1)
-            return string.format("%s %s · %s · %s%s",loc["mode_"..mode] or mode,stage,
-                loc["diff_"..(save.difficulty or save.diff or "normal")] or "Normal",score,
-                (save.version~=2 or save.legacyContinuation) and (" · "..(loc.legacy_save or "Legacy")) or "")
+            return string.format("%s %s · %s · %s",loc["mode_"..mode] or mode,stage,
+                loc["diff_"..(save.difficulty or save.diff or "normal")] or "Normal",score)
         end,
         isPaused      = function() return true end,
         onNewGame     = function(slot)
@@ -882,7 +900,7 @@ function R:_CreateKeyFrame()
 
     local kf = CreateFrame("Frame", nil, field)
     kf:SetAllPoints(field)
-    kf:SetPropagateKeyboardInput(false)
+    ArcadiaNexus.UI.SetKeyPropagation(kf, false)
     kf:EnableKeyboard(false)
 
     local keys={A="ROTATE_LEFT",LEFT="ROTATE_LEFT",D="ROTATE_RIGHT",RIGHT="ROTATE_RIGHT",W="THRUST",UP="THRUST",SPACE="FIRE",ESCAPE="PAUSE"}
@@ -891,9 +909,9 @@ function R:_CreateKeyFrame()
         R._keyHeld=R._keyHeld or {}; R._keyBlocked=R._keyBlocked or {}
         R._keyHeld[key]=pressed or nil
         if not pressed then R._keyBlocked[key]=nil end
-        local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+        local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() or E and E:DialogOpen()
         local handled=not focus and keys[key] and E and (E.state=="PLAYING" or keys[key]=="PAUSE" and E.state=="PAUSED")
-        frame:SetPropagateKeyboardInput(not handled)
+        ArcadiaNexus.UI.SetKeyPropagation(frame, not handled)
         if focus and E then E:_NeutralizeInput() end
         if handled and not R._keyBlocked[key] then E:HandleKey(keys[key],pressed) end
     end
@@ -948,7 +966,8 @@ function R:_StartParticleUpdate()
     local field = self._fieldFrame
     local pool  = self._particlePool
     if not field then return end
-    field:SetScript("OnUpdate", function(_, dt)
+    self._particleLoop = self._particleLoop or ArcadiaNexus.GameLoop.Create(nil, field)
+    self._particleLoop:Start(function(dt)
         for _, slot in ipairs(pool) do
             if slot.active then
                 slot.x        = slot.x  + slot.vx * dt
@@ -963,7 +982,7 @@ function R:_StartParticleUpdate()
                 end
             end
         end
-    end)
+    end, { maxDt = 0.25 })
 end
 
 -- ── UpdatePhysics ─────────────────────────────────────────────
@@ -1209,21 +1228,20 @@ function R:ShowWaveBanner(gs)
     banner:Show()
     local remain = hasHunters and 1.7 or 1.35
     local sid = ArcadiaNexus.AOD_Engine and ArcadiaNexus.AOD_Engine._sessionId
-    banner:SetScript("OnUpdate", function(self_f, dt)
+    ArcadiaNexus.GameLoop.Animate(banner, function(dt, self_f)
         local E = ArcadiaNexus.AOD_Engine
         if ArcadiaNexus.GameSession and not ArcadiaNexus.GameSession:IsSession(E, sid) then
             self_f:Hide()
-            self_f:SetScript("OnUpdate", nil)
-            return
+            return false
         end
         remain = remain - dt
         if remain <= 0 then
             self_f:Hide()
-            self_f:SetScript("OnUpdate", nil)
+            return false
         elseif remain < 0.4 then
             self_f:SetAlpha(remain / 0.4)
         end
-    end)
+    end, { maxDt = 0.25 })
 end
 
 -- ── Event-Handler ─────────────────────────────────────────────
@@ -1257,7 +1275,6 @@ function R:OnGameStarted(gs)
     self:UpdatePhysics(gs)
     self:UpdateHUD(gs)
     self:ShowWaveBanner(gs)
-    if gs.legacyContinuation and self._waveBannerFS then self._waveBannerFS:SetText(Loc().legacy_notice) end
 
     self._lastDiff    = gs.difficulty
     self._endlessMode = gs.gameMode == "endless"
@@ -1292,24 +1309,22 @@ function R:OnBombExplode(x, y)
     local elapsed = 0
     local dur = 0.45
     local sid = ArcadiaNexus.AOD_Engine and ArcadiaNexus.AOD_Engine._sessionId
-    ring:SetScript("OnUpdate", function(self_f, dt)
+    ArcadiaNexus.GameLoop.Animate(ring, function(dt, self_f)
         local E = ArcadiaNexus.AOD_Engine
         if ArcadiaNexus.GameSession and not ArcadiaNexus.GameSession:IsSession(E, sid) then
             self_f:Hide()
-            self_f:SetScript("OnUpdate", nil)
-            return
+            return false
         end
         elapsed = elapsed + dt
         local p = elapsed / dur
         if p >= 1 then
             self_f:Hide()
-            self_f:SetScript("OnUpdate", nil)
-            return
+            return false
         end
         local sz = (40 + (radius * 2 - 40) * p)
         self_f:SetSize(sz, sz)
         self_f:SetAlpha(1 - p)
-    end)
+    end, { maxDt = 0.25 })
 end
 
 function R:OnShoot(gs)
@@ -1356,11 +1371,11 @@ function R:FlashScreen(r, g, b, duration)
     flash:SetAlpha(1)
     flash:Show()
     local t0 = GetTime()
-    flash:SetScript("OnUpdate", function(self_f, _)
+    ArcadiaNexus.GameLoop.Animate(flash, function(_, self_f)
         local a = 1 - (GetTime() - t0) / (duration or 0.3)
         if a <= 0 then
             self_f:Hide()
-            self_f:SetScript("OnUpdate", nil)
+            return false
         else
             self_f:SetAlpha(a)
         end
@@ -1494,12 +1509,12 @@ function R:EnterIdleState()
     if self._spreadHUD    then self._spreadHUD:Hide()    end
     if self._shieldRing   then self._shieldRing:Hide()   end
     if self._waveBanner   then
-        self._waveBanner:SetScript("OnUpdate", nil)
+        ArcadiaNexus.GameLoop.StopAnimation(self._waveBanner)
         self._waveBanner:Hide()
     end
     if self._flashFrame   then self._flashFrame:Hide()   end
     if self._bombRing     then
-        self._bombRing:SetScript("OnUpdate", nil)
+        ArcadiaNexus.GameLoop.StopAnimation(self._bombRing)
         self._bombRing:Hide()
     end
     if self._logoTex      then self._logoTex:Show()      end
@@ -1507,7 +1522,7 @@ function R:EnterIdleState()
 
     if self._keyFrame then self._keyFrame:EnableKeyboard(false) end
 
-    if self._fieldFrame then self._fieldFrame:SetScript("OnUpdate", nil) end
+    if self._particleLoop then self._particleLoop:Stop() end
     self._particleUpdateRunning = false
 
     if self._startBtn     then self._startBtn:Show() end

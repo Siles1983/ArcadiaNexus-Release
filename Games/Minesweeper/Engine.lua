@@ -1,5 +1,6 @@
 -- Persistent Minesweeper runs. Wall-clock segments measure active time without
 -- GameLoop's simulation dt clamp; logout goes through the shared registry stop.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local E={state="IDLE"}
 A.MS_Engine=E
@@ -8,6 +9,11 @@ local function Sound(key)
     if S:Get("soundEnabled") and S:Get("soundOn"..key) then
         PlaySound(({Reveal=774,Flag=3175,Explode=3789,Win=888})[key],"SFX")
     end
+end
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+function E:DialogOpen()
+    local UI = ArcadiaNexus.UI
+    return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
 end
 function E:GetElapsedMs()
     if not self.activeGame then return 0 end
@@ -23,6 +29,11 @@ function E:_StartClock(start)
     if not self._clockLoop then self._clockLoop=A.GameLoop.Create("ArcadiaNexus_MS_Clock") end
     local sid=self._sessionId
     self._clockLoop:Start(function()
+        if self:DialogOpen() then
+            if self._startedAt then self.activeGame.elapsedMs,self._startedAt=self:GetElapsedMs(),nil end
+            return
+        end
+        self._startedAt=self._startedAt or GetTime()
         local elapsed=self:GetElapsedMs()
         if math.floor(elapsed/1000)~=self._hudSecond then
             self._hudSecond=math.floor(elapsed/1000)
@@ -109,7 +120,7 @@ function E:_Result()
     return true
 end
 function E:HandleReveal(r,c)
-    if self.state~="PLAYING" or not self.activeGame then return false end
+    if self.state~="PLAYING" or not self.activeGame or self:DialogOpen() then return false end
     local game=self.activeGame
     local placed,start=game.board.minesPlaced,GetTime()
     local result=game:RevealCell(r,c)
@@ -128,7 +139,7 @@ function E:HandleReveal(r,c)
     return true
 end
 function E:HandleFlag(r,c)
-    if self.state~="PLAYING" or not self.activeGame then return false end
+    if self.state~="PLAYING" or not self.activeGame or self:DialogOpen() then return false end
     local result=self.activeGame:ToggleFlag(r,c)
     if result~="flagged" and result~="unflagged" then return false end
     self:_Snapshot()

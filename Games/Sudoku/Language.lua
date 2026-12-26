@@ -10,6 +10,7 @@
 -- ============================================================
 -- DEUTSCH (deDE)
 -- ============================================================
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RegisterLocale("SUDOKU", "deDE", {
 
     -- Schwierigkeits-Buttons (Renderer)
@@ -29,13 +30,12 @@ ArcadiaNexus.RegisterLocale("SUDOKU", "deDE", {
     guide_input="Feld wählen, dann Zahl im Picker oder 1–9 drücken. Pfeile wählen das Nachbarfeld; Esc schließt die Auswahl.",
     guide_notes="Notizen schaltet Kandidaten in leeren Feldern ein/aus. Der Picker bleibt offen. Eine echte Zahl entfernt die Notizen.",
     guide_undo="Leeren / Rechtsklick / Entf entfernt Zahlen und Notizen. Zurück / Strg+Z macht eine Bearbeitung rückgängig.",
-    guide_conflicts="Rot zeigt Regelkonflikte, keinen Vergleich mit der Lösung. Zahleneingaben und Konflikteingaben bleiben nach Undo gezählt.",
+    guide_conflicts="Ein roter Tintenklecks zeigt Regelkonflikte, keinen Vergleich mit der Lösung. Zahleneingaben und Konflikteingaben bleiben nach Undo gezählt.",
     guide_saves="Beenden speichert ohne Niederlage. Neue Rätsel über die Slots; feste Vorgaben bleiben unveränderbar.",
 
     -- Hints / Statistik (Renderer)
-    hint_start      = "|cffaaaaaa Wähle eine Schwierigkeit um zu starten.|r",
-    stats_text      = "Zahleneingaben: %d   Konflikteingaben: %d",
-    hud_score       = "Punkte bei Lösung",
+    hint_start      = "Schwierigkeit wählen und starten",
+    hud_mistakes    = "Fehler",
     hud_highscore   = "Gelöst",
 
     -- Overlay: Sieg (Renderer)
@@ -67,8 +67,6 @@ ArcadiaNexus.RegisterLocale("SUDOKU", "deDE", {
     sound_complete  = "Gelöst",
     sound_hint      = "|cff888888Sounds werden nur abgespielt wenn\ndein Spiel-Sound aktiv ist.|r",
 
-    -- Reset
-    btn_reset       = "Reset",
 })
 
 -- ============================================================
@@ -93,13 +91,12 @@ ArcadiaNexus.RegisterLocale("SUDOKU", "enUS", {
     guide_input="Select a cell, then use the picker or press 1–9. Arrows select a neighbor; Esc clears the selection.",
     guide_notes="Notes toggles candidates in empty cells. The picker stays open. A real number clears that cell's notes.",
     guide_undo="Clear / right click / Delete removes numbers and notes. Undo / Ctrl+Z reverts one edit.",
-    guide_conflicts="Red marks rule conflicts, not a comparison with the solution. Undo does not reduce historical entry counters.",
+    guide_conflicts="A red ink blot marks rule conflicts, not a comparison with the solution. Undo does not reduce historical entry counters.",
     guide_saves="Exit saves without a loss. Start new puzzles through slots; given numbers remain protected.",
 
     -- Hints / Stats
-    hint_start      = "|cffaaaaaa Choose a difficulty to start.|r",
-    stats_text      = "Number entries: %d   Conflict entries: %d",
-    hud_score       = "Points when solved",
+    hint_start      = "Choose a difficulty and start",
+    hud_mistakes    = "Mistakes",
     hud_highscore   = "Solved",
 
     -- Overlay: Victory
@@ -129,6 +126,4 @@ ArcadiaNexus.RegisterLocale("SUDOKU", "enUS", {
     sound_complete  = "Solved",
     sound_hint      = "|cff888888Sounds only play if your in-game sound is active.|r",
 
-    -- Reset
-    btn_reset       = "Reset",
 })

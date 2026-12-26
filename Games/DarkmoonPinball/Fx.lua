@@ -1,6 +1,7 @@
 -- Darkmoon Pinball – FX-Hilfen ohne UI.
 -- Trail, Shake, Popup-TTL. Renderer zeichnet, Engine spielt Sounds.
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.DMP_Fx = {}
 local Fx = ArcadiaNexus.DMP_Fx
 

@@ -1,5 +1,6 @@
 -- Games/ReactionStrike/Logic.lua
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RS_Logic = {}
 local Logic = ArcadiaNexus.RS_Logic
 

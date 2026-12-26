@@ -3,7 +3,8 @@
     Games/GoblinBlast/Logic.lua
     Version: 2.0.0  (Level-System, Timer, Gegner-Bomben)
 
-    Reine Spiellogik ohne UI. Koordinaten:
+    Reine Spiellogik ohne UI. Endlos-Modus und gemeinsamer Kern; Kampagnenlevel, ihre Ziele, Gegner und
+    Feldteile stehen in CampaignLogic.lua und CampaignActors.lua (board.mode == "campaign"). Koordinaten:
       gx/gy = Gitterzellen (0-basiert), px/py = Position in Kachel-Einheiten (float).
     Der Renderer multipliziert px/py mit der Kachelgroesse in Pixeln.
 
@@ -69,6 +70,9 @@ end
 local function bombAt(board, x, y)
     for _, b in ipairs(board.bombs) do
         if b.gx == x and b.gy == y then return b end
+        -- Rutschende Bombe der Kampagne: belegt auch die Kachel, auf die sie zuläuft.
+        local m = b.moving
+        if m and m.tx == x and m.ty == y then return b end
     end
 end
 
@@ -146,7 +150,6 @@ function L:NewBoard(cfg)
     local board = {
         nextEnemyId=cfg.nextEnemyId or 1,nextBombId=cfg.nextBombId or 1,simRemainder=0,
         runId=cfg.runId,clearedLevel=cfg.clearedLevel or 0,stagesCleared=cfg.stagesCleared or 0,
-        legacyContinuation=cfg.legacyContinuation==true,legacyScore=cfg.legacyScore or 0,
         levelPerformances=cfg.levelPerformances or {},stageStartScore=cfg.score or 0,
         difficulty = difficulty,
         diff       = diff,
@@ -244,6 +247,7 @@ end
 local function explodeBomb(board, bomb, events)
     if bomb.exploded then return 0 end
     bomb.exploded=true
+    if board.mode=="campaign" then L:SettleBomb(bomb) end
     for i, b in ipairs(board.bombs) do
         if b == bomb then table.remove(board.bombs, i) break end
     end
@@ -265,12 +269,23 @@ local function explodeBomb(board, bomb, events)
         for dist = 1, bomb.radius do
             local x, y = bomb.gx + d[1] * dist, bomb.gy + d[2] * dist
             if not inGrid(x, y) or board.grid[y][x] == L.SOLID then break end
+            if board.grid[y][x] > L.BRICK then      -- Eisenkiste, Pulverfass, Sprengziel (nur Kampagne)
+                chainCount = chainCount + L:BlastBlock(board, x, y, cells, events)
+                wallsChanged = true
+                break
+            end
             if board.grid[y][x] == L.BRICK then
                 board.grid[y][x] = L.FLOOR
                 board.score = board.score + SCORE_BRICK * board.diff.multi
                 board.stats.walls = board.stats.walls + 1
                 wallsChanged = true
-                if math.random() < POWERUP_CHANCE then
+                if board.mode == "campaign" then
+                    local kind = board.items[cellKey(x, y)]
+                    if kind then
+                        board.items[cellKey(x, y)] = nil
+                        board.powerups[cellKey(x, y)] = { x = x, y = y, kind = kind }
+                    end
+                elseif math.random() < POWERUP_CHANCE then
                     board.powerups[cellKey(x, y)] = {
                         x = x, y = y,
                         kind = (math.random() < 0.5) and "radius" or "bombs",
@@ -301,8 +316,9 @@ end
 -- ============================================================
 local function respawnPlayer(board)
     local p = board.player
-    p.gx, p.gy = 1, 1
-    p.px, p.py = 1, 1
+    local spawn = board.spawn
+    p.gx, p.gy = spawn and spawn.x or 1, spawn and spawn.y or 1
+    p.px, p.py = p.gx, p.gy
     p.dir = "down"
     p.moving = nil
     p.invuln = INVULN_TIME
@@ -311,6 +327,12 @@ end
 local function hitPlayer(board, events)
     local p = board.player
     if board.state~="RUNNING" or p.invuln>0 then return end
+    if p.shield then
+        p.shield,p.invuln=nil,INVULN_TIME
+        events[#events+1]={type="shield"}
+        return
+    end
+    if board.hits then board.hits=board.hits+1 end
     board.lives = math.max(0,board.lives-1)
     if board.lives <= 0 then
         board.state = "LOST"
@@ -327,6 +349,10 @@ local function tryPickupPowerup(board, events)
     if not pu then return end
     if pu.kind == "radius" then
         p.radius = math.min(p.radius + 1, 6)
+    elseif pu.kind == "speed" then
+        p.speed = math.min(p.speed + 0.5, 6)
+    elseif pu.kind == "kick" or pu.kind == "remote" or pu.kind == "shield" then
+        p[pu.kind] = true
     else
         p.bombsMax = math.min(p.bombsMax + 1, 5)
     end
@@ -335,9 +361,16 @@ local function tryPickupPowerup(board, events)
     table.insert(events, { type = "powerup" })
 end
 
+function L:PlayerArrived(board,events)
+    local p=board.player
+    tryPickupPowerup(board,events)
+    for _,bomb in ipairs(board.bombs) do if bomb.passable and (bomb.gx~=p.gx or bomb.gy~=p.gy) then bomb.passable=false end end
+end
+
 local function updatePlayer(board,dt,events)
     local p=board.player
     p.invuln=math.max(0,p.invuln-dt); p.animT=p.animT+dt
+    if board.mode=="campaign" then return L:MoveCampaignPlayer(board,dt,events) end
     local remaining=PLAYER_SPEED*dt
     for _=1,3 do
         if not p.moving then
@@ -352,8 +385,7 @@ local function updatePlayer(board,dt,events)
         p.px=m.fx+(m.tx-m.fx)*m.progress; p.py=m.fy+(m.ty-m.fy)*m.progress
         if m.progress>=1-1e-10 then
             p.gx,p.gy=m.tx,m.ty; p.px,p.py=p.gx,p.gy; p.moving=nil
-            tryPickupPowerup(board,events)
-            for _,bomb in ipairs(board.bombs) do if bomb.passable and (bomb.gx~=p.gx or bomb.gy~=p.gy) then bomb.passable=false end end
+            L:PlayerArrived(board,events)
         end
         if remaining<=1e-10 then break end
     end
@@ -397,8 +429,9 @@ local function enemyWantsBomb(board, e)
     return false
 end
 
-local function enemyTryPlaceBomb(board, e)
-    local chance = board.lvl.enemyBombChance * board.diff.bombMul
+--- base: Bombenlust je Schritt vor der Schwierigkeit
+local function enemyTryPlaceBomb(board, e, base)
+    local chance = base * board.diff.bombMul
     if chance <= 0 or e.bombActive then return end
     if bombAt(board, e.gx, e.gy) then return end
     if math.random() >= chance then return end
@@ -416,6 +449,7 @@ local function enemyTryPlaceBomb(board, e)
 end
 
 local function updateEnemy(board,e,dt)
+    if board.mode=="campaign" then return L:UpdateCampaignEnemy(board,e,dt) end
     e.animT=e.animT+dt
     local remaining=board.lvl.enemySpeed*board.diff.speedMul*dt
     for _=1,3 do
@@ -428,7 +462,8 @@ local function updateEnemy(board,e,dt)
         m.progress=m.progress+amount; remaining=remaining-amount
         e.px=m.fx+(m.tx-m.fx)*m.progress; e.py=m.fy+(m.ty-m.fy)*m.progress
         if m.progress>=1-1e-10 then
-            e.gx,e.gy=m.tx,m.ty; e.px,e.py=e.gx,e.gy; e.moving=nil; enemyTryPlaceBomb(board,e)
+            e.gx,e.gy=m.tx,m.ty; e.px,e.py=e.gx,e.gy; e.moving=nil
+            enemyTryPlaceBomb(board,e,board.lvl.enemyBombChance)
         end
         if remaining<=1e-10 then break end
     end
@@ -445,6 +480,14 @@ local function actorInBlast(board,actor)
     return false
 end
 L.ActorInBlast=actorInBlast
+L.ExplosionAt=explosionAt
+L.IsWalkable=isWalkable
+L.BombAt=bombAt
+L.ExplodeBomb=explodeBomb
+L.HitPlayer=hitPlayer
+L.EnemyTryPlaceBomb=enemyTryPlaceBomb
+L.BOMB_FUSE=BOMB_FUSE
+L.DIR_VECS=DIR_VECS
 
 -- ============================================================
 -- Update – ein Simulationsschritt
@@ -459,6 +502,10 @@ function L:_Step(board, dt)
     updatePlayer(board, dt, events)
 
     for _,enemy in ipairs(board.enemies) do updateEnemy(board,enemy,dt) end
+    if board.mode=="campaign" then
+        self:StepField(board,dt,events)
+        if board.state~="RUNNING" then return events end
+    end
     -- Existing explosions age first; new explosions keep their complete lifetime.
     for i=#board.explosions,1,-1 do
         local blast=board.explosions[i]; blast.t=blast.t-dt
@@ -477,9 +524,12 @@ function L:_Step(board, dt)
     -- Gegner
     for i = #board.enemies, 1, -1 do
         local e = board.enemies[i]
-        if actorInBlast(board,e) then
+        local vulnerable = (e.invuln or 0) <= 0 and not e.armored and actorInBlast(board, e)
+        if vulnerable and (e.hp or 1) > 1 then
+            self:HurtEnemy(e, events)
+        elseif vulnerable then
             table.remove(board.enemies, i)
-            board.score = board.score + SCORE_ENEMY * board.diff.multi
+            board.score = board.score + (e.points or SCORE_ENEMY) * board.diff.multi
             board.stats.enemies = board.stats.enemies + 1
             table.insert(events, { type = "enemy" })
         else
@@ -499,8 +549,10 @@ function L:_Step(board, dt)
         hitPlayer(board, events)
     end
 
-    -- Level geschafft: alle Gegner besiegt
-    if board.state == "RUNNING" and #board.enemies == 0 then
+    -- Level geschafft: alle Gegner besiegt, in der Kampagne das Ziel des Levels
+    local reached
+    if board.mode == "campaign" then reached = self:CampaignGoalReached(board) else reached = #board.enemies == 0 end
+    if board.state == "RUNNING" and reached then
         board.state = "LEVEL_WON"
         local saved = math.max(0, board.lvl.parTime - board.levelTime)
         board.lastTimeBonus = math.floor(saved) * TIME_BONUS_PER_SEC * board.diff.multi
@@ -545,17 +597,8 @@ function L:Restore(data)
     local function integer(n) return finite(n) and n>=0 and n%1==0 end
     if type(data)~="table" or not self.DIFFS[data.diff or data.difficulty] or not integer(data.level) or data.level<1 or data.level>12
         or not integer(data.score) or not integer(data.lives) or data.lives<1 or data.lives>3 then return nil end
-    if data.version==nil then
-        for _,key in ipairs({"radius","bombsMax","time"}) do if not finite(data[key]) or data[key]<0 then return nil end end
-        if data.radius%1~=0 or data.radius<1 or data.radius>6 or data.bombsMax%1~=0 or data.bombsMax<1 or data.bombsMax>5 then return nil end
-        if data.stats~=nil and type(data.stats)~="table" then return nil end
-        local stats=data.stats or {}
-        for _,key in ipairs({"walls","enemies","powerups","maxChain"}) do if stats[key]~=nil and not integer(stats[key]) then return nil end end
-        return self:NewBoard({difficulty=data.diff or data.difficulty,level=data.level,lives=data.lives,radius=data.radius,bombsMax=data.bombsMax,
-            time=data.time,score=0,clearedLevel=data.level-1,legacyContinuation=true,legacyScore=data.score})
-    end
+    -- Altstände ohne version (1.2.x) werden nicht mehr als Checkpoint fortgesetzt (Altformate Stufe B).
     if data.version~=2 or data.ruleVersion~=2 or data.terminal or type(data.runId)~="string" or data.diff~=data.difficulty
-        or type(data.legacyContinuation)~="boolean" or not integer(data.legacyScore)
         or data.phase~="PLAYING" and data.phase~="PAUSED" and data.phase~="LEVELWIN" and data.phase~="PAUSED_LEVELWIN"
         or data.state~="RUNNING" and data.state~="LEVEL_WON" or not integer(data.clearedLevel) or data.clearedLevel>12
         or not integer(data.stagesCleared) or data.stagesCleared>data.clearedLevel
@@ -565,14 +608,14 @@ function L:Restore(data)
     local cleared=data.state=="LEVEL_WON"
     if (data.phase=="LEVELWIN" or data.phase=="PAUSED_LEVELWIN")~=cleared
         or data.clearedLevel~=(cleared and data.level or data.level-1) or cleared and (data.level>=12 or data.stagesCleared<1)
-        or not data.legacyContinuation and (data.legacyScore~=0 or data.stagesCleared~=data.clearedLevel)
-        or not data.legacyContinuation and data.lives>self.DIFFS[data.diff].lives then return nil end
+        or data.stagesCleared~=data.clearedLevel
+        or data.lives>self.DIFFS[data.diff].lives then return nil end
     for _,key in ipairs({"time","levelTime","lastTimeBonus","stageStartScore"}) do if not finite(data[key]) or data[key]<0 then return nil end end
     if data.levelTime>data.time+1e-8 or data.stageStartScore>data.score then return nil end
     for _,key in ipairs({"walls","enemies","powerups","maxChain","levelReached"}) do if not integer(data.stats[key]) then return nil end end
     if data.stats.levelReached~=data.level then return nil end
     local b={difficulty=data.difficulty,diff=self.DIFFS[data.diff],level=data.level,lvl=ArcadiaNexus.GB_Levels:GetLevel(data.level)}
-    for _,key in ipairs({"state","score","lives","time","levelTime","lastTimeBonus","stageStartScore","simRemainder","runId","clearedLevel","stagesCleared","legacyContinuation","legacyScore","nextEnemyId","nextBombId"}) do b[key]=data[key] end
+    for _,key in ipairs({"state","score","lives","time","levelTime","lastTimeBonus","stageStartScore","simRemainder","runId","clearedLevel","stagesCleared","nextEnemyId","nextBombId"}) do b[key]=data[key] end
     b.stats=self:Copy(data.stats); b.grid={}; b.heldDirs={}; b.spawns={}
     for y=0,self.GRID_H-1 do
         if type(data.grid[y])~="table" then return nil end

@@ -12,6 +12,8 @@ local MAX_LEN = 255
 local TOKENS_MAX = 10
 local QUEUE_MAX = 128
 local QUEUE_TTL = 30
+local PEER_TTL = 120
+local LOCK_QUIET = 120 -- so lange ohne neue Ablehnung, dann gilt eine Kanalsperre als neue Sperre
 
 local function Proto()
     return ArcadiaNexus.MatchProtocol
@@ -41,6 +43,14 @@ local function IsNotInGroup(r)
     return r == 5
 end
 
+--- Kanalsperre des Clients (etwa in Instanzen): Es geht gerade gar keine Addon-Nachricht hinaus (Audit M-07).
+local function IsLockdown(r)
+    r = ResultCode(r)
+    local E = Enum and Enum.SendAddonMessageResult
+    if E then return E.AddOnMessageLockdown ~= nil and r == E.AddOnMessageLockdown end
+    return r == 11
+end
+
 local function IsRetryable(r)
     local E = Enum and Enum.SendAddonMessageResult
     if not E then return r == 3 or r == 8 or r == 11 end
@@ -49,7 +59,41 @@ local function IsRetryable(r)
         or (E.AddOnMessageLockdown ~= nil and r == E.AddOnMessageLockdown)
 end
 
+-- Empfänger geschützt aufrufen; der Fehler landet im Arcadia-Log statt den Empfangspfad abzubrechen (M-04).
+local function Deliver(fn, kind, fromKey, message, ch)
+    local ok, err = pcall(fn, fromKey, message, ch)
+    if not ok and GH_LogError then
+        local t = (message or ""):match("^AN1|([^|]+)") or "?"
+        GH_LogError("MatchWow", "rx " .. kind .. " " .. t .. " from=" .. tostring(fromKey) .. ": " .. tostring(err))
+    end
+end
+
+--- true bei Trial- und Veteranen-Accounts: Sie dürfen seit Patch 12.1.7 keine Addon-Nachrichten senden, empfangen
+--- aber weiter. Ein eigener Fehlercode beim Senden ist nicht dokumentiert, darum zählt der Account-Typ.
+function MT.IsAccountRestricted()
+    return (IsTrialAccount and IsTrialAccount() == true)
+        or (IsVeteranTrialAccount and IsVeteranTrialAccount() == true)
+        or false
+end
+
+--- true auf WoW Forever (Projekt-ID 18, WOW_PROJECT_CAMELOT).
+function MT.IsForever()
+    return WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == (WOW_PROJECT_CAMELOT or 18)
+end
+
+--- Schlüssel auf Forever: "Vorname Nachname", wie im Absender von CHAT_MSG_ADDON und als Ziel beim Flüstern.
+--- Einen Realm gibt es dort nicht; UnitFullName liefert an seiner Stelle den Nachnamen.
+local function ForeverKey(unit)
+    local name, surname
+    if UnitFullName then name, surname = UnitFullName(unit) end
+    name = name or (UnitName and UnitName(unit))
+    if not name or name == "" then return nil end
+    if not surname or surname == "" then return name end
+    return name .. " " .. surname
+end
+
 function MT.LocalPlayerKey()
+    if MT.IsForever() then return ForeverKey("player") end
     local name, realm
     if UnitFullName then
         name, realm = UnitFullName("player")
@@ -64,6 +108,9 @@ end
 
 function MT.NormalizeSender(sender)
     if not sender or sender == "" then return nil end
+    if MT.IsForever() then
+        return sender:match("^([^%-]+)") -- ein angehängter Realm gehört dort nicht zum Schlüssel
+    end
     if string.find(sender, "-", 1, true) then
         return sender
     end
@@ -89,11 +136,17 @@ function MT.GroupMemberKeys()
     local function add(unit)
         if not unit or not UnitExists or not UnitExists(unit) then return end
         if UnitIsUnit and UnitIsUnit(unit, "player") then return end
-        local name, realm = UnitFullName(unit)
-        if not name then return end
-        realm = realm or (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
-        realm = tostring(realm):gsub("%s+", "")
-        local key = (realm ~= "") and (name .. "-" .. realm) or name
+        local key
+        if MT.IsForever() then
+            key = ForeverKey(unit)
+            if not key then return end
+        else
+            local name, realm = UnitFullName(unit)
+            if not name then return end
+            realm = realm or (GetNormalizedRealmName and GetNormalizedRealmName()) or ""
+            realm = tostring(realm):gsub("%s+", "")
+            key = (realm ~= "") and (name .. "-" .. realm) or name
+        end
         if key ~= me and not seen[key] then
             seen[key] = true
             keys[#keys + 1] = key
@@ -140,6 +193,7 @@ function MT.CreateWow()
     local tokens = TOKENS_MAX
     local lastRegen = GetTime and GetTime() or 0
     local pumping = false
+    local lockedAt
 
     local T = {
         name = "wow",
@@ -165,6 +219,17 @@ function MT.CreateWow()
         return ResultCode(result)
     end
 
+    -- Je Sperre ein Hinweis (die Oberfläche schreibt ihn in den Chat) und ein Logeintrag, nicht je Nachricht.
+    local function NoteLockdown()
+        local now = (GetTime and GetTime()) or 0
+        local fresh = not lockedAt or now - lockedAt > LOCK_QUIET
+        lockedAt = now
+        if not fresh then return end
+        if GH_LogInfo then GH_LogInfo("MatchWow", "channel lockdown, queue=" .. tostring(#queue)) end
+        local bus = ArcadiaNexus.EventBus
+        if bus and bus.Emit then bus:Emit("MATCH_CHANNEL_LOCKED") end
+    end
+
     local function Flush()
         Regen()
         while #queue > 0 and tokens > 0 do
@@ -174,7 +239,9 @@ function MT.CreateWow()
             if expired then
                 table.remove(queue, 1)
                 T._dropped = T._dropped + 1
+                if GH_LogInfo then GH_LogInfo("MatchWow", "expired " .. tostring(item.kind)) end
             elseif IsSuccess(r) then
+                lockedAt = nil
                 table.remove(queue, 1)
                 tokens = tokens - 1
                 T._sent = T._sent + 1
@@ -186,6 +253,7 @@ function MT.CreateWow()
                 end
             elseif IsRetryable(r) then
                 -- Throttle / Lockdown: später erneut
+                if IsLockdown(r) then NoteLockdown() end
                 break
             else
                 table.remove(queue, 1)
@@ -200,6 +268,21 @@ function MT.CreateWow()
                 Flush()
             end)
         end
+    end
+
+    -- Abschlusspakete einer beendeten Partie: Sie müssen auch dann noch ankommen, wenn der Host sofort geht.
+    local function IsTerminalPayload(item)
+        local kind = item.kind
+        return kind == "SNAPSHOT" or kind == "RESULT"
+            or kind == "PRIVATE" or kind == "PRIVATEPART"
+    end
+
+    --- Liegt das Ergebnis dieser Partie noch in der Warteschlange?
+    local function ResultPending(matchId)
+        for i = 1, #queue do
+            if queue[i].kind == "RESULT" and queue[i].matchId == matchId then return true end
+        end
+        return false
     end
 
     local function Enqueue(chatType, payload, target)
@@ -217,6 +300,8 @@ function MT.CreateWow()
         local kind, fields = msg.type, msg.fields
         local revision = tonumber(fields.rev or fields.stateRevision) or 0
         local replaceable = kind == "SNAPSHOT" or kind == "PRIVATE" or kind == "PRIVATEPART" or kind == "ANNOUNCE"
+        -- Wartet das Ergebnis noch, stellt sich der Abbruch dahinter an, statt es zu verdrängen (Audit 1.3.0, N-013).
+        local afterResult = kind == "ABORT" and ResultPending(fields.matchId)
         for i = #queue, 1, -1 do
             local prior = queue[i]
             if prior.matchId == fields.matchId and prior.chatType == chatType and prior.target == target then
@@ -227,7 +312,7 @@ function MT.CreateWow()
                 end
                 local replace = replaceable and ((prior.kind == kind and prior.part == fields.part)
                     or (private and revision > prior.revision))
-                if kind == "ABORT" or (replace and revision >= prior.revision) then
+                if (kind == "ABORT" and not (afterResult and IsTerminalPayload(prior))) or (replace and revision >= prior.revision) then
                     table.remove(queue, i)
                 end
             end
@@ -240,7 +325,7 @@ function MT.CreateWow()
         local item = { chatType = chatType, payload = payload, target = target,
             kind = kind, matchId = fields.matchId, revision = revision, part = fields.part,
             at = (GetTime and GetTime()) or 0 }
-        if kind == "ABORT" or kind == "LEAVE" then table.insert(queue, 1, item)
+        if (kind == "ABORT" and not afterResult) or kind == "LEAVE" then table.insert(queue, 1, item)
         else queue[#queue + 1] = item end
         Flush()
     end
@@ -270,12 +355,6 @@ function MT.CreateWow()
         return true
     end
 
-    local function IsTerminalPayload(item)
-        local kind = item.kind
-        return kind == "SNAPSHOT" or kind == "RESULT"
-            or kind == "PRIVATE" or kind == "PRIVATEPART"
-    end
-
     function T:DiscardMatch(matchId)
         for i = #queue, 1, -1 do
             local item = queue[i]
@@ -286,13 +365,13 @@ function MT.CreateWow()
         end
     end
 
-    -- Terminaler Rematch: bereits erzeugte Abschlusspakete dieser Match-ID
-    -- bleiben in der bestehenden Queue. Flush übergibt sie an die WoW-API.
+    -- Revanche oder Verlassen nach dem Ende: bereits erzeugte Abschlusspakete dieser Match-ID
+    -- bleiben samt Abbruch in der bestehenden Queue. Flush übergibt sie an die WoW-API.
     function T:RetainTerminal(matchId)
         if not matchId then return end
         for i = #queue, 1, -1 do
             local item = queue[i]
-            if item.matchId == matchId and not IsTerminalPayload(item) then
+            if item.matchId == matchId and not IsTerminalPayload(item) and item.kind ~= "ABORT" then
                 table.remove(queue, i)
             end
         end
@@ -301,9 +380,10 @@ function MT.CreateWow()
 
     function T:GetQueueSize() return #queue end
 
+    -- Bekannte Gegenstellen für Broadcasts ohne Gruppe, mit Zeitpunkt der letzten Unicast-Nachricht (M-05).
     function T:NotePeer(key)
         if key and key ~= handlerKey then
-            peers[key] = true
+            peers[key] = (GetTime and GetTime()) or 0
         end
     end
 
@@ -313,9 +393,24 @@ function MT.CreateWow()
             Enqueue(chatType, payload, nil)
             return
         end
-        for key in pairs(peers) do
-            Enqueue("WHISPER", payload, key)
+        -- Ohne Gruppe (PLAN_AUDIT_2026-11-22, M-05): ANNOUNCE gilt nur auf dem Gruppenkanal, der Browser verwirft es
+        -- als Whisper – also gar nicht senden. Andere Nachrichten nur an Gegenstellen der letzten PEER_TTL Sekunden;
+        -- ältere Einträge fallen heraus, damit die Liste nicht ewig wächst.
+        if (payload or ""):match("^AN1|([^|]+)") == "ANNOUNCE" then return end
+        local now = (GetTime and GetTime()) or 0
+        for key, seen in pairs(peers) do
+            if now - seen > PEER_TTL then
+                peers[key] = nil
+            else
+                Enqueue("WHISPER", payload, key)
+            end
         end
+    end
+
+    function T:PeerCount()
+        local n = 0
+        for _ in pairs(peers) do n = n + 1 end
+        return n
     end
 
     function T:Unicast(fromKey, toKey, payload)
@@ -346,11 +441,13 @@ function MT.CreateWow()
                     .. " n=" .. tostring(message and #message) .. " from=" .. tostring(fromKey))
             end
         end
+        -- Jeder Empfänger läuft geschützt: Ein Fehler in einem Handler darf weder die Mithörer noch spätere
+        -- Nachrichten blockieren (PLAN_AUDIT_2026-11-22, M-04).
         if handler and not (handlerKey and fromKey == handlerKey) then
-            handler(fromKey, message, ch)
+            Deliver(handler, "handler", fromKey, message, ch)
         end
         for i = 1, #subs do
-            subs[i](fromKey, message, ch)
+            Deliver(subs[i], "sub", fromKey, message, ch)
         end
     end)
 
@@ -359,11 +456,27 @@ function MT.CreateWow()
     return T
 end
 
+local prefixReady, prefixFailLogged = false, false
+
+--- Ohne angemeldeten Prefix kommt keine Nachricht an. StartWow läuft oft: Ein Fehlschlag wird jedes Mal neu versucht,
+--- aber nur einmal gemeldet (Audit M-07). Ältere Clients geben true/false zurück, manche nichts.
+local function RegisterPrefix(prefix)
+    if prefixReady or not (C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix) then return end
+    local r = ResultCode(C_ChatInfo.RegisterAddonMessagePrefix(prefix))
+    local E = Enum and Enum.RegisterAddonMessagePrefixResult
+    if r == ((E and E.Success) or 0) or r == ((E and E.DuplicatePrefix) or 1) then
+        prefixReady = true
+        return
+    end
+    if prefixFailLogged then return end
+    prefixFailLogged = true
+    if GH_LogError then
+        GH_LogError("MatchWow", "prefix " .. tostring(prefix) .. " not registered: " .. tostring(r))
+    end
+end
+
 function MT.StartWow()
     local P = Proto()
-    local prefix = (P and P.PREFIX) or "ANMATCH"
-    if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
-        C_ChatInfo.RegisterAddonMessagePrefix(prefix)
-    end
+    RegisterPrefix((P and P.PREFIX) or "ANMATCH")
     return MT.CreateWow()
 end

@@ -1,4 +1,5 @@
 -- Minesweeper rule v2: safe first reveal, atomic chording, pure board rules.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local L={}
 A.MS_Logic=L

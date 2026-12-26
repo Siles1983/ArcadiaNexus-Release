@@ -10,6 +10,7 @@
 -- ============================================================
 -- DEUTSCH (deDE)
 -- ============================================================
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RegisterLocale("ARCADIAPAIRS", "deDE", {
 
     -- Schwierigkeits-Buttons (Renderer)
@@ -30,7 +31,14 @@ ArcadiaNexus.RegisterLocale("ARCADIAPAIRS", "deDE", {
     lbl_moves       = "Züge",
     lbl_pairs       = "Paare",
     lbl_time        = "Zeit",
-    lbl_score       = "Stand",
+    lbl_best        = "Bestwert",
+
+    -- Kopfzeile des Rahmens
+    head_pairs      = "Paare %d / %d",
+    head_mp         = "Du %d : %d Gegner",
+    head_turn_me    = "Du bist dran",
+    head_turn_opp   = "Gegner ist dran",
+
     hud_streak      = "Serie ×%d",
     hud_win_float   = "Alle Paare!",
     hud_lose_float  = "Zeit abgelaufen!",
@@ -40,11 +48,6 @@ ArcadiaNexus.RegisterLocale("ARCADIAPAIRS", "deDE", {
 
     -- Hint (Renderer)
     hint_start      = "|cffaaaaaa Wähle eine Schwierigkeit um zu starten.|r",
-
-    -- Statusbar (Renderer)
-    stats_moves_pairs = "|cffaaaaaa Züge:|r %d   |cffaaaaaa Paare:|r %d/%d",
-    timer_color_ok    = "|cffffff00",
-    timer_color_warn  = "|cffff4444",
 
     -- Overlay: Sieg (Renderer)
     result_win_title    = "|cffffd700Alle Paare gefunden!|r",
@@ -83,12 +86,19 @@ ArcadiaNexus.RegisterLocale("ARCADIAPAIRS", "deDE", {
     guide_click     = "|cffffff00Linksklick:|r Karte aufdecken. Zwei aufgedeckte Karten werden auf Übereinstimmung geprüft.",
     guide_match     = "|cffffff00Treffer:|r Beide Karten bleiben sichtbar (abgedunkelt) und werden aus dem Spiel genommen.",
     guide_miss      = "|cffffff00Kein Treffer:|r Beide Karten werden kurz angezeigt, dann wieder umgedreht.",
-    guide_timer     = "|cffffff00Timer:|r Optional aktivierbar. Bei Ablauf: Spiel verloren. Wird oben rechts angezeigt.",
-    guide_hint      = "|cffaaaaaa Schwierigkeit und Timer im Spielfeld wählbar. Thema & Rückseite hier in den Einstellungen.|r",
+    guide_timer     = "|cffffff00Timer:|r Optional aktivierbar. Bei Ablauf: Spiel verloren. Die Restzeit steht auf dem unteren Schild, ohne Timer dein Bestwert.",
+    guide_hint      = "|cffaaaaaa Schwierigkeit und Timer im Spielfeld wählbar. Deck & Rückseite hier in den Einstellungen.|r",
     guide_mp        = "|cffffff00Mehrspieler:|r Duell 4×4 gegen einen Menschen. Treffer = nochmal. Verdeckte Karten bleiben geheim.",
 
-    -- Reset
-    btn_reset       = "Reset",
+    -- Audit 2026-11-22 G-50: früher fest im Code
+    deck_karazhan = "Karazhan",
+    deck_allstars = "Arcadia-Allstars",
+
+    -- Kartenrückseite (bis 1.2.7 fest in SR:GetModeList)
+    back_auto     = "Automatisch (Fraktion)",
+    back_alliance = "Allianz",
+    back_horde    = "Horde",
+    back_neutral  = "Neutral (Karazhan)",
 })
 
 -- ============================================================
@@ -114,7 +124,14 @@ ArcadiaNexus.RegisterLocale("ARCADIAPAIRS", "enUS", {
     lbl_moves       = "Moves",
     lbl_pairs       = "Pairs",
     lbl_time        = "Time",
-    lbl_score       = "Score",
+    lbl_best        = "Best score",
+
+    -- Header of the frame
+    head_pairs      = "Pairs %d / %d",
+    head_mp         = "You %d : %d Opponent",
+    head_turn_me    = "Your turn",
+    head_turn_opp   = "Opponent's turn",
+
     hud_streak      = "Streak ×%d",
     hud_win_float   = "All pairs!",
     hud_lose_float  = "Time's up!",
@@ -124,11 +141,6 @@ ArcadiaNexus.RegisterLocale("ARCADIAPAIRS", "enUS", {
 
     -- Hint
     hint_start      = "|cffaaaaaa Choose a difficulty to start.|r",
-
-    -- Statusbar
-    stats_moves_pairs = "|cffaaaaaa Moves:|r %d   |cffaaaaaa Pairs:|r %d/%d",
-    timer_color_ok    = "|cffffff00",
-    timer_color_warn  = "|cffff4444",
 
     -- Overlay: Win
     result_win_title    = "|cffffd700All pairs found!|r",
@@ -167,10 +179,17 @@ ArcadiaNexus.RegisterLocale("ARCADIAPAIRS", "enUS", {
     guide_click     = "|cffffff00Left-click:|r Reveal a card. Two revealed cards are checked for a match.",
     guide_match     = "|cffffff00Match:|r Both cards stay visible (dimmed) and are removed from play.",
     guide_miss      = "|cffffff00No match:|r Both cards are shown briefly, then flipped back.",
-    guide_timer     = "|cffffff00Timer:|r Optional. When it runs out: game lost. Shown in the top right.",
-    guide_hint      = "|cffaaaaaa Difficulty and timer chosen in the game area. Theme & card back set here.|r",
+    guide_timer     = "|cffffff00Timer:|r Optional. When it runs out: game lost. The lower sign shows the time left, or your best score without a timer.",
+    guide_hint      = "|cffaaaaaa Difficulty and timer chosen in the game area. Deck & card back set here.|r",
     guide_mp        = "|cffffff00Multiplayer:|r 4×4 duel vs another player. A match keeps your turn. Hidden cards stay secret.",
 
-    -- Reset
-    btn_reset       = "Reset",
+    -- Audit 2026-11-22 G-50: früher fest im Code
+    deck_karazhan = "Karazhan",
+    deck_allstars = "Arcadia All-Stars",
+
+    -- Card back (until 1.2.7 hard-coded in SR:GetModeList)
+    back_auto     = "Automatic (faction)",
+    back_alliance = "Alliance",
+    back_horde    = "Horde",
+    back_neutral  = "Neutral (Karazhan)",
 })

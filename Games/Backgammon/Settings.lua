@@ -1,3 +1,4 @@
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = ArcadiaNexus
 A.BG_Settings = {}
 local S = A.BG_Settings

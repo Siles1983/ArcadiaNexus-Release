@@ -3,6 +3,7 @@
     Games/AlienDefense/AlienDefense_Leaderboard.lua
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 local LR = ArcadiaNexus.LeaderboardRegistry
 if not LR or not LR.SECTION then return end
 local S  = LR.SECTION
@@ -16,12 +17,5 @@ table.insert(stats.rows, { field = "bestLevel", labelKey = "lb_ad_best" })
 ArcadiaNexus.RegisterLeaderboard({
     gameId = "ALIENDEFENSE",
     difficulties = { "easy", "normal", "hard" },
-    sections = { S.TopScores(3), stats,
-        {type="top_scores", field="legacyHighscores", count=3, titleKey="lb_ad_legacy", hideIfEmpty=true},
-        {type="stats", titleKey="lb_ad_legacy_stats", rows={
-            {field="legacyWaves", labelKey="lb_levels_cleared"},
-            {field="legacyPlayed", labelKey="lb_played"},
-            {field="legacyLosses", labelKey="lb_losses"},
-        }},
-    },
+    sections = { S.TopScores(3), stats },
 })

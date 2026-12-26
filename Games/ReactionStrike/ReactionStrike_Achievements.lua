@@ -27,6 +27,16 @@ ArcadiaNexus.RegisterAchievements({
     },
 
     { id="RS_SPEED", gameId="REACTIONSTRIKE", category="GESCHICK",
+        -- Ältere Stände: Fortschritt = erreichte Stufe (früher Persistence).
+        normalizeProgress = function(progress, unlocked)
+            if progress.ruleVersion == 2 then return end
+            progress.legacyCurrent = progress.current
+            local tier = 0
+            for i, id in ipairs({ "RS_SPEED_BRONZE", "RS_SPEED_SILBER", "RS_SPEED_GOLD" }) do
+                if unlocked[id] then tier = i end
+            end
+            progress.tier, progress.current, progress.ruleVersion = tier, tier, 2
+        end,
       title_de="Lichtschnell", title_en="Lightning Reflexes",
       desc_de="Reagiere blitzschnell.", desc_en="React lightning fast.",
       icon="Interface\\Icons\\Spell_Holy_BorrowedTime",
@@ -34,7 +44,7 @@ ArcadiaNexus.RegisterAchievements({
           if data.gameId ~= "REACTIONSTRIKE" or data.result ~= "WIN" then return 0 end
           local ms=data.reactionMs
           if type(ms)~="number" then return 0 end
-          if ms < 50 then return 3 end
+          if ms < 170 then return 3 end -- Siles, 2026-12-19: unter 50 ms ging nur durch Raten
           if ms < 200 then return 2 end
           if ms < 400 then return 1 end
           return 0
@@ -42,13 +52,28 @@ ArcadiaNexus.RegisterAchievements({
       tiers = {
           { id="RS_SPEED_BRONZE", tierName="Bronze", target=1, xp=20, desc_de="Reagiere in unter 400 ms.", desc_en="React in under 400 ms." },
           { id="RS_SPEED_SILBER", tierName="Silber", target=2, xp=45, desc_de="Reagiere in unter 200 ms.", desc_en="React in under 200 ms." },
-          { id="RS_SPEED_GOLD", tierName="Gold", target=3, xp=75, desc_de="Reagiere in unter 50 ms!", desc_en="React in under 50 ms!" },
+          { id="RS_SPEED_GOLD", tierName="Gold", target=3, xp=75, desc_de="Reagiere in unter 170 ms!", desc_en="React in under 170 ms!" },
       },
     },
 
     { id="RS_FAKEOUT", gameId="REACTIONSTRIKE", category="GESCHICK",
+        -- Importierte Stände (PLAN_AUDIT_2026-11-22, G-08; bis 1.2.7 in RS_Settings:EnsureCounters): Fortschritt mindestens
+        -- auf die erreichte Stufe und den gespeicherten Zähler heben. Schon umgestellte Stände (legacyCurrent) nicht erneut.
+        normalizeProgress = function(progress, unlocked)
+            if progress.ruleVersion == 2 then return end
+            if progress.legacyCurrent == nil then
+                local settings = ArcadiaNexus.Persistence and ArcadiaNexus.Persistence:GetGameSettings("REACTIONSTRIKE")
+                local baseline = math.max(settings and settings.fakeoutsSurvived or 0, progress.current or 0)
+                for i, id in ipairs({ "RS_FAKEOUT_BRONZE", "RS_FAKEOUT_SILBER", "RS_FAKEOUT_GOLD" }) do
+                    if unlocked[id] then baseline = math.max(baseline, ({ 5, 20, 50 })[i]) end
+                end
+                progress.legacyCurrent = progress.current
+                progress.current = baseline
+            end
+            progress.ruleVersion = 2
+        end,
       title_de="Ungetäuscht", title_en="Unfooled",
-      desc_de="Lass dich nicht von Fakeout-Orbs täuschen.", desc_en="Survive fakeout orbs.",
+      desc_de="Lass dich nicht vom Flammenschädel täuschen.", desc_en="Do not fall for the flaming skull.",
       icon="Interface\\Icons\\Spell_Fire_FlameBolt",
       condition = function(data, db)
           if data.gameId ~= "REACTIONSTRIKE" or not data.fakeoutEvent then return nil end

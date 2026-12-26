@@ -8,10 +8,10 @@
       ArcadiaNexus.AchievementIcons.IsValid(icon)
       ArcadiaNexus.AchievementIcons.Normalize(icon, groupId?)
       ArcadiaNexus.AchievementIcons.ApplyToTexture(texture, icon)
-      ArcadiaNexus.AchievementIcons.AuditAll() → { issues, total }
+      ArcadiaNexus.AchievementIcons:AuditRegistered()   (Dev-Befehl, Tests)
 ]]
 
-ArcadiaNexus = ArcadiaNexus or {}
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.AchievementIcons = {}
 
 local AI = ArcadiaNexus.AchievementIcons
@@ -91,10 +91,6 @@ function AI:ApplyToTexture(texture, icon)
     texture:Show()
 end
 
---- Durchläuft alle registrierten Achievement-Gruppen und meldet Probleme.
-function AI:AuditAll()
-    return self:AuditRegistered()
-end
 
 --- Normalisiert alle Icons in AchievementData (nach Index-Aggregation).
 function AI:NormalizeGroup(group)

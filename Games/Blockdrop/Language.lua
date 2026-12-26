@@ -4,12 +4,13 @@
 
     Alle lokalisierbaren Strings fuer BlockDrop.
     Zugriff: local L = ArcadiaNexus.GetLocaleTable("BLOCKDROP")
-    WICHTIG: "Blockdrop" ist der korrekte Name – immer "BlockDrop" verwenden!
+    WICHTIG: Der sichtbare Name ist immer "BlockDrop" (Ordner und Dateien heißen Blockdrop).
 ]]
 
 -- ============================================================
 -- DEUTSCH (deDE)
 -- ============================================================
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.RegisterLocale("BLOCKDROP", "deDE", {
 
     -- Buttons (Renderer)
@@ -19,10 +20,9 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "deDE", {
     btn_resume      = "Weiter",
 
     -- Save-Slots
-    menu_title      = "Blockdrop",
+    menu_title      = "BlockDrop",
     slot_info       = "Level %d · %s",
     slot_paused     = "läuft",
-    hint_select_slot = "Wähle einen Speicherslot",
     confirm_overwrite = "Spielstand überschreiben?",
     confirm_overwrite_body = "Slot %d enthält einen Spielstand.",
     confirm_delete  = "Spielstand wirklich löschen?",
@@ -32,7 +32,6 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "deDE", {
     hint_start      = "|cffaaaaaa Drücke \"Spiel starten\" um zu beginnen.|r",
 
     -- Side-Panel Labels (Renderer)
-    label_next      = "|cffffff00Nächster:|r",
     label_score     = "Punkte",
     label_level     = "Level",
     label_lines     = "Reihen",
@@ -43,9 +42,7 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "deDE", {
 
     -- Game-Over-Panel (Renderer)
     gameover_title  = "|cffFF4444Spiel vorbei|r",
-    gameover_score  = "Punkte: ",
     gameover_lines  = "Reihen: ",
-    gameover_best   = "Bestzeit: ",
     btn_retry       = "Nochmal!",
     btn_menu        = "Menü",
 
@@ -54,16 +51,11 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "deDE", {
     box_sounds      = "Sound",
     box_guide       = "Anleitung",
 
-    btn_reset       = "Reset",
-
-    -- Settings-Panel: Hintergrund
-    label_background = "Hintergrund",
-    bg_classic       = "Klassisch",
-    bg_alliance      = "Allianz",
-    bg_horde         = "Horde",
 
     -- Settings-Panel: Vorschau-Hint
-    hint_blocks     = "|cffaaaaaa7 Block-Typen – I O T L J S Z|r",
+    theme_cargo     = "Fracht",
+    theme_colors    = "Bunte Kisten",
+    hint_blocks     = "|cffaaaaaaJede Form hat ihre eigene Fracht oder Farbe.|r",
 
     -- Settings-Panel: Sounds
     snd_move          = "Block bewegen",
@@ -83,14 +75,17 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "deDE", {
     guide_mult      = "  Multiplikator: (Level+1). Level beginnt bei 0 und zählt als x1; jedes weitere Level erhöht den Faktor um 1.",
     guide_empty2    = "",
     guide_levelup   = "|cffffff00Level-Up:|r  Alle 10 gelöschten Reihen. Blöcke fallen schneller!",
-    guide_highscore = "|cffffff00Highscore:|r  Top 3, wird pro Charakter gespeichert.",
+    guide_highscore = "|cffffff00Highscore:|r  Top 3, wird je Profil gespeichert.",
     guide_sizes     = "  10 x 20 Blöcke – Klassisches Format. Siebener-Beutel: jede Form einmal, dann neu mischen.",
-    guide_pause="  P / Gamepad-Pause: Pause und Fortsetzen. Escape: speichern und verlassen. Links/Rechts halten für Wiederholung.",
+    guide_pause="  P: Pause und Fortsetzen. Escape: speichern und verlassen. Links/Rechts halten für Wiederholung.",
     guide_lock="  Kurze Einrastzeit am Boden; Bewegungen/Rotationen können sie nur begrenzt verlängern. Harddrop sperrt sofort, ohne Zusatzpunkte.",
+    guide_harbor="  Der Hafenmeister bekommt Panik, sobald der Stapel bis in die obersten sechs Reihen reicht.",
     invalid_save="Spielstand kann nicht fortgesetzt werden",
     invalid_save_body="Ungültige oder unvollständige Brett-/Stein-/Restzeitdaten. Der gespeicherte Stand wurde nicht verändert.",
-    legacy_save="Altfortsetzung: Brett erhalten, neue Uhren/Beutel ab gespeicherter Vorschau",
 
+
+    -- Bestenliste (PLAN_ARCHITEKTUR_PAKET9 Schritt 4, U-16; bis 1.2.7 in UI/Core/Language.lua)
+    lb_bld_best_lines   = "Beste Reihen in einer Partie",
 })
 
 -- ============================================================
@@ -105,10 +100,9 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "enUS", {
     btn_resume      = "Resume",
 
     -- Save slots
-    menu_title      = "Blockdrop",
+    menu_title      = "BlockDrop",
     slot_info       = "Level %d · %s",
     slot_paused     = "in progress",
-    hint_select_slot = "Choose a save slot",
     confirm_overwrite = "Overwrite save?",
     confirm_overwrite_body = "Slot %d already has a save.",
     confirm_delete  = "Delete this save?",
@@ -118,7 +112,6 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "enUS", {
     hint_start      = "|cffaaaaaa Press \"Start Game\" to begin.|r",
 
     -- Side-Panel Labels
-    label_next      = "|cffffff00Next:|r",
     label_score     = "Score",
     label_level     = "Level",
     label_lines     = "Lines",
@@ -129,9 +122,7 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "enUS", {
 
     -- Game-Over
     gameover_title  = "|cffFF4444Game Over|r",
-    gameover_score  = "Score: ",
     gameover_lines  = "Lines: ",
-    gameover_best   = "Best: ",
     btn_retry       = "Retry!",
     btn_menu        = "Menu",
 
@@ -140,16 +131,11 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "enUS", {
     box_sounds      = "Sound",
     box_guide       = "Guide",
 
-    btn_reset       = "Reset",
-
-    -- Background dropdown
-    label_background = "Background",
-    bg_classic       = "Classic",
-    bg_alliance      = "Alliance",
-    bg_horde         = "Horde",
 
     -- Preview hint
-    hint_blocks     = "|cffaaaaaa7 block types – I O T L J S Z|r",
+    theme_cargo     = "Cargo",
+    theme_colors    = "Colored Crates",
+    hint_blocks     = "|cffaaaaaaEvery shape has its own cargo or color.|r",
 
     -- Settings-Panel: Sounds
     snd_move          = "Move block",
@@ -169,12 +155,15 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "enUS", {
     guide_mult      = "  Multiplier: (Level+1). Level starts at 0 and counts as x1; each further level raises the factor by 1.",
     guide_empty2    = "",
     guide_levelup   = "|cffffff00Level-Up:|r  Every 10 cleared lines. Blocks fall faster!",
-    guide_highscore = "|cffffff00Highscore:|r  Top 3, saved per character.",
+    guide_highscore = "|cffffff00Highscore:|r  Top 3, saved per profile.",
     guide_sizes     = "  10 x 20 blocks – classic format. Seven-piece bag: every shape once, then reshuffle.",
-    guide_pause="  P / gamepad Pause: pause and resume. Escape: save and exit. Hold Left/Right for repeat movement.",
+    guide_pause="  P: pause and resume. Escape: save and exit. Hold Left/Right for repeat movement.",
     guide_lock="  Brief lock delay on ground; moves/rotations can extend it a limited number of times. Hard drop locks immediately, no bonus points.",
+    guide_harbor="  The harbormaster panics as soon as the stack reaches the top six rows.",
     invalid_save="Unable to continue this save",
     invalid_save_body="Invalid or incomplete board/piece/clock data. The stored save has not been changed.",
-    legacy_save="Legacy continuation: board retained, new clocks/bag after saved preview",
 
+
+    -- Bestenliste (PLAN_ARCHITEKTUR_PAKET9 Schritt 4, U-16; bis 1.2.7 in UI/Core/Language.lua)
+    lb_bld_best_lines   = "Best lines in one game",
 })

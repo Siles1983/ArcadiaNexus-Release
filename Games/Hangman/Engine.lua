@@ -1,4 +1,5 @@
 -- Nether Bound: session-owned durable rounds; presentation cannot prevent results.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local E={state='IDLE',_revision=0}; A.HGM_Engine=E
 local function L() return A.HGM_Logic end
@@ -8,6 +9,7 @@ local function UI(name,...)
  local ok,err=pcall(R[name],R,...)
  if not ok and GH_LogError then GH_LogError('Nether Bound '..name,tostring(err)) end
 end
+-- _layoutEditing setzt das Layout-Werkzeug des Dev-Addons; solange es gilt, startet keine Runde.
 function E:IsConfigLocked() return self.state~='IDLE' or self._layoutEditing==true end
 function E:_EndSession()
  if self._sessionId then A.Lifecycle:EndGame('HANGMAN',self._sessionId); self._sessionId=nil end
@@ -15,7 +17,6 @@ end
 -- Lifecycle compatibility: this game has no resumable rounds or slot menu.
 function E:SaveAndPause() self:StopGame() end
 function E:StopGame()
- if A.HGM_DevLayout then A.HGM_DevLayout:Disable() end
  self:_EndSession(); self.state='IDLE'; self.board=nil; self._result=nil; self._revision=self._revision+1
  UI('EnterIdleState')
 end
@@ -51,7 +52,13 @@ function E:PlaySound(key)
  local id=({start=166314,hit=166310,error=166308,win=166318,loss=168449})[key]
  if id and PlaySound then PlaySound(id,'SFX') end
 end
+--- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
+function E:DialogOpen()
+ local H=A.UI
+ return H~=nil and H.IsInputOverlayOpen~=nil and H.IsInputOverlayOpen()
+end
 function E:GuessLetter(letter)
+ if self:DialogOpen() then return false end
  if self.state~='PLAYING' or not self._sessionId or not A.GameSession:IsSession(self,self._sessionId)
   or type(letter)~='string' or not letter:match('^[a-zA-Z]$') then return false end
  local found=L():GuessLetter(self.board,letter); if found==nil then return false end

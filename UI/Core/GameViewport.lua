@@ -7,6 +7,7 @@
     coordinate space without scaling gameplay, hit regions, or pixel assets.
 ]]
 
+local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.UI = ArcadiaNexus.UI or {}
 local UI = ArcadiaNexus.UI
 
@@ -56,15 +57,3 @@ function UI.CreateGameViewport(parent, opts)
     outer._gameViewport = viewport
     return viewport
 end
-
----Attach a centered canvas to an already-created lifecycle container.
----@param outer Frame
----@param opts? ArcadiaGameViewportOptions
----@return Frame canvas, ArcadiaGameViewport viewport
-function UI.AttachGameCanvas(outer, opts)
-    opts = opts or {}
-    opts.outer = outer
-    local viewport = UI.CreateGameViewport(outer:GetParent(), opts)
-    return viewport.canvas, viewport
-end
-

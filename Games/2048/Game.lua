@@ -1,4 +1,5 @@
 -- 2048 session state. Rules and move traces belong to Logic.
+local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 local Game = {}
 Game.__index = Game

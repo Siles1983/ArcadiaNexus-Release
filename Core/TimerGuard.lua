@@ -7,11 +7,13 @@
     Öffentliche API:
       local tg = ArcadiaNexus.TimerGuard.New()
       tg:After(delay, fn)              -- one-shot
+      tg:AfterHold(delay, held, fn)    -- wie After, wartet danach aber, solange held() wahr ist (offene Rückfrage)
       tg:EveryAfter(interval, fn)      -- guarded recursive After chain
       tg:EveryTicker(interval, fn)     -- C_Timer.NewTicker (cancelled on :Cancel)
-      tg:RunSequence(steps, onDone)    -- { { delay, fn }, ... } Schrittfolge
+      tg:RunSequence(steps, onDone)    -- { { delay, fn }, ... } Schrittfolge. ACHTUNG: ruft zuerst tg:Cancel() auf und
+                                       -- verwirft damit ALLE offenen Timer dieses Guards (PLAN_AUDIT_2026-11-22, K-09).
+                                       -- Effekte, die eine Sequenz überdauern sollen, brauchen einen eigenen Guard.
       tg:Cancel()                      -- invalidate callbacks + cancel tickers
-      tg:Generation()                  -- current generation (debug/tests)
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -36,15 +38,20 @@ function TG:Cancel()
     self._tickers = {}
 end
 
-function TG:Generation()
-    return self._gen
-end
 
 function TG:After(delay, fn)
     local gen = self._gen
     C_Timer.After(delay, function()
         if gen ~= self._gen then return end
         fn()
+    end)
+end
+
+--- Wie After. Ist held() beim Ablauf wahr, wird alle 0,1 s neu gefragt und fn erst danach gerufen (Audit 1.3.0, N-059).
+local HOLD_POLL = 0.1
+function TG:AfterHold(delay, held, fn)
+    self:After(delay, function()
+        if held() then self:AfterHold(HOLD_POLL, held, fn) else fn() end
     end)
 end
 
@@ -71,7 +78,8 @@ function TG:EveryTicker(interval, fn)
     return ticker
 end
 
---- Schrittweise Sequenz (Deal-Animationen, ShellGame-Shuffle-Vorbereitung).
+--- Schrittweise Sequenz (Deal-Animationen, ShellGame-Shuffle-Vorbereitung). Bricht vorher alle Timer dieses Guards ab
+--- (gewollt bei BubbleShooter-Auflösung und ShellGame-Mischen; K-09).
 --- steps = { { delay = 0.3, fn = function() end }, ... }
 function TG:RunSequence(steps, onDone)
     self:Cancel()
