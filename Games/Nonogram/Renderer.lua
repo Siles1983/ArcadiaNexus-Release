@@ -910,6 +910,7 @@ function R:ShowSlotMenu()
     local A=ArcadiaNexus; local S=A.NON_Settings; local loc=A.GetLocaleTable('NONOGRAM')
     self:_ShowBackdrop()
     if not self._slotMenu then self._slotMenu=A.UI.CreateSaveSlotMenu({parent=self._canvas,maxSlots=3,L=loc,
+        prepare=function() S:CleanSlots() end,
         loadSlot=function(slot)
             local raw=S:LoadSlot(slot); if not raw then return end
             if type(raw)~='table' then return {invalid=true} end local copy=A.NON_Logic:Copy(raw)

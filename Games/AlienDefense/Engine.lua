@@ -9,8 +9,9 @@
 --  - GameLoop (Core/GameLoop) für OnUpdate-Loop
 --  - OnHide → SaveAndPause (kein Spiel läuft im Hintergrund)
 --  - GAME_RESULT-Event bei Win/Loss (uppercase)
---  - Spielregeln NUR in Logic.lua, UI NUR in Renderer.lua
---  - Custom-WAVs via PlaySoundFile; Win bleibt SOUNDKIT-ID
+--  - Spielregeln NUR in Logic/Waves/Base/Foes.lua, UI NUR in Renderer/Hud.lua
+--  - Zwischen den Wellen: TRANSITION, dort ist die Werkstatt offen
+--  - Eigene Klänge via PlaySoundFile; Win bleibt SOUNDKIT-ID
 -- ============================================================
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -24,14 +25,14 @@ E.gameState = nil
 
 local _gameLoop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AD_LoopFrame")
 
--- ── Custom-WAVs (alle 0,5 s) ──────────────────────────────────
+-- ── Eigene Klänge (_tools/gen_ad_sounds.py) ───────────────────
 -- Kein StopSound: Samples dürfen überlappen, Retrigger wird gedrosselt.
 local SND_PATH          = "Interface\\AddOns\\ArcadiaNexus\\Games\\AlienDefense\\assets\\sound\\"
-local SND_PLAYER_SHOOT  = SND_PATH .. "playership_shoot.ogg"
-local SND_ALIEN_SHOOT   = SND_PATH .. "enemyship_shoot.ogg"
-local SND_ENEMY_DEFEAT  = SND_PATH .. "enemy_defeat.ogg"
-local SND_PLAYER_DEFEAT = SND_PATH .. "playership_defeat.ogg"
-local SND_POWER_UP      = SND_PATH .. "power_up.ogg"
+local SND_PLAYER_SHOOT  = SND_PATH .. "ad_shot.ogg"
+local SND_ALIEN_SHOOT   = SND_PATH .. "ad_alien_shot.ogg"
+local SND_ENEMY_DEFEAT  = SND_PATH .. "ad_explosion.ogg"
+local SND_PLAYER_DEFEAT = SND_PATH .. "ad_hit.ogg"
+local SND_POWER_UP      = SND_PATH .. "ad_crate.ogg"
 local SND_WIN           = 8959  -- UI_ACHIEVEMENT_TOAST_SPARK
 
 local SND_GAP = {
@@ -41,6 +42,18 @@ local SND_GAP = {
     soundOnPlayerHit  = 0.45,
     soundOnWeaponDrop = 0.40,
     soundOnLose       = 0.45,
+}
+
+-- Aktion der Logik → Einstellung, Klang
+local ACTION_SOUNDS = {
+    player_shoot     = { "soundOnShoot", SND_PLAYER_SHOOT },
+    alien_shoot      = { "soundOnAlienShoot", SND_ALIEN_SHOOT },
+    alien_killed     = { "soundOnAlienDeath", SND_ENEMY_DEFEAT },
+    boss_killed      = { "soundOnAlienDeath", SND_ENEMY_DEFEAT },
+    rocket_blast     = { "soundOnAlienDeath", SND_ENEMY_DEFEAT },
+    player_hit       = { "soundOnPlayerHit", SND_PLAYER_DEFEAT },
+    building_hit     = { "soundOnPlayerHit", SND_PLAYER_DEFEAT },
+    weapon_collected = { "soundOnWeaponDrop", SND_POWER_UP },
 }
 
 local _lastPlay = {}
@@ -106,60 +119,18 @@ function E:_Tick(dt)
 
     for _, act in ipairs(actions) do
         if self.gameState~=gs or self._sessionId~=sid then return end
-        if act.type == "player_shoot" then
-            PlayADFile(Settings, "soundOnShoot", SND_PLAYER_SHOOT)
-            Renderer:OnPlayerShoot(act.weapon)
-            if act.laserFlash and Settings and Settings:Get("screenFlash") then
-                Renderer:FlashScreen(0.2, 0.9, 0.9, 0.08)
-            end
-
-        elseif act.type == "alien_killed" then
-            PlayADFile(Settings, "soundOnAlienDeath", SND_ENEMY_DEFEAT)
-            Renderer:OnAlienKilled(act.alien, gs)
-
-        elseif act.type == "player_hit" then
-            PlayADFile(Settings, "soundOnPlayerHit", SND_PLAYER_DEFEAT)
-            if Settings and Settings:Get("screenFlash") then
-                Renderer:FlashScreen(1, 0.1, 0.1)
-            end
-            Renderer:OnPlayerHit(gs)
-            Renderer:UpdateHUD(gs)
-
-        elseif act.type == "alien_shoot" then
-            PlayADFile(Settings, "soundOnAlienShoot", SND_ALIEN_SHOOT)
-
-        elseif act.type == "drop_spawned" then
-            Renderer:OnDropSpawned(act.wtype, act.x, act.y, gs)
-
-        elseif act.type == "weapon_collected" then
-            PlayADFile(Settings, "soundOnWeaponDrop", SND_POWER_UP)
-            Renderer:OnWeaponCollected(act.wtype, gs)
-
-        elseif act.type == "weapon_expired" then
-            Renderer:UpdateHUD(gs)
-
-        elseif act.type == "perfect_wave_bonus" then
-            -- Renderer zeigt Bonus im Overlay
-
-        elseif act.type == "formation_step" then
-            Renderer:OnFormationStep()
-
-        elseif act.type == "formation_descent" then
-            Renderer:OnFormationDescent()
-
-        elseif act.type == "wave_cleared" then
-            doWaveWin = true
-
-        elseif act.type == "game_over" then
-            doGameOver = true
+        local sound = ACTION_SOUNDS[act.type]
+        if sound then PlayADFile(Settings, sound[1], sound[2]) end
+        if Settings:Get("screenFlash") then
+            if act.type == "player_hit" then Renderer:FlashScreen(1, 0.55, 0.1, 0.25)
+            elseif act.type == "building_hit" then Renderer:FlashScreen(1, 0.1, 0.1, act.lost and 0.6 or 0.3) end
         end
+        Renderer:OnAction(act, gs)
     end
+    if self.gameState~=gs or self._sessionId~=sid then return end
 
-    -- Renderer immer aktualisieren (letzter Alien-Frame verschwindet korrekt)
     Renderer:UpdatePhysics(gs, dt)
     Renderer:UpdateHUD(gs)
-
-    if self.gameState~=gs or self._sessionId~=sid then return end
     if doGameOver then self:_PresentGameOver(gs)
     elseif doWaveWin then Renderer:ShowWaveWin(gs) end
 end
@@ -241,8 +212,7 @@ function E:StartGame(difficulty, resumeSaved)
 
     local gs
     if savedProgress then
-        -- Altstände ohne version (1.2.x) werden nicht mehr als Wellenneustart fortgesetzt (Altformate Stufe B).
-        if not savedProgress.version then return false end
+        -- Restore nimmt nur Stände der heutigen Regeln; ältere wertet CloseOldRuns.
         gs = Logic:Restore(savedProgress)
         if not gs or not ArcadiaNexus.LocalResults:GetSerial("ALIENDEFENSE",gs.runId) then return false end
         local receipt=ArcadiaNexus.LocalResults:GetReceipt(gs.runId)
@@ -252,7 +222,7 @@ function E:StartGame(difficulty, resumeSaved)
             or receipt.result~="STATS" and receipt.result~=gs.runResult) then return false end
     else
         gs = Logic:NewState(diff)
-        Logic:ParseWave(gs)
+        Logic:StartWave(gs)
     end
     local SM = ArcadiaNexus.ScoreManager
     if SM then gs.highScore = SM:GetBestScore("ALIENDEFENSE", gs.difficulty) end
@@ -284,7 +254,7 @@ function E:StopGame()
     end
     self:_StopLoop()
     local gs = self.gameState
-    if gs and gs.waveWon and gs.wave == 30 and not gs.endlessMode then gs.runClosed = true end
+    if gs and gs.waveWon and gs.wave == 30 and not gs.endlessChosen then gs.runClosed = true end
     self:_Save()
     if self.gameState~=gs then return end
     E.state = "IDLE"
@@ -377,7 +347,7 @@ function E:ContinueToNextWave(expectedWaveId)
         Renderer:ShowWaveWin(gs) -- keep a retryable transition visible
         return false
     end
-    if not Logic:AdvanceWave(gs, true) then return false end
+    if not Logic:AdvanceWave(gs, gs.endlessChosen) then return false end
     self.state = "PLAYING"
     Renderer:OnWaveAdvanced(gs)
     self:_Save()
@@ -404,32 +374,68 @@ end
 function E:_PresentGameOver(gs)
     if self.gameState~=gs or self.state~="GAMEOVER" then return end
     local Renderer = ArcadiaNexus.AD_Renderer
-    if (gs.playerBoomT or 0) > 0 then
-        local sid = self._sessionId
+    -- Die Trümmer der letzten Gebäude ausrollen lassen, dann erst der Dialog. Gebucht ist schon.
+    if gs.invaded then
+        local sid, left = self._sessionId, 1.2
         _gameLoop:Start(function(dt)
             if self.gameState ~= gs or self._sessionId ~= sid then self:_StopLoop(); return end
-            gs.playerBoomT = math.max(0, gs.playerBoomT - dt)
+            left = left - dt
             Renderer:UpdatePhysics(gs, dt) -- FX only; frozen final gameplay
-            if gs.playerBoomT <= 0 then self:_StopLoop(); Renderer:ShowGameOver(gs) end
+            if left <= 0 then self:_StopLoop(); Renderer:ShowGameOver(gs) end
         end, {stateCheck=function() return self.state=="GAMEOVER" end})
     else Renderer:ShowGameOver(gs) end
 end
 
--- ── Waffe wechseln (Keyboard W/S) ─────────────────────────────
-function E:CycleWeaponUp()
-    local Logic = ArcadiaNexus.AD_Logic
-    local gs    = self.gameState
-    if self.state ~= "PLAYING" then return end
-    if Logic and gs then Logic:CycleWeapon(gs, 1) end
-    local R = ArcadiaNexus.AD_Renderer
-    if R and gs then R:UpdateHUD(gs) end
+-- ── Rakete und Kuppel (Tasten W und S) ────────────────────────
+function E:Rocket()
+    local gs = self.gameState
+    if self.state ~= "PLAYING" or not gs or not ArcadiaNexus.AD_Logic:FireRocket(gs) then return false end
+    PlayADFile(ArcadiaNexus.AD_Settings, "soundOnShoot", SND_PLAYER_SHOOT)
+    return true
 end
 
-function E:CycleWeaponDown()
-    local Logic = ArcadiaNexus.AD_Logic
-    local gs    = self.gameState
-    if self.state ~= "PLAYING" then return end
-    if Logic and gs then Logic:CycleWeapon(gs, -1) end
-    local R = ArcadiaNexus.AD_Renderer
-    if R and gs then R:UpdateHUD(gs) end
+function E:Dome()
+    local gs = self.gameState
+    if self.state ~= "PLAYING" or not gs or not ArcadiaNexus.AD_Logic:StartDome(gs) then return false end
+    PlayADFile(ArcadiaNexus.AD_Settings, "soundOnWeaponDrop", SND_POWER_UP)
+    return true
+end
+
+-- ── Werkstatt ─────────────────────────────────────────────────
+--- Nach dem Sieg in Welle 30 öffnet die Werkstatt erst, wenn der Endlos-Modus gewählt ist.
+function E:ChooseEndless(waveId)
+    local gs = self.gameState
+    if self.state ~= "TRANSITION" or not gs or gs.waveId ~= waveId then return false end
+    gs.endlessChosen = true
+    self:_Save()
+    if self.gameState ~= gs or self.state ~= "TRANSITION" then return false end
+    ArcadiaNexus.AD_Renderer:ShowWaveWin(gs)
+    return true
+end
+
+function E:Buy(item, index, waveId)
+    local gs = self.gameState
+    if self.state ~= "TRANSITION" or not gs or gs.waveId ~= waveId or not ArcadiaNexus.AD_Logic:Buy(gs, item, index) then return false end
+    ArcadiaNexus.AD_Settings:SaveProgress(gs, self.activeSlot)
+    PlayADFile(ArcadiaNexus.AD_Settings, "soundOnWeaponDrop", SND_POWER_UP)
+    ArcadiaNexus.AD_Renderer:RefreshShop(gs)
+    return true
+end
+
+-- ── Durchgänge aus 1.3.0 ──────────────────────────────────────
+--- Wertet und beendet alle laufenden Durchgänge nach alten Regeln (GDD §9). Wiederholbar: Der Platz wird erst frei, wenn das
+--- Ergebnis gesichert oder gebucht ist. Rückgabe: Liste { slot, wave, score, result }.
+function E:CloseOldRuns()
+    local S, LR, out = ArcadiaNexus.AD_Settings, ArcadiaNexus.LocalResults, {}
+    if self._sessionId or self._closing then return out end
+    self._closing = true
+    for slot = 1, S.MAX_SLOTS do
+        local data = S:LegacyResult(slot)
+        if data then
+            LR:BookFinished(S:GetDB(), "saves", slot, data)
+            out[#out + 1] = { slot = slot, wave = data.stats.clearedWave, score = data.score, result = data.result }
+        end
+    end
+    self._closing = nil
+    return out
 end

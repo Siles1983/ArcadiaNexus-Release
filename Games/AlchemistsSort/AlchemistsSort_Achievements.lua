@@ -41,7 +41,7 @@ ArcadiaNexus.RegisterAchievements({
 
     { id="ALS_PERFECT", gameId="ALCHEMISTSSORT", category="RAETSEL",
       title_de="Perfekt", title_en="Perfect",
-      desc_de="Löse ohne Undo und ohne Tipp.", desc_en="Solve without Undo or Hint.",
+      desc_de="Löse Level ohne Rückgängig und ohne Tipp.", desc_en="Solve levels without undo or hint.",
       icon="Interface\\Icons\\Achievement_PVP_A_16",
       condition = function(data, db)
           if data.gameId ~= "ALCHEMISTSSORT" then return 0 end
@@ -99,7 +99,7 @@ ArcadiaNexus.RegisterAchievements({
 
     { id="ALS_NOHELP", gameId="ALCHEMISTSSORT", category="RAETSEL",
       title_de="Auf eigene Faust", title_en="Flying Solo",
-      desc_de="Löse ohne Tipp, Undo oder Extra-Röhre.", desc_en="Solve without Hint, Undo or extra tube.",
+      desc_de="Löse Level ohne Tipp, Rückgängig oder Zusatzflasche.", desc_en="Solve levels without hint, undo or extra bottle.",
       icon="Interface\\Icons\\Achievement_Character_Human_Male",
       condition = function(data, db)
           if data.gameId ~= "ALCHEMISTSSORT" then return 0 end
@@ -118,7 +118,7 @@ ArcadiaNexus.RegisterAchievements({
 
     { id="ALS_STREAK", gameId="ALCHEMISTSSORT", category="RAETSEL",
       title_de="Lösungs-Serie", title_en="Winning Streak",
-      desc_de="Löse 5 Puzzles hintereinander.", desc_en="Solve 5 puzzles in a row.",
+      desc_de="Löse Level in einer Serie von mindestens 5.", desc_en="Solve levels in a streak of 5 or more.",
       icon="Interface\\Icons\\Ability_Warrior_Rallyingcry",
       condition = function(data, db)
           if data.gameId ~= "ALCHEMISTSSORT" then return 0 end
@@ -129,9 +129,9 @@ ArcadiaNexus.RegisterAchievements({
           return (prog and prog.current or 0) + 1
       end,
       tiers = {
-          { id="ALS_STREAK_BRONZE", tierName="Bronze", target=1, xp=25, desc_de="Streak von 5.",    desc_en="Streak of 5."         },
-          { id="ALS_STREAK_SILBER", tierName="Silber", target=3, xp=55, desc_de="Dreimal Streak.",  desc_en="Streak 3 times."      },
-          { id="ALS_STREAK_GOLD",   tierName="Gold",   target=5, xp=90, desc_de="Fünfmal Streak!",  desc_en="Streak 5 times!"      },
+          { id="ALS_STREAK_BRONZE", tierName="Bronze", target=1, xp=25, desc_de="1 Level mit einer Serie ab 5.",    desc_en="1 level at a streak of 5+."         },
+          { id="ALS_STREAK_SILBER", tierName="Silber", target=3, xp=55, desc_de="3 Level mit einer Serie ab 5.",  desc_en="3 levels at a streak of 5+."      },
+          { id="ALS_STREAK_GOLD",   tierName="Gold",   target=5, xp=90, desc_de="5 Level mit einer Serie ab 5!",  desc_en="5 levels at a streak of 5+!"      },
       },
     },
 
@@ -154,4 +154,43 @@ ArcadiaNexus.RegisterAchievements({
       },
     },
 
+    {
+        id = "ALS_LEVEL", gameId = "ALCHEMISTSSORT", category = "RAETSEL",
+        title_de = "Der lange Weg zum Meister", title_en = "The Long Road to Mastery",
+        desc_de = "Komm in der Kampagne weit voran.",
+        desc_en = "Go far in the campaign.",
+        icon = "Interface\\Icons\\INV_Misc_Map_01",
+        condition = function(data, db)
+            if data.gameId ~= "ALCHEMISTSSORT" and not data._retroactive then return 0 end
+            local best = 0
+            for _, entry in pairs(db.leaderboard and db.leaderboard.ALCHEMISTSSORT or {}) do best = math.max(best, entry.bestLevel or 0) end
+            return best
+        end,
+        tiers = {
+            { id = "ALS_LEVEL_BRONZE", tierName = "Bronze", target = 100, xp = 20,
+              desc_de = "Löse Level 100.", desc_en = "Solve level 100." },
+            { id = "ALS_LEVEL_SILBER", tierName = "Silber", target = 250, xp = 40,
+              desc_de = "Löse Level 250.", desc_en = "Solve level 250." },
+            { id = "ALS_LEVEL_GOLD", tierName = "Gold", target = 500, xp = 70,
+              desc_de = "Löse Level 500!", desc_en = "Solve level 500!" },
+        },
+    },
+
+    {
+        id = "ALS_ALLHELP", gameId = "ALCHEMISTSSORT", category = "RAETSEL",
+        hidden = true,
+        title_de = "Betreutes Brauen", title_en = "Assisted Brewing",
+        desc_de = "Löse ein Level mit Tipp, Rückgängig und Zusatzflasche.",
+        desc_en = "Solve a level using hint, undo and extra bottle.",
+        icon = "Interface\\Icons\\INV_Misc_GroupLooking",
+        condition = function(data)
+            if data.gameId ~= "ALCHEMISTSSORT" or data.result ~= "WIN" or not data.stats
+                or not (data.stats.usedHint and data.stats.usedUndo and data.stats.usedAddTube) then return 0 end
+            return 1
+        end,
+        tiers = {
+            { id = "ALS_ALLHELP_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Löse ein Level mit Tipp, Rückgängig und Zusatzflasche.", desc_en = "Solve a level using hint, undo and extra bottle." },
+        },
+    },
 })

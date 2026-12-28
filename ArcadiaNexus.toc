@@ -1,8 +1,8 @@
-## Interface: 120107
+## Interface: 120107, 16001
 ## Title: Arcadia Nexus
 ## Notes: Arcadia Nexus - Mini-Game Framework
 ## Author: Siles
-## Version: 1.3.0
+## Version: 1.3.1
 ## IconTexture: Interface\Icons\INV_Misc_Dice_01
 ## SavedVariables: ArcadiaNexusData, ArcadiaNexusDB
 
@@ -47,6 +47,8 @@ Core/LibraryMemory.lua
 Core/ProfileTransfer.lua
 Core/GameResultProcessor.lua
 Core/LocalResults.lua
+Core/CollectionManager.lua
+Core/MailManager.lua
 Core/Engine.lua
 
 Core/Match/Protocol.lua
@@ -68,6 +70,7 @@ Games/TicTacToe/Challenges.lua
 Games/TicTacToe/Renderer.lua
 Games/TicTacToe/TicTacToe_Achievements.lua
 Games/TicTacToe/TicTacToe_Leaderboard.lua
+Games/TicTacToe/Trophies.lua
 
 Games/ArcadiaRows/Language.lua
 Games/ArcadiaRows/Logic.lua
@@ -82,6 +85,7 @@ Games/ArcadiaRows/Challenges.lua
 Games/ArcadiaRows/Renderer.lua
 Games/ArcadiaRows/ArcadiaRows_Achievements.lua
 Games/ArcadiaRows/ArcadiaRows_Leaderboard.lua
+Games/ArcadiaRows/Trophies.lua
 
 Games/2048/Language.lua
 Games/2048/Logic.lua
@@ -93,6 +97,7 @@ Games/2048/Settings.lua
 Games/2048/Renderer.lua
 Games/2048/2048_Achievements.lua
 Games/2048/2048_Leaderboard.lua
+Games/2048/Trophies.lua
 
 Games/AzerothConquest/Language.lua
 Games/AzerothConquest/Logic.lua
@@ -105,6 +110,7 @@ Games/AzerothConquest/Settings.lua
 Games/AzerothConquest/Renderer.lua
 Games/AzerothConquest/AzerothConquest_Achievements.lua
 Games/AzerothConquest/AzerothConquest_Leaderboard.lua
+Games/AzerothConquest/Trophies.lua
 
 Games/Sudoku/Language.lua
 Games/Sudoku/Pools.lua
@@ -117,6 +123,7 @@ Games/Sudoku/Settings.lua
 Games/Sudoku/Renderer.lua
 Games/Sudoku/Sudoku_Achievements.lua
 Games/Sudoku/Sudoku_Leaderboard.lua
+Games/Sudoku/Trophies.lua
 
 Games/Chess/Language.lua
 Games/Chess/Logic.lua
@@ -129,6 +136,7 @@ Games/Chess/Settings.lua
 Games/Chess/Renderer.lua
 Games/Chess/Chess_Achievements.lua
 Games/Chess/Chess_Leaderboard.lua
+Games/Chess/Trophies.lua
 
 Games/Minesweeper/Language.lua
 Games/Minesweeper/Logic.lua
@@ -140,6 +148,7 @@ Games/Minesweeper/Settings.lua
 Games/Minesweeper/Renderer.lua
 Games/Minesweeper/Minesweeper_Achievements.lua
 Games/Minesweeper/Minesweeper_Leaderboard.lua
+Games/Minesweeper/Trophies.lua
 
 Games/ArcadiaPairs/Language.lua
 Games/ArcadiaPairs/Logic.lua
@@ -152,6 +161,7 @@ Games/ArcadiaPairs/Settings.lua
 Games/ArcadiaPairs/Renderer.lua
 Games/ArcadiaPairs/ArcadiaPairs_Achievements.lua
 Games/ArcadiaPairs/ArcadiaPairs_Leaderboard.lua
+Games/ArcadiaPairs/Trophies.lua
 
 Games/TitansSeal/Language.lua
 Games/TitansSeal/Runes.lua
@@ -167,6 +177,7 @@ Games/TitansSeal/Sequence.lua
 Games/TitansSeal/Renderer.lua
 Games/TitansSeal/TitansSeal_Achievements.lua
 Games/TitansSeal/TitansSeal_Leaderboard.lua
+Games/TitansSeal/Trophies.lua
 
 Games/RunePuzzle/Language.lua
 Games/RunePuzzle/Settings.lua
@@ -179,6 +190,7 @@ Games/RunePuzzle/Fx.lua
 Games/RunePuzzle/Renderer.lua
 Games/RunePuzzle/RunePuzzle_Achievements.lua
 Games/RunePuzzle/RunePuzzle_Leaderboard.lua
+Games/RunePuzzle/Trophies.lua
 Games/WorkWork/Language.lua
 Games/WorkWork/Data.lua
 Games/WorkWork/Settings.lua
@@ -191,6 +203,8 @@ Games/WorkWork/Fx.lua
 Games/WorkWork/Renderer.lua
 Games/WorkWork/WorkWork_Achievements.lua
 Games/WorkWork/WorkWork_Leaderboard.lua
+Games/WorkWork/Trophies.lua
+Games/WorkWork/Letters.lua
 Games/GallywixSlots/Language.lua
 Games/GallywixSlots/Data.lua
 Games/GallywixSlots/Rng.lua
@@ -206,6 +220,8 @@ Games/GallywixSlots/Host.lua
 Games/GallywixSlots/Renderer.lua
 Games/GallywixSlots/GallywixSlots_Achievements.lua
 Games/GallywixSlots/GallywixSlots_Leaderboard.lua
+Games/GallywixSlots/Trophies.lua
+Games/GallywixSlots/Letters.lua
 Games/ZaralekDive/Language.lua
 Games/ZaralekDive/Settings.lua
 Games/ZaralekDive/Logic.lua
@@ -215,6 +231,7 @@ Games/ZaralekDive/Challenges.lua
 Games/ZaralekDive/Renderer.lua
 Games/ZaralekDive/ZaralekDive_Achievements.lua
 Games/ZaralekDive/ZaralekDive_Leaderboard.lua
+Games/ZaralekDive/Trophies.lua
 Games/Totemfall/Language.lua
 Games/Totemfall/Settings.lua
 Games/Totemfall/Levels.lua
@@ -226,6 +243,7 @@ Games/Totemfall/Challenges.lua
 Games/Totemfall/Renderer.lua
 Games/Totemfall/Totemfall_Achievements.lua
 Games/Totemfall/Totemfall_Leaderboard.lua
+Games/Totemfall/Trophies.lua
 
 Games/ArcadiasEcho/Themes.lua
 Games/ArcadiasEcho/Settings.lua
@@ -237,6 +255,7 @@ Games/ArcadiasEcho/Challenges.lua
 Games/ArcadiasEcho/Renderer.lua
 Games/ArcadiasEcho/ArcadiasEcho_Achievements.lua
 Games/ArcadiasEcho/ArcadiasEcho_Leaderboard.lua
+Games/ArcadiasEcho/Trophies.lua
 
 Games/Snake/Themes.lua
 Games/Snake/Settings.lua
@@ -248,6 +267,7 @@ Games/Snake/Challenges.lua
 Games/Snake/Renderer.lua
 Games/Snake/Snake_Achievements.lua
 Games/Snake/Snake_Leaderboard.lua
+Games/Snake/Trophies.lua
 
 Games/LudoOfAzeroth/Board.lua
 Games/LudoOfAzeroth/Positions.lua
@@ -262,6 +282,7 @@ Games/LudoOfAzeroth/Dice.lua
 Games/LudoOfAzeroth/Renderer.lua
 Games/LudoOfAzeroth/LOA_Achievements.lua
 Games/LudoOfAzeroth/LOA_Leaderboard.lua
+Games/LudoOfAzeroth/Trophies.lua
 
 Games/Blockdrop/Themes.lua
 Games/Blockdrop/Settings.lua
@@ -273,6 +294,7 @@ Games/Blockdrop/Challenges.lua
 Games/Blockdrop/Renderer.lua
 Games/Blockdrop/Blockdrop_Achievements.lua
 Games/Blockdrop/Blockdrop_Leaderboard.lua
+Games/Blockdrop/Trophies.lua
 
 Games/MrglBash/Config.lua
 Games/MrglBash/Settings.lua
@@ -284,6 +306,8 @@ Games/MrglBash/Challenges.lua
 Games/MrglBash/Renderer.lua
 Games/MrglBash/MrglBash_Achievements.lua
 Games/MrglBash/MrglBash_Leaderboard.lua
+Games/MrglBash/Trophies.lua
+Games/MrglBash/Letters.lua
 
 Games/Starweaver/Config.lua
 Games/Starweaver/Settings.lua
@@ -298,6 +322,7 @@ Games/Starweaver/Challenges.lua
 Games/Starweaver/Renderer.lua
 Games/Starweaver/Starweaver_Achievements.lua
 Games/Starweaver/Starweaver_Leaderboard.lua
+Games/Starweaver/Trophies.lua
 
 Games/Hangman/Settings.lua
 Games/Hangman/Language.lua
@@ -314,6 +339,7 @@ Games/Hangman/Challenges.lua
 Games/Hangman/Renderer.lua
 Games/Hangman/Hangman_Achievements.lua
 Games/Hangman/Hangman_Leaderboard.lua
+Games/Hangman/Trophies.lua
 
 Games/SI7/Settings.lua
 Games/SI7/Language.lua
@@ -332,6 +358,7 @@ Games/SI7/SoloEngine.lua
 Games/SI7/Renderer.lua
 Games/SI7/SI7_Achievements.lua
 Games/SI7/SI7_Leaderboard.lua
+Games/SI7/Trophies.lua
 
 Games/Backgammon/Language.lua
 Games/Backgammon/Logic.lua
@@ -344,6 +371,7 @@ Games/Backgammon/Challenges.lua
 Games/Backgammon/Renderer.lua
 Games/Backgammon/Backgammon_Achievements.lua
 Games/Backgammon/Backgammon_Leaderboard.lua
+Games/Backgammon/Trophies.lua
 
 Games/BlockBreaker/Language.lua
 Games/BlockBreaker/Settings.lua
@@ -357,6 +385,7 @@ Games/BlockBreaker/CampaignMap.lua
 Games/BlockBreaker/Renderer.lua
 Games/BlockBreaker/BlockBreaker_Achievements.lua
 Games/BlockBreaker/BlockBreaker_Leaderboard.lua
+Games/BlockBreaker/Trophies.lua
 
 Games/DarkmoonPinball/Language.lua
 Games/DarkmoonPinball/Settings.lua
@@ -372,17 +401,23 @@ Games/DarkmoonPinball/Challenges.lua
 Games/DarkmoonPinball/Renderer.lua
 Games/DarkmoonPinball/DarkmoonPinball_Achievements.lua
 Games/DarkmoonPinball/DarkmoonPinball_Leaderboard.lua
+Games/DarkmoonPinball/Trophies.lua
 
 Games/AlienDefense/Language.lua
 Games/AlienDefense/Settings.lua
-Games/AlienDefense/Levels.lua
 Games/AlienDefense/Logic.lua
+Games/AlienDefense/Waves.lua
+Games/AlienDefense/Base.lua
+Games/AlienDefense/Foes.lua
 Games/AlienDefense/Engine.lua
 Games/AlienDefense/Results.lua
 Games/AlienDefense/Challenges.lua
 Games/AlienDefense/Renderer.lua
+Games/AlienDefense/Hud.lua
 Games/AlienDefense/AlienDefense_Achievements.lua
 Games/AlienDefense/AlienDefense_Leaderboard.lua
+Games/AlienDefense/Trophies.lua
+Games/AlienDefense/Letters.lua
 
 Games/ShadowsConquest/Language.lua
 Games/ShadowsConquest/Catalog.lua
@@ -395,6 +430,7 @@ Games/ShadowsConquest/CampaignMap.lua
 Games/ShadowsConquest/Renderer.lua
 Games/ShadowsConquest/ShadowsConquest_Achievements.lua
 Games/ShadowsConquest/ShadowsConquest_Leaderboard.lua
+Games/ShadowsConquest/Trophies.lua
 
 Games/ReactionStrike/Language.lua
 Games/ReactionStrike/Logic.lua
@@ -405,6 +441,7 @@ Games/ReactionStrike/Challenges.lua
 Games/ReactionStrike/Renderer.lua
 Games/ReactionStrike/ReactionStrike_Achievements.lua
 Games/ReactionStrike/ReactionStrike_Leaderboard.lua
+Games/ReactionStrike/Trophies.lua
 
 
 Games/Blackjack/Language.lua
@@ -416,6 +453,7 @@ Games/Blackjack/Challenges.lua
 Games/Blackjack/Renderer.lua
 Games/Blackjack/Blackjack_Achievements.lua
 Games/Blackjack/Blackjack_Leaderboard.lua
+Games/Blackjack/Trophies.lua
 
 Games/Solitaire/Language.lua
 Games/Solitaire/Settings.lua
@@ -426,6 +464,7 @@ Games/Solitaire/Challenges.lua
 Games/Solitaire/Renderer.lua
 Games/Solitaire/Solitaire_Achievements.lua
 Games/Solitaire/Solitaire_Leaderboard.lua
+Games/Solitaire/Trophies.lua
 
 Games/HigherOrLower/Language.lua
 Games/HigherOrLower/Settings.lua
@@ -436,6 +475,7 @@ Games/HigherOrLower/Challenges.lua
 Games/HigherOrLower/Renderer.lua
 Games/HigherOrLower/HigherOrLower_Achievements.lua
 Games/HigherOrLower/HigherOrLower_Leaderboard.lua
+Games/HigherOrLower/Trophies.lua
 
 Games/ShellGame/Language.lua
 Games/ShellGame/Settings.lua
@@ -447,6 +487,8 @@ Games/ShellGame/Catalog.lua
 Games/ShellGame/Renderer.lua
 Games/ShellGame/ShellGame_Achievements.lua
 Games/ShellGame/ShellGame_Leaderboard.lua
+Games/ShellGame/Trophies.lua
+Games/ShellGame/Letters.lua
 
 Games/TavernCards/Language.lua
 Games/TavernCards/Settings.lua
@@ -462,6 +504,7 @@ Games/TavernCards/Cards.lua
 Games/TavernCards/Renderer.lua
 Games/TavernCards/TavernCards_Achievements.lua
 Games/TavernCards/TavernCards_Leaderboard.lua
+Games/TavernCards/Trophies.lua
 
 Games/GoblinBlast/Language.lua
 Games/GoblinBlast/Settings.lua
@@ -478,6 +521,7 @@ Games/GoblinBlast/Sprites.lua
 Games/GoblinBlast/Renderer.lua
 Games/GoblinBlast/GoblinBlast_Achievements.lua
 Games/GoblinBlast/GoblinBlast_Leaderboard.lua
+Games/GoblinBlast/Trophies.lua
 
 Games/BubbleShooter/Language.lua
 Games/BubbleShooter/Themes.lua
@@ -492,6 +536,7 @@ Games/BubbleShooter/Challenges.lua
 Games/BubbleShooter/Renderer.lua
 Games/BubbleShooter/BubbleShooter_Achievements.lua
 Games/BubbleShooter/BubbleShooter_Leaderboard.lua
+Games/BubbleShooter/Trophies.lua
 
 Games/Kegfall/Language.lua
 Games/Kegfall/LevelFormat.lua
@@ -503,6 +548,7 @@ Games/Kegfall/Results.lua
 Games/Kegfall/Challenges.lua
 Games/Kegfall/Kegfall_Achievements.lua
 Games/Kegfall/Kegfall_Leaderboard.lua
+Games/Kegfall/Trophies.lua
 Games/Kegfall/Sprites.lua
 Games/Kegfall/Renderer.lua
 
@@ -522,6 +568,7 @@ Games/AlchemistsSort/CampaignMap.lua
 Games/AlchemistsSort/Renderer.lua
 Games/AlchemistsSort/AlchemistsSort_Achievements.lua
 Games/AlchemistsSort/AlchemistsSort_Leaderboard.lua
+Games/AlchemistsSort/Trophies.lua
 
 Games/ArgusFinalAssault/Language.lua
 Games/ArgusFinalAssault/Settings.lua
@@ -582,6 +629,7 @@ Games/ArgusFinalAssault/Results.lua
 Games/ArgusFinalAssault/Challenges.lua
 Games/ArgusFinalAssault/ArgusFinalAssault_Achievements.lua
 Games/ArgusFinalAssault/ArgusFinalAssault_Leaderboard.lua
+Games/ArgusFinalAssault/Trophies.lua
 Games/ArgusFinalAssault/Render/Media.lua
 Games/ArgusFinalAssault/Render/SpritePool.lua
 Games/ArgusFinalAssault/Render/Backdrop.lua
@@ -601,16 +649,31 @@ Games/ArgusFinalAssault/Renderer.lua
 Games/ArgusOrbitDefense/Language.lua
 Games/ArgusOrbitDefense/Settings.lua
 Games/ArgusOrbitDefense/Logic.lua
+Games/ArgusOrbitDefense/Levels.lua
+Games/ArgusOrbitDefense/Upgrades.lua
+Games/ArgusOrbitDefense/Missions.lua
+Games/ArgusOrbitDefense/Foes.lua
 Games/ArgusOrbitDefense/Engine.lua
 Games/ArgusOrbitDefense/Results.lua
 Games/ArgusOrbitDefense/Challenges.lua
 Games/ArgusOrbitDefense/Renderer.lua
+Games/ArgusOrbitDefense/Scene.lua
+Games/ArgusOrbitDefense/Hud.lua
 Games/ArgusOrbitDefense/ArgusOrbitDefense_Achievements.lua
 Games/ArgusOrbitDefense/ArgusOrbitDefense_Leaderboard.lua
+Games/ArgusOrbitDefense/Trophies.lua
 
 Games/AzerothsTinyGuardians/Language.lua
 Games/AzerothsTinyGuardians/PetData.lua
 Games/AzerothsTinyGuardians/PetComments.lua
+Games/AzerothsTinyGuardians/Needs.lua
+Games/AzerothsTinyGuardians/Growth.lua
+Games/AzerothsTinyGuardians/Migrate.lua
+Games/AzerothsTinyGuardians/CatchGame.lua
+Games/AzerothsTinyGuardians/WashGame.lua
+Games/AzerothsTinyGuardians/BallGame.lua
+Games/AzerothsTinyGuardians/TrickGame.lua
+Games/AzerothsTinyGuardians/Trips.lua
 Games/AzerothsTinyGuardians/Settings.lua
 Games/AzerothsTinyGuardians/Logic.lua
 Games/AzerothsTinyGuardians/Engine.lua
@@ -619,6 +682,7 @@ Games/AzerothsTinyGuardians/Challenges.lua
 Games/AzerothsTinyGuardians/Renderer.lua
 Games/AzerothsTinyGuardians/AzerothsTinyGuardians_Achievements.lua
 Games/AzerothsTinyGuardians/AzerothsTinyGuardians_Leaderboard.lua
+Games/AzerothsTinyGuardians/Trophies.lua
 
 Games/SlidingPuzzle/Language.lua
 Games/SlidingPuzzle/Settings.lua
@@ -629,6 +693,7 @@ Games/SlidingPuzzle/Challenges.lua
 Games/SlidingPuzzle/Renderer.lua
 Games/SlidingPuzzle/SlidingPuzzle_Achievements.lua
 Games/SlidingPuzzle/SlidingPuzzle_Leaderboard.lua
+Games/SlidingPuzzle/Trophies.lua
 
 Games/Nonogram/Language.lua
 Games/Nonogram/Catalog.lua
@@ -640,6 +705,7 @@ Games/Nonogram/Challenges.lua
 Games/Nonogram/Renderer.lua
 Games/Nonogram/Nonogram_Achievements.lua
 Games/Nonogram/Nonogram_Leaderboard.lua
+Games/Nonogram/Trophies.lua
 
 Games/AzerothJewels/Language.lua
 Games/AzerothJewels/Settings.lua
@@ -653,6 +719,7 @@ Games/AzerothJewels/CampaignMap.lua
 Games/AzerothJewels/Renderer.lua
 Games/AzerothJewels/AzerothJewels_Achievements.lua
 Games/AzerothJewels/AzerothJewels_Leaderboard.lua
+Games/AzerothJewels/Trophies.lua
 
 
 
@@ -670,6 +737,7 @@ Games/Gallywix/MatchEngine.lua
 Games/Gallywix/Renderer.lua
 Games/Gallywix/Gallywix_Achievements.lua
 Games/Gallywix/Gallywix_Leaderboard.lua
+Games/Gallywix/Trophies.lua
 
 UI/Core/UIHelpers.lua
 UI/Core/UISkin.lua
@@ -680,6 +748,7 @@ UI/Core/NavigationGuard.lua
 UI/Core/LayoutConfig.lua
 UI/Core/GameViewport.lua
 UI/Core/GameControlsBar.lua
+UI/Core/ResumeControls.lua
 UI/Dialogs/GameResultDialog.lua
 UI/Dialogs/GameResultHelpers.lua
 UI/Dialogs/SaveSlotMenu.lua
@@ -689,9 +758,11 @@ UI/HubTabs/HubTab_Games.lua
 UI/HubTabs/HubTab_Match.lua
 UI/HubTabs/HubTab_Scoreboard.lua
 UI/HubTabs/HubTab_Achievements.lua
+UI/HubTabs/HubTab_Collections.lua
 UI/HubTabs/HubTab_Profil.lua
 UI/HubTabs/HubTab_Settings.lua
 UI/Match/MatchShell.lua
+UI/Match/MatchHome.lua
 UI/Match/MatchBrowser_UI.lua
 UI/Core/ContentPanel.lua
 
@@ -723,8 +794,10 @@ UI/Panels/WelcomePanel_Logo.lua
 UI/Panels/WelcomePanel.lua
 UI/Panels/WhatsNewWindow.lua
 UI/Panels/LibraryGrid.lua
+UI/Panels/CollectionsPanel.lua
 
 UI/Achievements/Achievement_Global.lua
+UI/Achievements/Trophies_Global.lua
 UI/Achievements/Achievement_Index.lua
 UI/Achievements/Achievement_Summary_Helpers.lua
 UI/Leaderboard/Leaderboard_Index.lua
@@ -737,6 +810,7 @@ UI/Achievements/Achievement_Summary.lua
 
 UI/Core/ToastManager.lua
 UI/Core/GoldToast.lua
+UI/Core/CollectionNotice.lua
 UI/Panels/Stats_UI.lua
 UI/Settings/HubSettings_Core.lua
 UI/Settings/HubSettings_Kit.lua
@@ -744,6 +818,7 @@ UI/Settings/HubSettings_TabDisplay.lua
 UI/Settings/HubSettings_TabNotices.lua
 UI/Settings/HubSettings_TabGames.lua
 UI/Panels/Stats_History.lua
+UI/Panels/Stats_Mail.lua
 UI/Settings/HubSettings_TabProfiles.lua
 UI/Settings/HubSettings_TabData.lua
 UI/Settings/HubSettings_TabGamepad.lua

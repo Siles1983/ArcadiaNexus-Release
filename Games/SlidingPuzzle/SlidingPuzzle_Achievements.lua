@@ -50,11 +50,11 @@ ArcadiaNexus.RegisterAchievements({
         end,
         tiers = {
             { id="SLP_EASY_BRONZE", tierName="Bronze", target=1,  xp=10,
-              desc_de="1x Easy gelöst.",   desc_en="Solved Easy 1 time."   },
+              desc_de="1-mal auf Einfach gelöst.",   desc_en="Solved Easy 1 time."   },
             { id="SLP_EASY_SILBER", tierName="Silber", target=5,  xp=25,
-              desc_de="5x Easy gelöst.",   desc_en="Solved Easy 5 times."  },
+              desc_de="5-mal auf Einfach gelöst.",   desc_en="Solved Easy 5 times."  },
             { id="SLP_EASY_GOLD",   tierName="Gold",   target=10, xp=50,
-              desc_de="10x Easy gelöst!",  desc_en="Solved Easy 10 times!" },
+              desc_de="10-mal auf Einfach gelöst!",  desc_en="Solved Easy 10 times!" },
         },
     },
 
@@ -180,8 +180,8 @@ ArcadiaNexus.RegisterAchievements({
 for _,item in ipairs({{id="SLP_4X4_MASTER",difficulty="medium",size=4,targets={1,3,5},xp={15,35,70}},
                        {id="SLP_5X5_MASTER",difficulty="hard",size=5,targets={1,2,3},xp={25,55,100}}}) do
     local definition=item
-    local tiers={}; local names={"BRONZE","SILBER","GOLD"}
-    for i=1,3 do tiers[i]={id=definition.id.."_"..names[i],tierName=names[i],target=definition.targets[i],xp=definition.xp[i],
+    local tiers={}; local names={"Bronze","Silber","Gold"}
+    for i=1,3 do tiers[i]={id=definition.id.."_"..names[i]:upper(),tierName=names[i],target=definition.targets[i],xp=definition.xp[i],
         desc_de=definition.targets[i].." Rätsel ("..definition.size.."x"..definition.size..") gelöst.",
         desc_en="Solved "..definition.targets[i].." puzzles ("..definition.size.."x"..definition.size..")."} end
     ArcadiaNexus.RegisterAchievements({{id=definition.id,gameId="MOSAICOFAZEROTH",category="RAETSEL",

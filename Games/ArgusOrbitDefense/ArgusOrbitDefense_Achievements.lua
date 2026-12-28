@@ -63,7 +63,7 @@ ArcadiaNexus.RegisterAchievements({
     { id="AOD_HUNTERS", gameId="ARGUSORBDEFENSE", category="ARCADE",
         onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
       title_de="Jäger-Vernichter", title_en="Hunter Slayer",
-      desc_de="Schieße Fel Hunter ab.", desc_en="Shoot down Fel Hunters.",
+      desc_de="Schieße Legionsschiffe ab.", desc_en="Shoot down Legion ships.",
       icon="Interface\\Icons\\Ability_Hunter_AspectOfTheViper",
       condition = function(data, db)
           if data.gameId ~= "ARGUSORBDEFENSE" then return 0 end
@@ -74,16 +74,16 @@ ArcadiaNexus.RegisterAchievements({
           return (prog and prog.current or 0) + killed
       end,
       tiers = {
-          { id="AOD_HUNTERS_BRONZE", tierName="Bronze", target=10,  xp=20, desc_de="10 Fel Hunter.",  desc_en="10 Fel Hunters."  },
-          { id="AOD_HUNTERS_SILBER", tierName="Silber", target=50,  xp=45, desc_de="50 Fel Hunter.",  desc_en="50 Fel Hunters."  },
-          { id="AOD_HUNTERS_GOLD",   tierName="Gold",   target=200, xp=80, desc_de="200 Fel Hunter!", desc_en="200 Fel Hunters!" },
+          { id="AOD_HUNTERS_BRONZE", tierName="Bronze", target=10,  xp=20, desc_de="10 Legionsschiffe.",  desc_en="10 Legion ships."  },
+          { id="AOD_HUNTERS_SILBER", tierName="Silber", target=50,  xp=45, desc_de="50 Legionsschiffe.",  desc_en="50 Legion ships."  },
+          { id="AOD_HUNTERS_GOLD",   tierName="Gold",   target=200, xp=80, desc_de="200 Legionsschiffe!", desc_en="200 Legion ships!" },
       },
     },
 
     { id="AOD_WAVE", gameId="ARGUSORBDEFENSE", category="ARCADE",
         onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
-      title_de="Unaufhaltsam", title_en="Unstoppable",
-      desc_de="Überlebe viele Wellen.", desc_en="Survive many waves.",
+      title_de="Wellenbrecher", title_en="Wavebreaker",
+      desc_de="Überlebe viele Wellen im Endlos-Modus.", desc_en="Survive many waves in endless mode.",
       icon="Interface\\Icons\\Ability_Warrior_Charge",
       condition = function(data, db)
           if data.gameId ~= "ARGUSORBDEFENSE" then return 0 end
@@ -142,4 +142,25 @@ ArcadiaNexus.RegisterAchievements({
       },
     },
 
+    {
+        id = "AOD_HARDLEVEL", gameId = "ARGUSORBDEFENSE", category = "ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
+        title_de = "Schild der Exodar", title_en = "Shield of the Exodar",
+        desc_de = "Schließe Level auf Schwer ab.",
+        desc_en = "Complete levels on Hard.",
+        icon = "Interface\\Icons\\Ability_Warrior_ShieldBash",
+        condition = function(data, db)
+            if data.gameId ~= "ARGUSORBDEFENSE" and not data._retroactive then return 0 end
+            local board = db.leaderboard and db.leaderboard.ARGUSORBDEFENSE or {}
+            return (board.levels_hard or {}).bestLevel or 0
+        end,
+        tiers = {
+            { id = "AOD_HARDLEVEL_BRONZE", tierName = "Bronze", target = 10, xp = 20,
+              desc_de = "Schließe Level 10 auf Schwer ab.", desc_en = "Complete level 10 on Hard." },
+            { id = "AOD_HARDLEVEL_SILBER", tierName = "Silber", target = 20, xp = 40,
+              desc_de = "Schließe Level 20 auf Schwer ab.", desc_en = "Complete level 20 on Hard." },
+            { id = "AOD_HARDLEVEL_GOLD", tierName = "Gold", target = 30, xp = 70,
+              desc_de = "Schließe Level 30 auf Schwer ab!", desc_en = "Complete level 30 on Hard!" },
+        },
+    },
 })

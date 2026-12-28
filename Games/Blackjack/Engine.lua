@@ -13,6 +13,7 @@ local function Sound(key)
 end
 function E:_Snapshot()
     if not self.gameState then return true end
+    if self.gameState.phase=="GAMEOVER" then A.BJ_Settings:FreeSlot(self.activeSlot,self.gameState.runId); return true end
     return A.BJ_Settings:SaveSlot(self.activeSlot,A.BJ_Logic:Copy(self.gameState))
 end
 function E:_SetState(state)
@@ -42,7 +43,7 @@ end
 function E:StartGame(config)
     if self.gameState then return false end
     config=type(config)=="table" and config or {}; local S=A.BJ_Settings
-    S:EnsureSlots()
+    S:EnsureSlots(); S:CleanSlots()
     local slot=config.slot or 1; local mode=config.mode or "new"
     if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>S.MAX_SLOTS or (mode~="new" and mode~="continue") then return false end
     local save=S:LoadSlot(slot); local gs
@@ -85,6 +86,14 @@ function E:SaveAndPause()
     self.state="IDLE"; Render("OnGameStopped"); return true
 end
 function E:StopGame() return self:SaveAndPause() end
+--- „Neu starten“ nach der Pleite: neuer Tisch mit Startkapital, sofort. Gebucht ist die letzte Runde längst.
+function E:RestartTable()
+    local gs=self.gameState
+    if not gs or gs.phase~="GAMEOVER" then return false end
+    local slot=self.activeSlot
+    self:SaveAndPause()
+    return self:StartGame({slot=slot,overwrite=true})
+end
 function E:SetBet(amount)
     if not self.gameState or not A.BJ_Logic:SetBet(self.gameState,amount) then return false end
     self:_Snapshot(); Sound("chip"); Render("UpdateBetDisplay",self.gameState); Render("UpdateActionButtons",self.gameState); return true

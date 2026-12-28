@@ -66,6 +66,7 @@ function E:StartGame(config,legacyMode)
   self:SaveAndPause(); self._slot=slot; self._gameState=L():ValidateState(pending.gameState); self._runId=pending.runId; self._result=L():Copy(pending)
   self.state='RESULT_PENDING'; UI('HideSlotMenu'); UI('ShowPlaying',self._gameState); return self:RetryResult()
  end
+ S():CleanSlots()
  local save=S():LoadSlot(slot); local gs,bags
  if action=='continue' then
   local valid=S():ValidateSnapshot(save,slot); if not valid then UI('ShowFeedback','msg_invalid_save'); return false end
@@ -73,7 +74,7 @@ function E:StartGame(config,legacyMode)
  else
   local diff=config.difficulty or S():Get('difficulty'); local mode=config.mode or S():Get('defaultMode')
   if not L().DiffConfig[diff] or mode~='free' and mode~='strict' then return false end
-  bags=type(save)=='table' and L():Copy(save.bags) or {}; if not S():ValidBags(bags) then bags={} end
+  bags=S():GetBags(slot)
   local index
   if action=='retry' then index=config.puzzleIndex
   else

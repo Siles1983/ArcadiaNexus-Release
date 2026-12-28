@@ -66,4 +66,23 @@ ArcadiaNexus.RegisterAchievements({
             { id = "TS_HARD_GOLD",   tierName = "Gold",   target = 25, xp = 80, desc_de = "Gewinne 25x auf Schwer!", desc_en = "Win 25 games on Hard!" },
         },
     },
+
+    {
+        id = "TS_LAST", gameId = "TITANSSEAL", category = "DENKSPIELE",
+        hidden = true,
+        title_de = "Auf den letzten Drücker", title_en = "Down to the Wire",
+        desc_de = "Knacke das Siegel mit dem allerletzten Versuch.",
+        desc_en = "Break the seal with your very last attempt.",
+        icon = "Interface\\Icons\\INV_Misc_PocketWatch_01",
+        condition = function(data)
+            if data.gameId ~= "TITANSSEAL" or data.result ~= "WIN" then return 0 end
+            local logic, used = ArcadiaNexus.TS_Logic, data.stats and data.stats.attemptCount
+            local config = logic and logic.CONFIGS[data.difficulty]
+            return used and config and used == config.attempts and 1 or 0
+        end,
+        tiers = {
+            { id = "TS_LAST_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Knacke das Siegel mit dem allerletzten Versuch.", desc_en = "Break the seal with your very last attempt." },
+        },
+    },
 })

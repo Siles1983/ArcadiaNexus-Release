@@ -9,7 +9,7 @@ local ArcadiaNexus = _G.ArcadiaNexus
 
 ArcadiaNexus.ChallengeManager:RegisterChallenges("AZEROTHTINYGUARDIANS", {
     { id="d_pets_care",  diff="EASY",   title_de="Winzige Wächter", title_en="Tiny Guardians",
-      desc_de="Kümmere dich heute 15-mal um dein Tier in Azeroth's Tiny Guardians",
-      desc_en="Care for your pet 15 times today in Azeroth's Tiny Guardians",
-      goal=15, metric="stat", stat="care", statMode="sum", reward={xp=25,  gold=2} },
+      desc_de="Kümmere dich heute 5-mal um dein Tier in Azeroth's Tiny Guardians",
+      desc_en="Care for your pet 5 times today in Azeroth's Tiny Guardians",
+      goal=5, metric="stat", stat="care", statMode="sum", reward={xp=25,  gold=2} },
 })

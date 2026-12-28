@@ -110,6 +110,54 @@ groups[#groups + 1] = {
     },
 }
 
+groups[#groups + 1] = {
+    id = "GLOBAL_CHALLENGES", gameId = "ALLGEMEIN",
+    title_de = "Pflichtbewusst", title_en = "Sense of Duty",
+    desc_de = "Schließe Herausforderungen ab.",
+    desc_en = "Complete challenges.",
+    icon = "Interface\\Icons\\INV_Scroll_03",
+    condition = function(_, db)
+        local history = db.challenges and db.challenges.history
+        return history and history.completedTotal or 0
+    end,
+    tiers = {
+        { id="GLOBAL_CHALLENGES_BRONZE", tierName="Bronze", target=10, xp=20, desc_de="Schließe 10 Herausforderungen ab.", desc_en="Complete 10 challenges." },
+        { id="GLOBAL_CHALLENGES_SILBER", tierName="Silber", target=50, xp=40, desc_de="Schließe 50 Herausforderungen ab.", desc_en="Complete 50 challenges." },
+        { id="GLOBAL_CHALLENGES_GOLD", tierName="Gold", target=150, xp=70, desc_de="Schließe 150 Herausforderungen ab!", desc_en="Complete 150 challenges!" },
+    },
+}
+
+groups[#groups + 1] = {
+    id = "GLOBAL_TROPHIES", gameId = "ALLGEMEIN",
+    title_de = "Kurator", title_en = "Curator",
+    desc_de = "Enthülle Trophäen.",
+    desc_en = "Reveal trophies.",
+    icon = "Interface\\Icons\\Achievement_General_StayClassy",
+    condition = function(data)
+        if data.gameId then return nil end  -- Ein Spielergebnis enthüllt nichts; geprüft wird bei TROPHY_REVEALED und beim Einloggen.
+        return (ArcadiaNexus.CollectionManager:GetCounts())
+    end,
+    tiers = {
+        { id="GLOBAL_TROPHIES_BRONZE", tierName="Bronze", target=10, xp=20, desc_de="Enthülle 10 Trophäen.", desc_en="Reveal 10 trophies." },
+        { id="GLOBAL_TROPHIES_SILBER", tierName="Silber", target=50, xp=40, desc_de="Enthülle 50 Trophäen.", desc_en="Reveal 50 trophies." },
+        { id="GLOBAL_TROPHIES_GOLD", tierName="Gold", target=125, xp=70, desc_de="Enthülle 125 Trophäen!", desc_en="Reveal 125 trophies!" },
+    },
+}
+
+groups[#groups + 1] = {
+    id = "GLOBAL_TAVERNGOLD", gameId = "ALLGEMEIN",
+    title_de = "Goldener Krug", title_en = "Golden Tankard",
+    desc_de = "Verdiene Tavern Gold.",
+    desc_en = "Earn Tavern Gold.",
+    icon = "Interface\\Icons\\INV_Misc_Coin_17",
+    condition = function(_, db) return db.tavernGold and db.tavernGold.lifetime or 0 end,  -- insgesamt verdient, nicht der Bestand
+    tiers = {
+        { id="GLOBAL_TAVERNGOLD_BRONZE", tierName="Bronze", target=250, xp=20, desc_de="Verdiene insgesamt 250 Tavern Gold.", desc_en="Earn 250 Tavern Gold in total." },
+        { id="GLOBAL_TAVERNGOLD_SILBER", tierName="Silber", target=750, xp=40, desc_de="Verdiene insgesamt 750 Tavern Gold.", desc_en="Earn 750 Tavern Gold in total." },
+        { id="GLOBAL_TAVERNGOLD_GOLD", tierName="Gold", target=1500, xp=70, desc_de="Verdiene insgesamt 1.500 Tavern Gold!", desc_en="Earn 1,500 Tavern Gold in total!" },
+    },
+}
+
 -- Ein eigener Gold-Erfolg pro Titel-Freischaltung ab Level 5.
 local XPM = ArcadiaNexus.XPManager
 local locales = ArcadiaNexus._locales and ArcadiaNexus._locales.UI or {}
@@ -161,6 +209,44 @@ groups[#groups + 1] = {
         { id="GLOBAL_VARIETY_BRONZE", tierName="Bronze", target=5,  xp=15, desc_de="Spiele 5 verschiedene Spiele.",  desc_en="Play 5 different games."  },
         { id="GLOBAL_VARIETY_SILBER", tierName="Silber", target=10, xp=30, desc_de="Spiele 10 verschiedene Spiele.", desc_en="Play 10 different games." },
         { id="GLOBAL_VARIETY_GOLD",   tierName="Gold",   target=22, xp=75, desc_de="Spiele 22 verschiedene Spiele.", desc_en="Play 22 different games."  },
+    },
+}
+
+-- Fast alle Spiele: Anders als „Alleskönner“ zählen nur Spiele, die es noch gibt.
+groups[#groups + 1] = {
+    id = "GLOBAL_ALLGAMES", gameId = "ALLGEMEIN",
+    title_de = "Stammgast in Arcadia", title_en = "Arcadia Regular",
+    desc_de = "Spiele fast alle Spiele von Arcadia Nexus.",
+    desc_en = "Play almost every game in Arcadia Nexus.",
+    icon = "Interface\\Icons\\INV_Misc_GroupLooking",
+    condition = function(_, db)
+        local count = 0
+        ArcadiaNexus.GameRegistry.Iterate(ArcadiaNexus.GameRegistry.FILTER_HUB_MANAGE, function(info)
+            local board = db.leaderboard and db.leaderboard[info.id]
+            if board and next(board) then count = count + 1 end
+        end)
+        return count
+    end,
+    tiers = {
+        { id="GLOBAL_ALLGAMES_BRONZE", tierName="Bronze", target=30, xp=20, desc_de="Spiele 30 verschiedene Spiele.", desc_en="Play 30 different games." },
+        { id="GLOBAL_ALLGAMES_SILBER", tierName="Silber", target=36, xp=40, desc_de="Spiele 36 verschiedene Spiele.", desc_en="Play 36 different games." },
+        { id="GLOBAL_ALLGAMES_GOLD", tierName="Gold", target=42, xp=70, desc_de="Spiele 42 verschiedene Spiele!", desc_en="Play 42 different games!" },
+    },
+}
+
+groups[#groups + 1] = {
+    id = "GLOBAL_NIGHT", gameId = "ALLGEMEIN", hidden = true,
+    title_de = "Nachtschicht im Nexus", title_en = "Night Shift at the Nexus",
+    desc_de = "Beende ein Spiel zwischen 2 und 5 Uhr nachts.",
+    desc_en = "Finish a game between 2 and 5 a.m.",
+    icon = "Interface\\Icons\\Spell_Holy_BorrowedTime",
+    condition = function(data)
+        if not data.gameId then return 0 end  -- nur bei einem Spielergebnis, nicht beim Einloggen
+        local hour = tonumber(date("%H"))     -- Uhr des eigenen Rechners
+        return hour and hour >= 2 and hour < 5 and 1 or 0
+    end,
+    tiers = {
+        { id="GLOBAL_NIGHT_GOLD", tierName="Gold", target=1, xp=25, desc_de="Beende ein Spiel zwischen 2 und 5 Uhr nachts.", desc_en="Finish a game between 2 and 5 a.m." },
     },
 }
 

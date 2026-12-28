@@ -56,9 +56,47 @@ ArcadiaNexus.RegisterAchievements({
             return (prog and prog.current or 0) + session
         end,
         tiers = {
-            { id = "TC_WILD_BRONZE", tierName = "Bronze", target = 10,  xp = 15, desc_de = "10 +4.",  desc_en = "10 Wild +4."  },
-            { id = "TC_WILD_SILBER", tierName = "Silber", target = 50,  xp = 35, desc_de = "50 +4.",  desc_en = "50 Wild +4."  },
-            { id = "TC_WILD_GOLD",   tierName = "Gold",   target = 150, xp = 60, desc_de = "150 +4!", desc_en = "150 Wild +4!" },
+            { id = "TC_WILD_BRONZE", tierName = "Bronze", target = 10,  xp = 15, desc_de = "Spiele 10 +4-Karten.",  desc_en = "Play 10 Wild +4 cards."  },
+            { id = "TC_WILD_SILBER", tierName = "Silber", target = 50,  xp = 35, desc_de = "Spiele 50 +4-Karten.",  desc_en = "Play 50 Wild +4 cards."  },
+            { id = "TC_WILD_GOLD",   tierName = "Gold",   target = 150, xp = 60, desc_de = "Spiele 150 +4-Karten!", desc_en = "Play 150 Wild +4 cards!" },
+        },
+    },
+
+    {
+        id = "TC_MP", gameId = "TAVERNCARDS", category = "KARTEN",
+        title_de = "Stammtischheld", title_en = "Tavern Regular",
+        desc_de = "Gewinne Mehrspieler-Partien.",
+        desc_en = "Win multiplayer games.",
+        icon = "Interface\\Icons\\INV_Misc_GroupLooking",
+        condition = function(data, db)
+            if data.gameId ~= "TAVERNCARDS" or data.result ~= "WIN" or (data.stats and data.stats.vsHuman or 0) < 1 then return 0 end
+            local prog = db.achievements and db.achievements.progress and db.achievements.progress.TC_MP
+            return (prog and prog.current or 0) + 1
+        end,
+        tiers = {
+            { id = "TC_MP_BRONZE", tierName = "Bronze", target = 1, xp = 20,
+              desc_de = "1 Mehrspieler-Sieg.", desc_en = "Win 1 multiplayer game." },
+            { id = "TC_MP_SILBER", tierName = "Silber", target = 5, xp = 40,
+              desc_de = "5 Mehrspieler-Siege.", desc_en = "Win 5 multiplayer games." },
+            { id = "TC_MP_GOLD", tierName = "Gold", target = 15, xp = 70,
+              desc_de = "15 Mehrspieler-Siege!", desc_en = "Win 15 multiplayer games!" },
+        },
+    },
+
+    {
+        id = "TC_SILENT", gameId = "TAVERNCARDS", category = "KARTEN",
+        hidden = true,
+        title_de = "Schweigen im Wirtshaus", title_en = "Silence in the Tavern",
+        desc_de = "Vergiss in einer Partie dreimal „Letzte Runde!“.",
+        desc_en = "Forget “Last Call!” three times in one game.",
+        icon = "Interface\\Icons\\INV_Misc_Horn_01",
+        condition = function(data)
+            if data.gameId ~= "TAVERNCARDS" or (data.stats and data.stats.unosMissed or 0) < 3 then return 0 end
+            return 1
+        end,
+        tiers = {
+            { id = "TC_SILENT_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Vergiss in einer Partie dreimal „Letzte Runde!“.", desc_en = "Forget “Last Call!” three times in one game." },
         },
     },
 })

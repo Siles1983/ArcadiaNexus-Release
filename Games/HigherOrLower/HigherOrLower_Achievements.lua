@@ -8,7 +8,7 @@ end
 ArcadiaNexus.RegisterAchievements({
 
     { id="HOL_PROFIT", gameId="HIGHERORLOWER", category="KARTEN",
-      title_de="Im Gewinn", title_en="In Profit",
+      title_de="Richtiger Riecher", title_en="Good Hunch",
       desc_de="Beende mit mehr Chips als gestartet.", desc_en="Finish with more chips than you started.",
       icon="Interface\\Icons\\INV_Misc_Coin_01",
       condition = function(data, db)
@@ -41,7 +41,7 @@ ArcadiaNexus.RegisterAchievements({
     },
 
     { id="HOL_STREAK10", gameId="HIGHERORLOWER", category="KARTEN",
-      title_de="Unfehlbar", title_en="Infallible",
+      title_de="Hellseher", title_en="Clairvoyant",
       desc_de="Erreiche Serie 10+.", desc_en="Reach a streak of 10 or more.",
       icon="Interface\\Icons\\Spell_Holy_BorrowedTime",
       condition = function(data, db)
@@ -58,7 +58,7 @@ ArcadiaNexus.RegisterAchievements({
 
     { id="HOL_CASHOUT", gameId="HIGHERORLOWER", category="KARTEN",
       title_de="Sichere Bank", title_en="Safe Bet",
-      desc_de="Tätige Cash Outs.", desc_en="Cash out before your streak ends.",
+      desc_de="Lass dir Gewinne auszahlen.", desc_en="Cash out before your streak ends.",
       icon="Interface\\Icons\\INV_Misc_Coin_02",
       condition = function(data, db)
           if data.gameId ~= "HIGHERORLOWER" then return 0 end
@@ -69,14 +69,14 @@ ArcadiaNexus.RegisterAchievements({
           return (prog and prog.current or 0) + cashouts
       end,
       tiers = {
-          { id="HOL_CASHOUT_BRONZE", tierName="Bronze", target=1,  xp=15, desc_de="1 Cash Out.",   desc_en="Cash out once."      },
-          { id="HOL_CASHOUT_SILBER", tierName="Silber", target=10, xp=30, desc_de="10 Cash Outs.", desc_en="Cash out 10 times."  },
-          { id="HOL_CASHOUT_GOLD",   tierName="Gold",   target=25, xp=55, desc_de="25 Cash Outs!", desc_en="Cash out 25 times!"  },
+          { id="HOL_CASHOUT_BRONZE", tierName="Bronze", target=1,  xp=15, desc_de="1 Auszahlung.",   desc_en="Cash out once."      },
+          { id="HOL_CASHOUT_SILBER", tierName="Silber", target=10, xp=30, desc_de="10 Auszahlungen.", desc_en="Cash out 10 times."  },
+          { id="HOL_CASHOUT_GOLD",   tierName="Gold",   target=25, xp=55, desc_de="25 Auszahlungen!", desc_en="Cash out 25 times!"  },
       },
     },
 
     { id="HOL_HIGHROLLER", gameId="HIGHERORLOWER", category="KARTEN",
-      title_de="Hochstapler", title_en="High Roller",
+      title_de="Hoch hinaus", title_en="Aiming High",
       desc_de="Erreiche hohes Kapital.", desc_en="Reach a high capital.",
       icon="Interface\\Icons\\INV_Misc_Coin_04",
       condition = function(data, db)

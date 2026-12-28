@@ -16,6 +16,7 @@ local hubDescriptions = {
     MATCH = "tour_hub_match",
     SCOREBOARD = "tour_hub_scoreboard",
     ACHIEVEMENTS = "tour_hub_achievements",
+    COLLECTIONS = "tour_hub_collections",
     PROFIL = "tour_hub_profil",
     SETTINGS = "tour_hub_settings",
 }
@@ -64,6 +65,7 @@ local function BuildSteps()
                         {UL.stats_header_titles, L("tour_profile_box4")},
                         {UL.stats_view_history, L("tour_profile_history")},
                     }
+                    if A.UI.MailVisible() then boxes[6] = {UL.stats_view_mail, L("tour_profile_mail")} end
                     for i, item in ipairs(boxes) do
                         steps[#steps + 1] = {kind="profile", id=i, title=item[1], body=item[2]}
                     end
@@ -189,8 +191,8 @@ function Tour:_ShowStep()
     local label = self._index == #self._steps and L("tour_btn_finish") or L("tour_btn_next")
     self._next:SetLabel(label)
     self._card:ClearAllPoints()
-    -- Ziele oben im Profil (obere Boxen, Umschalter „Verlauf“ im Kopf): Karte nach unten.
-    if step.kind == "profile" and (step.id == 1 or step.id == 2 or step.id == 5) then
+    -- Ziele oben im Profil (obere Boxen, Umschalter „Verlauf“ und „Postfach“ im Kopf): Karte nach unten.
+    if step.kind == "profile" and (step.id == 1 or step.id == 2 or step.id >= 5) then
         self._card:SetPoint("BOTTOM", main, "BOTTOM", 0, 55)
     elseif step.kind == "settings" then
         self._card:SetPoint("BOTTOM", main, "BOTTOM", 0, 55)

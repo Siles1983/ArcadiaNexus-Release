@@ -159,6 +159,15 @@ function E:MaybeShowResult(result)
     if R and R.ShowGameOver then R:ShowGameOver(result) end
 end
 
+--- Bucht ein Ergebnis. Gelöste Stellungen geben keine Belohnung, darum prüft der Core dafür keine Erfolge:
+--- „Stellungskenner“ wird hier gezielt geprüft (PLAN_ERFOLGE_1.3.1, F1).
+local function Book(data)
+    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    if data.processed and data.playMode == "puzzle" and data.result == "WIN" then
+        ArcadiaNexus.AchievementManager:Trigger("AR_PUZZLE", { gameId = "ARCADIAROWS", recordPlayed = false })
+    end
+end
+
 --- Ergebnis gegen die KI über den Ergebnisvertrag buchen (Results.lua; PLAN_AUDIT_2026-11-22, 5.2, K-14).
 --- Rätsel-Index, gelöste Rätsel und Pop-out-Siege zählt der Vertrag in apply, also innerhalb der Buchung: Scheitert
 --- sie, wird auch das zurückgespielt (vorher schrieb die Engine die Zähler vor dem GAME_RESULT). Die Serie (Best-of-3)
@@ -191,7 +200,7 @@ function E:_EmitHotseatResult(board)
             seriesOpp = self.series.opp,
         },
     }
-    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    Book(data)
     if not data.processed then
         self._pendingResult = data
         GH_LogError("AR_Engine", "Ergebnis nicht gebucht, wird erneut versucht")
@@ -203,7 +212,7 @@ function E:RetryPending()
     local data = self._pendingResult
     if not data then return true end
     data.processed = nil
-    ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
+    Book(data)
     if data.processed then self._pendingResult = nil end
     return data.processed == true
 end

@@ -44,6 +44,7 @@ function H.DisplayGroup(group, unlocked)
     local desc=text("UI","ach_secret_desc") or ""
     display.title_de,display.title_en=title,title
     display.desc_de,display.desc_en=desc,desc
+    display.secret=true -- noch verdeckt: weder Balken noch Tooltip zeigen den Fortschritt, er verriete das Ziel
     display.icon="Interface\\Icons\\INV_Misc_QuestionMark"
     display.tiers={}
     for i,tier in ipairs(group.tiers or {}) do
@@ -443,7 +444,7 @@ function H.TierShieldInfo(group, tier, unlocked, progress)
     }
     if isUL then
         if type(ts) == "number" and ts > 0 then info.date = ArcadiaNexus.Format.Date(ts) end
-    else
+    elseif not group.secret then
         local prog = progress[group.id]
         local current, target = (prog and prog.current) or 0, tier.target or 1
         -- Nie %d: Ziele über 2^31 (z. B. 1e11 Marken) lösen im Client „integer overflow“ aus. Compact zeigt

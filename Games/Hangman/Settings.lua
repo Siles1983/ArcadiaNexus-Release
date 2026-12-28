@@ -34,6 +34,8 @@ function S:Get(key)
   if E and E:IsConfigLocked() and E.board then return key=='category' and E.board.selectedCategory or E.board.difficulty end
   return key=='category' and self:NormalizeCategory(value) or self:NormalizeDifficulty(value)
  end
+ -- Gespeicherte Wahl ohne Modell in WoW Forever: dort gilt „Zufall“, gespeichert bleibt sie.
+ if key=='petChoice' and A.HGM_Pets and value~='random' and not A.HGM_Pets:IsAvailable(value) then return 'random' end
  return value
 end
 function S:Set(key,value)

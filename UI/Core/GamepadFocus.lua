@@ -32,7 +32,8 @@
     Position. Richtungswahl bevorzugt Elemente im „Strahl“ (quer überlappend), siehe GF.Nearest.
     Spielebibliothek Schritt 6 (docs/rebuild/PLAN_SPIELEBIBLIOTHEK.md, B-17): Liegt das gewählte Element in einem
     ScrollFrame, wird es beim Wählen ins Bild gescrollt (GF.ScrollIntoView). Ziele außerhalb des sichtbaren Ausschnitts
-    zählen weiter als Nachbarn. GF.AddExtra(fn) meldet Ziele außerhalb der Wurzel an (Knopf „« Bibliothek“ über dem
+    zählen weiter als Nachbarn. Der Rahmen wird am Ausschnitt abgeschnitten; scrollt der Spieler das Element mit der Maus
+    hinaus, verschwindet er bis zum nächsten Druck (GF:_ScrolledAway). GF.AddExtra(fn) meldet Ziele außerhalb der Wurzel an (Knopf „« Bibliothek“ über dem
     Spielfenster); sie zählen nur, solange kein Dialog und kein spieleigener Bereich die Wurzel ist.
 ]]
 
@@ -57,6 +58,7 @@ GF._shown = false     -- Rahmen sichtbar (erst nach dem ersten Druck)
 GF._current = nil
 GF._extras = {}       -- fn() → frame|nil: zusätzliche Ziele neben der Wurzel (GF.AddExtra)
 GF.SCROLL_MARGIN = 6  -- Abstand zum Rand des sichtbaren Ausschnitts nach dem Scrollen
+GF.CLIP_MARGIN = 6    -- so weit darf der Rahmen über den Ausschnitt ragen (er liegt 4 px um das Element)
 
 --- Aktionstabelle für GamepadInput: { [padTaste] = action } mit eigenem Sender. Zusatztasten eines Spiels
 --- (input.focus.actions = { { id, pad, labelKey?, run = function() } }) kommen dazu, ohne die festen Tasten zu ersetzen.
@@ -232,7 +234,12 @@ end
 
 function GF:_Frame()
     if self._frame then return self._frame end
-    local f = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    -- Der Rahmen liegt über allem und wird darum nicht vom ScrollFrame abgeschnitten; das übernimmt dieser Halter.
+    local clip = CreateFrame("Frame", nil, UIParent)
+    clip:SetFrameStrata("TOOLTIP")
+    clip:SetClipsChildren(true)
+    self._clip = clip
+    local f = CreateFrame("Frame", nil, clip, "BackdropTemplate")
     -- Oberste Ebene: Dialoge (z. B. Ergebnisdialog) liegen auf FULLSCREEN_DIALOG mit hohem Level und dunklem
     -- Hintergrund; auf derselben Ebene wurde der Rahmen verdeckt (Befund 2026-11-18).
     f:SetFrameStrata("TOOLTIP")
@@ -302,12 +309,42 @@ function GF.ScrollIntoView(t)
     return true
 end
 
+--- Halter auf den Ausschnitt des Elements legen und merken, wo es darin liegt.
+function GF:_Anchor(t)
+    local sf = ScrollParent(t)
+    self._clip:ClearAllPoints()
+    self._scroll = nil
+    if not sf then self._clip:SetAllPoints(UIParent); return end
+    local m = GF.CLIP_MARGIN
+    self._clip:SetPoint("TOPLEFT", sf, "TOPLEFT", -m, m)
+    self._clip:SetPoint("BOTTOMRIGHT", sf, "BOTTOMRIGHT", m, -m)
+    local child = sf.GetScrollChild and sf:GetScrollChild()
+    if not (child and sf.GetVerticalScroll) then return end
+    local _, cy, _, ch = Center(child)
+    local _, ty = Center(t)
+    if cy and ty then
+        self._scroll = { sf = sf, child = child, at = sf:GetVerticalScroll() or 0, depth = cy + ch / 2 - ty }
+    end
+end
+
+--- Hat der Spieler das gewählte Element aus dem Ausschnitt gescrollt (Mitte nicht mehr im Bild)? Gerechnet wird mit dem
+--- gemerkten Platz im Inhalt: Raster vergeben Rahmen außerhalb des Bilds neu, das Element kann schon woanders stehen.
+function GF:_ScrolledAway()
+    local s = self._scroll
+    if not s or s.sf:GetVerticalScroll() == s.at then return false end
+    local _, sy, _, sh = Center(s.sf)
+    local _, cy, _, ch = Center(s.child)
+    if not (sy and cy) then return false end
+    return math.abs(cy + ch / 2 - s.depth - sy) > sh / 2
+end
+
 function GF:_Place()
     local f, t = self:_Frame(), self._current
     self:_SetHover(self._active and self._shown and t or nil)
     if not (self._active and self._shown and t) then f:Hide(); return end
     GF.ScrollIntoView(t)
     self._lastX, self._lastY = Center(t)
+    self:_Anchor(t)
     -- Wählmodus eines Dropdowns: blauer Rahmen.
     if self._editing then f:SetBackdropBorderColor(0.3, 0.75, 1, 1) else f:SetBackdropBorderColor(1, 0.82, 0, 1) end
     f:ClearAllPoints()
@@ -344,6 +381,12 @@ function GF:_Fallback(list)
 end
 
 function GF:_Follow()
+    if self:_ScrolledAway() then
+        -- Wie vor dem ersten Druck: Der nächste zeigt nur den Rahmen, auf dem Element nächst der letzten Position.
+        self._shown, self._editing, self._current = false, nil, nil
+        self:_Place()
+        return
+    end
     if self._editing and not (self._editing == self._current and self:_Valid(self._current)) then
         self._editing = nil
         self:_Place()
@@ -361,6 +404,16 @@ function GF:_Follow()
     if self:_Valid(self._current) then return end
     self._current = self:_Fallback(self:Collect())
     self:_Place()
+end
+
+--- Liegt f in ancestor (oder ist es selbst)? Für focus.exclude.
+function GF.Within(f, ancestor)
+    local p = f
+    while p do
+        if p == ancestor then return true end
+        p = p.GetParent and p:GetParent()
+    end
+    return false
 end
 
 function GF:_InRoot(f)

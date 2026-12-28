@@ -60,6 +60,7 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "deDE", {
     -- Settings-Panel: Sounds
     snd_move          = "Block bewegen",
     snd_rotate        = "Block rotieren",
+    snd_land          = "Block aufsetzen",
     snd_line          = "Reihe gelöscht",
     snd_blockdrop     = "BlockDrop! (4 Reihen)",
     snd_levelup       = "Level Up",
@@ -140,6 +141,7 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "enUS", {
     -- Settings-Panel: Sounds
     snd_move          = "Move block",
     snd_rotate        = "Rotate block",
+    snd_land          = "Land block",
     snd_line          = "Line cleared",
     snd_blockdrop     = "BlockDrop! (4 lines)",
     snd_levelup       = "Level Up",

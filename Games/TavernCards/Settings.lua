@@ -126,6 +126,14 @@ end
 function S:GetActiveSlot() self:EnsureSlots(); return GetDB().activeSlot end
 function S:SetActiveSlot(slot) if not Slot(slot) then return false end; GetDB().activeSlot=slot; return true end
 function S:LoadSlot(slot) slot=slot or self:GetActiveSlot(); return Slot(slot) and self:EnsureSlots()[slot] or nil end
+--- Beendete Partie: Slot freigeben und buchen (LR:BookFinished).
+function S:BookFinished(slot,data) return ArcadiaNexus.LocalResults:BookFinished(GetDB(),"slots",slot,data) end
+--- Offene Ergebnisse nachbuchen, beendete Altstände aufräumen.
+function S:CleanSlots()
+    local LR,db=ArcadiaNexus.LocalResults,GetDB()
+    LR:RetryFinished(db)
+    LR:FreeFinished(DB_KEY,db,"slots",function(save) return save.phase=="FINISHED" end)
+end
 function S:SaveGame(gs)
     local E=ArcadiaNexus.TC_Engine; local slot=E.activeSlot or self:GetActiveSlot()
     local save=ArcadiaNexus.TC_Logic:CloneGameState(gs)

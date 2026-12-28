@@ -99,6 +99,14 @@ function S:LoadSlot(slot)
 end
 function S:SaveSlot(slot,snapshot) local db=Modern(); db.slots[slot]=ArcadiaNexus.SLP_Logic:Copy(snapshot) end
 function S:DeleteSlot(slot) local db=Modern(); db.slots[slot]=nil end
+--- Beendete Altstände (bis 1.3.0 blieben sie liegen) aufräumen.
+function S:CleanSlots()
+    local db=Modern()
+    for slot=1,3 do
+        local save=db.slots[slot]
+        if type(save)=="table" and save.completed and not self:GetPending(slot) then db.slots[slot]=nil end
+    end
+end
 function S:RecordStart(diff) local _,st=Modern(); st.played[diff]=(st.played[diff] or 0)+1 end
 function S:GetModernSolved(diff) local _,st=Modern(); return st.solved[diff] or 0 end
 function S:GetPuzzleBest(id) local _,st=Modern(); return st.puzzleBest[id] end
@@ -140,6 +148,7 @@ function S:ApplyResult(data)
     local id=data.puzzle.puzzleId; local old=st.puzzleBest[id] or {}
     data.newMetricRecords={moves=not old.moves or data.stats.moves<old.moves,time=not old.elapsedMs or data.stats.elapsedMs<old.elapsedMs}
     st.puzzleBest[id]={ratingVersion=1,moves=math.min(old.moves or math.huge,data.stats.moves),elapsedMs=math.min(old.elapsedMs or math.huge,data.stats.elapsedMs)}
-    db.slots[data.slot]={snapshotVersion=1,ruleVersion=2,ratingVersion=1,slot=data.slot,puzzle=ArcadiaNexus.SLP_Logic:Copy(data.puzzle),completed=true,timestamp=time()}
+    -- Teil der Buchung: Scheitert sie, spielt LocalResults auch Slot und offenes Ergebnis zurück (PLAN_REMASTER_9, A1).
+    db.slots[data.slot]=nil
     db.pendingResults[data.runId]=nil
 end

@@ -16,6 +16,10 @@ ArcadiaNexus.RegisterHubTab({
     hasSidebar        = false,
     externalPanelKey  = "profil",
 
+    getBadge = function()
+        return ArcadiaNexus.MailManager:CountUnread() -- Postfach
+    end,
+
     getContentLabel = function(state)
         return L("tab_profil") or "Profil"
     end,

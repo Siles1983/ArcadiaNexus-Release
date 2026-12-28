@@ -1465,7 +1465,7 @@ function R:_CreateSlotMenu()
                 info = info .. " · " .. string.format(loc.slot_endless or "Endlos %d", save.endlessWave)
             end
             if stars > 0 then
-                info = info .. " · " .. string.format(loc.slot_stars or "%d★", stars)
+                info = info .. " · " .. string.format(loc.slot_stars, stars)
             end
             if diffLabel ~= "" then
                 info = info .. " · " .. diffLabel

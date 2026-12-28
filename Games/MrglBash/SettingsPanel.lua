@@ -1,9 +1,8 @@
 -- ArcadiaNexus – Games/MrglBash/SettingsPanel.lua
--- Settings-Panel von Mrgl-Bash: Sound, Anleitung, Regeln (Overflow, R-21).
+-- Settings-Panel von Mrgl-Bash: Sound und Anleitung. Die Murloc-Flut schaltet das Häkchen in der Steuerleiste.
 
 local ArcadiaNexus = _G.ArcadiaNexus
 local GS = ArcadiaNexus.GameSettings
-local UI = ArcadiaNexus.UI
 
 local function BuildMrglBashSettingsPanel(parent)
     local S = ArcadiaNexus.MBH_Settings
@@ -35,33 +34,7 @@ local function BuildMrglBashSettingsPanel(parent)
                 }),
             },
         },
-        extraBoxes = {
-            {
-                title  = L.box_rules,
-                height = 92,
-                build = function(content, _w, settings)
-                    local cb = UI.CreateCheckbox(content, L.opt_overflow, 0, 0)
-                    cb:SetChecked(settings:Get("overflow") ~= false)
-                    cb:SetScript("OnClick", function(self)
-                        if not settings:Set("overflow", self:GetChecked() and true or false) then
-                            self:SetChecked(settings:Get("overflow") ~= false)
-                        end
-                    end)
-                    GS.TrackCheckbox(parent, cb, settings, "overflow", "notfalse")
-                    GS.RegisterRefresh(parent, function() cb:SetEnabled(not settings:IsConfigLocked()) end)
-                    local hint = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-                    hint:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -28)
-                    hint:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -28)
-                    hint:SetJustifyH("LEFT")
-                    hint:SetText(L.opt_overflow_hint)
-                    hint:SetTextColor(0.80, 0.75, 0.60)
-                end,
-            },
-        },
     })
-    -- Gecachte Panels zeigen beim erneuten Öffnen die aktuelle Sperre (Runde läuft).
-    parent:HookScript("OnShow", function() GS.RefreshPanel(parent) end)
-    GS.RefreshPanel(parent)
 end
 
 ArcadiaNexus.SettingsPanel           = ArcadiaNexus.SettingsPanel or {}

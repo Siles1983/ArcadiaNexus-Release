@@ -39,4 +39,22 @@ ArcadiaNexus.RegisterAchievements({
             { id="AE_SEQUENCE_GOLD",   tierName="Gold",   target=25, xp=65, desc_de="Merke 25 Symbole!", desc_en="Remember 25 symbols!" },
         },
     },
+
+    {
+        id = "AE_ZERO", gameId = "ARCADIASECHO", category = "GESCHICK",
+        hidden = true,
+        title_de = "Wie bitte?", title_en = "Pardon Me?",
+        desc_de = "Triff gleich die erste Rune falsch.",
+        desc_en = "Get the very first rune wrong.",
+        icon = "Interface\\Icons\\INV_Misc_Horn_01",
+        condition = function(data)
+            if data.gameId ~= "ARCADIASECHO" or data.reason ~= "error"
+                or (data.stats and data.stats.maxSequence) ~= 0 then return 0 end
+            return 1
+        end,
+        tiers = {
+            { id = "AE_ZERO_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Triff gleich die erste Rune falsch.", desc_en = "Get the very first rune wrong." },
+        },
+    },
 })

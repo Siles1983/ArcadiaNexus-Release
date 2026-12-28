@@ -35,6 +35,7 @@ local function BuildBlockdropSettingsPanel(parent)
             items = {
                 { key = "snd_move",      label = L.snd_move      },
                 { key = "snd_rotate",    label = L.snd_rotate    },
+                { key = "snd_land",      label = L.snd_land      },
                 { key = "snd_line",      label = L.snd_line      },
                 { key = "snd_blockdrop", label = L.snd_blockdrop },
                 { key = "snd_levelup",   label = L.snd_levelup   },

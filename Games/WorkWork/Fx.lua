@@ -138,6 +138,12 @@ function Fx:Tween(dur, step, finish, delay)
     return Start({ dur = self:Dur(dur), delay = delay or 0, step = function(p) step(Ease(p)) end, finish = finish })
 end
 
+--- Ablauf fester Dauer: step(t) mit der vergangenen Zeit in Sekunden, am Ende und beim Abbruch step(dur), dann finish.
+--- Zum vorzeitigen Ersetzen `dead` am zurückgegebenen Eintrag setzen, dann folgt weder step noch finish.
+function Fx:Timeline(dur, step, finish)
+    return Start({ dur = dur, step = function(p) step(p * dur) end, finish = finish })
+end
+
 --- Funken am Punkt (x, y) (nur mit Partikeln). n wird bei reduzierter Bewegung auf 1 gekürzt.
 function Fx:Sparks(x, y, n, color)
     if not self.particles then return end

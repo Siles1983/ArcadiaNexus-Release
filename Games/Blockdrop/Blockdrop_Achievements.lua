@@ -58,4 +58,21 @@ ArcadiaNexus.RegisterAchievements({
             { id="BLD_LINES_GOLD",   tierName="Gold",   target=120, xp=65, desc_de="Räume 120 Zeilen!", desc_en="Clear 120 lines!" },
         },
     },
+
+    {
+        id = "BLD_ZERO", gameId = "BLOCKDROP", category = "ARCADE",
+        hidden = true,
+        title_de = "Moderne Kunst", title_en = "Modern Art",
+        desc_de = "Verliere, ohne eine einzige Reihe zu räumen.",
+        desc_en = "Lose without clearing a single line.",
+        icon = "Interface\\Icons\\INV_Crate_01",
+        condition = function(data)
+            if data.gameId ~= "BLOCKDROP" or data.result ~= "LOSS" or (data.stats and data.stats.linesCleared) ~= 0 then return 0 end
+            return 1
+        end,
+        tiers = {
+            { id = "BLD_ZERO_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Verliere, ohne eine einzige Reihe zu räumen.", desc_en = "Lose without clearing a single line." },
+        },
+    },
 })

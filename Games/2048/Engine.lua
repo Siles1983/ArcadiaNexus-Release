@@ -15,8 +15,9 @@ local function Sound(result)
     if S:Get("soundEnabled") and result == "LOSS" and S:Get("soundOnLoss") then PlaySound(847, "SFX") end
 end
 
+--- Eine beendete Runde wird nicht mehr gespeichert, ihr Slot ist frei (PLAN_REMASTER_9, A1).
 function E:_Snapshot()
-    if self.activeGame then A.TDG_Settings:SaveSlot(self.activeSlot, self.activeGame:Snapshot()) end
+    if self.activeGame and self.activeGame.phase ~= "FINISHED" then A.TDG_Settings:SaveSlot(self.activeSlot, self.activeGame:Snapshot()) end
 end
 
 function E:_EndSession(paused)
@@ -34,7 +35,8 @@ function E:_Result()
     local state = game:GetBoardState()
     local data = { gameId = "2048", difficulty = state.difficulty, runId = game.runId,
         score = state.score, result = state.result, stats = { highestTile = state.highestTile } }
-    A.Engine:Emit("GAME_RESULT", data)
+    if game.phase == "FINISHED" then A.TDG_Settings:BookFinished(self.activeSlot, data)
+    else A.Engine:Emit("GAME_RESULT", data) end
     if not data.processed then
         game.resultPending = true
         self:_Snapshot()
@@ -79,7 +81,14 @@ function E:StartGame(config)
     local slot, mode = config.slot or 1, config.mode or "new"
     if type(slot) ~= "number" or slot < 1 or slot > A.TDG_Settings.MAX_SLOTS or slot ~= math.floor(slot) then return false end
     if mode ~= "new" and mode ~= "continue" then return false end
+    A.TDG_Settings:CleanSlots()
     local save = A.TDG_Settings:LoadSlot(slot)
+    -- Ein offenes Ergebnis wird vor dem Überschreiben gebucht.
+    if mode == "new" and config.overwrite and self:CanContinueSave(save) and save.resultPending then
+        self:StartGame({ slot = slot, mode = "continue" })
+        self:SaveAndPause(); save = A.TDG_Settings:LoadSlot(slot)
+        if save and save.resultPending then return false end
+    end
     local game = A.TDG_Game:New()
     if mode == "continue" then
         if not self:CanContinueSave(save) or not game:Load(save) then return false end

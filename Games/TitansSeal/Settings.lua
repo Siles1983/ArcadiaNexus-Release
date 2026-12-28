@@ -68,6 +68,19 @@ function S:SaveSlot(slot, save)
 end
 function S:SaveGame(save) return self:SaveSlot(1, save) end
 
+--- Beendete Partie: Spielstand freigeben und buchen (LR:BookFinished). Eine Dev-Partie wird nur freigegeben.
+function S:BookFinished(data)
+    local LR, db = ArcadiaNexus.LocalResults, GetDB()
+    if data.dev then LR:FreeSlot(db, "slots", 1, data.runId) else LR:BookFinished(db, "slots", 1, data) end
+end
+
+--- Offene Ergebnisse nachbuchen, einen beendeten Altstand aufräumen.
+function S:CleanSlots()
+    local LR, db = ArcadiaNexus.LocalResults, GetDB()
+    LR:RetryFinished(db)
+    LR:FreeFinished(DB_KEY, db, "slots", function(save) return save.phase ~= "PLAYING" and not save.resultPending end)
+end
+
 function S:DeleteSlot(slot)
     if slot ~= nil and slot ~= 1 then return false end
     if ArcadiaNexus.TS_Engine.activeGame then return false end

@@ -835,6 +835,7 @@ function R:EnterSlotMenu()
         local S = Settings()
         self.slotMenu = ArcadiaNexus.UI.CreateSaveSlotMenu({
             parent = self.canvas, confirmParent = self.canvas, maxSlots = S.MAX_SLOTS, L = Locale(), title = L("menu_title"),
+            prepare = function() S:CleanSlots() end,
             loadSlot = function(slot) return S:LoadSlot(slot) end,
             deleteSlot = function(slot) S:DeleteSlot(slot) end,
             formatInfo = function(save)

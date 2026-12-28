@@ -194,8 +194,18 @@ function S:GetStats()
     return EnsureStats(GetDB())
 end
 
+-- Zähler und ihre Erfolge (AchievementStore.ResumeCounter). Ohne totalStars: Die Sterne der neuen Kampagne verdient man
+-- neu, der alte Stand käme doppelt dazu.
+local COUNTER_GROUPS = {
+    totalLevels = { "AJ_LEVELS", "AJ_LEGEND" }, totalPowerUps = { "AJ_POWERUP" }, totalCombo5 = { "AJ_COMBO" },
+    totalTimeWins = { "AJ_TIME" }, totalIce = { "AJ_OBSTACLE" },
+}
+
 function S:AddStats(delta)
     local stats = EnsureStats(GetDB())
+    for key, groups in pairs(COUNTER_GROUPS) do
+        stats[key] = ArcadiaNexus.AchievementStore.ResumeCounter(stats[key], groups)
+    end
     for k, v in pairs(delta) do
         stats[k] = (stats[k] or 0) + v
     end

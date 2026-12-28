@@ -345,16 +345,20 @@ function R:_CreateChips()
 end
 
 function R:_CreateControls()
-    local UI = ArcadiaNexus.UI
+    local UI, S = ArcadiaNexus.UI, ArcadiaNexus.HOL_Settings
     local bar = UI.CreateGameControlsBar(self.frame, "narrow")
     local toggle = UI.CreateArcadiaButton(bar.frame, L("btn_start"), CFG.toggle.w, CFG.toggle.h)
     toggle:SetPoint("BOTTOM", bar.frame, "BOTTOM", bar.segX[2], bar.y.button)
     toggle:SetScript("OnClick", function()
-        if Engine().gameState then Engine():SaveAndPause()
-        elseif R.state == "SLOT_MENU" then R:EnterIdleState()
-        else R:ShowSlots() end
+        if Engine().gameState then Engine():SaveAndPause() else R._controls:Start() end
     end)
     self._toggleBtn = toggle
+    self._controls = UI.CreateResumeControls({
+        bar = bar, main = toggle, width = CFG.toggle.w, height = CFG.toggle.h, popupParent = self.canvas, startLabel = L("btn_start"),
+        canContinue = function() return Engine():CanContinueSave(S:LoadSlot(1)) end,
+        resume = function() Engine():StartGame({ mode = "continue" }) end,
+        startNew = function() Engine():StartGame({ overwrite = true }) end,
+    })
     -- Die Tastatur gilt nur für dieses sichtbare Spiel und nie über offene Fenster hinweg.
     self.frame:EnableKeyboard(true)
     UI.SetKeyPropagation(self.frame, true)
@@ -668,7 +672,7 @@ function R:OnGameStarted()
     self._logo:Hide()
     self.hud:Show()
     self.under:Show()
-    self._toggleBtn:SetLabel(L("btn_exit"))
+    self._controls:Running()
 end
 
 function R:OnGameStopped() self:EnterIdleState() end
@@ -688,7 +692,6 @@ end
 function R:RestoreBoard(gs)
     local resolved = self._live and self._phase == "REVEALING" and gs.phase == "PLAYING"
     self:_StopEffects()
-    if self._slotMenu then self._slotMenu:Hide() end
     ArcadiaNexus.UI.HideResultDialog(self.field)
     self.state = gs.phase
     self:_SetMood(MoodFor(gs))
@@ -732,7 +735,6 @@ function R:EnterIdleState()
     self:_StopEffects()
     ArcadiaNexus.GameLoop.StopAnimation(self.bowl)
     self:_SetMood("wait")
-    if self._slotMenu then self._slotMenu:Hide() end
     ArcadiaNexus.UI.HideResultDialog(self.field)
     for _, f in pairs(self.cards) do self._cardPool:Release(f) end
     self.cards, self.betPile = {}, {}
@@ -741,32 +743,7 @@ function R:EnterIdleState()
     self.hud:Hide()
     self.under:Hide()
     self._logo:Show()
-    self._toggleBtn:SetLabel(L("btn_start"))
-end
-
-function R:ShowSlots()
-    self:EnterIdleState()
-    self._logo:Hide()
-    self.state = "SLOT_MENU"
-    self._toggleBtn:SetLabel(L("btn_exit"))
-    -- Einmal bauen, danach nur zeigen (PLAN_AUDIT_2026-11-22, G-31).
-    if not self._slotMenu then
-        local S = ArcadiaNexus.HOL_Settings
-        self._slotMenu = ArcadiaNexus.UI.CreateSaveSlotMenu({
-            parent = self.canvas, maxSlots = S.MAX_SLOTS, L = ArcadiaNexus.GetLocaleTable("HIGHERORLOWER"),
-            loadSlot = function(slot) return S:LoadSlot(slot) end,
-            deleteSlot = function(slot) return S:DeleteSlot(slot) end,
-            canContinue = function(save) return Engine():CanContinueSave(save) end,
-            formatInfo = function(save)
-                if not Logic():ValidateSave(save) then return L("slot_invalid") end
-                return Money(save.chips2) .. " " .. L("lbl_gold") .. " · " .. L("state_" .. string.lower(save.phase))
-            end,
-            isPaused = function(save) return save.phase ~= "GAMEOVER" end,
-            onNewGame = function(slot) return Engine():StartGame({ slot = slot, overwrite = true }) end,
-            onContinue = function(slot) return Engine():StartGame({ slot = slot, mode = "continue" }) end,
-        })
-    end
-    self._slotMenu:Show()
+    self._controls:Idle()
 end
 
 -- ── Ergebnis ──────────────────────────────────────────────────
@@ -790,7 +767,7 @@ function R:ShowResult(gs)
         gameId = "HIGHERORLOWER", difficulty = gs.difficulty, hideHighscore = true,
         xp = awarded.awardedXP or 0, gold = awarded.awardedGold or 0,
         result = gs.net2 > 0 and "WIN" or gs.net2 < 0 and "LOSS" or "DRAW",
-        buttons = bankrupt and UI.ResultDialogButtons.Bankrupt(loc, function() Exit(); R:ShowSlots() end, Exit)
+        buttons = bankrupt and UI.ResultDialogButtons.Bankrupt(loc, function() E:RestartTable() end, Exit)
             or UI.ResultDialogButtons.Round(loc, function() E:NewRound() end, Exit),
     }
     self.bowl:Hide()                                         -- der Einsatz ist verloren oder zurück beim Kapital

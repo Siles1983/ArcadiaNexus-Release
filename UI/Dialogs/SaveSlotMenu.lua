@@ -21,7 +21,8 @@
       deleteSlot    function(slot)
       formatInfo    function(save, L) → string
       isPaused      function(save) → bool
-      canContinue   function(save) → bool (optional; e.g. completed/invalid runs)
+      canContinue   function(save) → bool (optional; false: weder „Fortfahren“ noch Rückfrage vor dem Überschreiben)
+      prepare       function() (optional; vor jedem Öffnen, z. B. beendete Altstände aufräumen)
         formatPaused  function(save, L) → string  (optional)
       onNewGame     function(slot)
       onContinue    function(slot)
@@ -198,7 +199,7 @@ function UI.CreateSaveSlotMenu(config)
     local function OnNewGame(slot)
         local loadSlot = config.loadSlot
         local save = loadSlot and loadSlot(slot)
-        if save then
+        if save and (not config.canContinue or config.canContinue(save)) then
             UI.ShowChoicePopup({
                 parent = ConfirmParent(),
                 title  = Label(L, "confirm_overwrite", "Spielstand überschreiben?"),
@@ -331,6 +332,7 @@ function UI.CreateSaveSlotMenu(config)
     api._contBtn = contBtn
 
     function api:Show()
+        if config.prepare then config.prepare() end
         menu:Show()
         Refresh()
         if UI.PushInputOverlay then UI.PushInputOverlay(menu) end

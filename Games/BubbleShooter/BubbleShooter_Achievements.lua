@@ -113,4 +113,28 @@ ArcadiaNexus.RegisterAchievements({
             { id = "BS_WINS_GOLD",   tierName = "Gold",   target = 25, xp = 55, desc_de = "Gewinne 25×.", desc_en = "Win 25 games." },
         },
     },
+
+    {
+        id = "BS_STARS", gameId = "BUBBLESHOOTER", category = "ARCADE",
+        title_de = "Sternenleser", title_en = "Star Reader",
+        desc_de = "Sammle Sterne in der Kampagne einer Schwierigkeit.",
+        desc_en = "Collect stars in the campaign of one difficulty.",
+        icon = "Interface\\Icons\\Spell_Nature_StarFall",
+        condition = function(data, db)
+            if data.gameId ~= "BUBBLESHOOTER" and not data._retroactive then return 0 end
+            local best = 0
+            for key, entry in pairs(db.leaderboard and db.leaderboard.BUBBLESHOOTER or {}) do
+                if type(key) == "string" and key:match("^shot_") then best = math.max(best, entry.campaignStars or 0) end
+            end
+            return best
+        end,
+        tiers = {
+            { id = "BS_STARS_BRONZE", tierName = "Bronze", target = 75, xp = 20,
+              desc_de = "Sammle 75 Sterne.", desc_en = "Collect 75 stars." },
+            { id = "BS_STARS_SILBER", tierName = "Silber", target = 150, xp = 40,
+              desc_de = "Sammle 150 Sterne.", desc_en = "Collect 150 stars." },
+            { id = "BS_STARS_GOLD", tierName = "Gold", target = 270, xp = 70,
+              desc_de = "Sammle 270 Sterne!", desc_en = "Collect 270 stars!" },
+        },
+    },
 })

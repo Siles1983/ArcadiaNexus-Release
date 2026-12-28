@@ -390,7 +390,7 @@ end
 function R:SuspendKeyboard(on)
     if not self._keyFrame then return end
     local play = self.state == "PLAYING" or self.state == "PAUSED"
-    self._keyFrame:EnableKeyboard(play and not on)
+    if play and not on then self._keyFrame:EnableKeyboard(true) else self:_KeysOff() end
 end
 
 function R:_HidePuSlots()
@@ -1049,6 +1049,11 @@ function R:_CreateKeyFrame()
     self._keyFrame = kf
 end
 
+function R:_KeysOff()
+    if self._keyFrame then self._keyFrame:EnableKeyboard(false) end
+    ArcadiaNexus.BB_Engine:ForgetKeys()
+end
+
 -- ── _CreateControls ───────────────────────────────────────────
 function R:_CreateControls()
     local UI = ArcadiaNexus.UI
@@ -1277,7 +1282,7 @@ function R:EnterIdleState()
     if self._pauseBtn then self._pauseBtn:Hide() end
     if self._resumeBtn then self._resumeBtn:Hide() end
 
-    if self._keyFrame then self._keyFrame:EnableKeyboard(false) end
+    self:_KeysOff()
     self:RefreshConfig()
 
     self:_SetHudShown(false)
@@ -1771,7 +1776,7 @@ end
 function R:ShowGameOver(gs)
     local field=self._fieldFrame; if not field then return end
     local E=ArcadiaNexus.BB_Engine; local L=ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
-    if self._keyFrame then self._keyFrame:EnableKeyboard(false) end
+    self:_KeysOff()
     self:RefreshConfig()
     if self._pauseBtn then self._pauseBtn:Hide() end
     local data=gs.resultData or {}
@@ -1791,7 +1796,7 @@ end
 function R:ShowPracticeResult(gs)
     local field=self._fieldFrame; if not field then return end
     local E=ArcadiaNexus.BB_Engine; local L=ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
-    if self._keyFrame then self._keyFrame:EnableKeyboard(false) end
+    self:_KeysOff()
     if self._pauseBtn then self._pauseBtn:Hide() end
     local won=gs.phase=="LEVEL_CLEAR"
     ArcadiaNexus.UI.ShowArcadeResult(field,{
@@ -1805,7 +1810,7 @@ end
 function R:ShowLevelWin(gs)
     local field=self._fieldFrame; if not field then return end
     local E=ArcadiaNexus.BB_Engine; local L=ArcadiaNexus.GetLocaleTable("BLOCKBREAKER")
-    if self._keyFrame then self._keyFrame:EnableKeyboard(false) end
+    self:_KeysOff()
     if self._pauseBtn then self._pauseBtn:Hide() end
     local regularWin=gs.level==100 and gs.runResult=="WIN"
     local data=gs.resultData or {}

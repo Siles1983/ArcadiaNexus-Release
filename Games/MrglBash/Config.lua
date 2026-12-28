@@ -124,34 +124,41 @@ CFG.feedback = {
 CFG.layout = {
     design_w     = 600,
     design_h     = 498,
-    -- Spielbereich über der Steuerleiste: 800 × ~502. Der Rahmen füllt die Höhe (sein Bild nutzt ~90 % der Textur),
-    -- das HUD steht rechts neben dem Rahmen (Siles, Abnahme Schritt 2).
-    bg_ofs_x = 0,
-    bg_ofs_y = 0,
-    border_h = 635,
+    -- Rahmen 620 × 514 mittig auf der Leinwand, Öffnung 560 × 436 (docs/GDD/MrglBash/01_GDD.md §2).
+    border_h = 514,
     border_ofs_x = 0,
-    border_ofs_y = -2,
-    border_w = 700,
+    border_ofs_y = 5,
+    border_w = 620,
+    field_h = 436,
+    field_ofs_x = 0,
+    field_ofs_y = -5,
+    field_w = 560,
+    -- Das ganze Gemälde ist 491 px hoch, die Öffnung zeigt es ab 40 px. CFG.holes sind Anteile am ganzen Gemälde.
+    art_h = 491,
+    art_top = 40,
     btn_h = 32,
     btn_w = 144,
+    chk_size = 20,
     countdown_size = 72,
     dd_w = 120,
-    field_h = 500,
-    field_ofs_x = 0,
-    field_ofs_y = 20,
-    field_w = 570,
-    hud_alpha = 0.75,
-    hud_h = 74,
-    hud_ofs_x = 0,
-    hud_ofs_y = 220,
-    hud_w = 118,
-    logo_h = 320,
+    logo_h = 300,
     logo_ofs_x = 0,
-    logo_ofs_y = 40,
-    logo_w = 320,
+    logo_ofs_y = 50,
+    logo_w = 300,
 }
 
--- Höhlen: Mitte und Breite der dunklen Innenfläche als Anteil am Hintergrund (0..1, oben links = 0/0).
+-- Anzeigen im Rahmen: Pixel ab der oberen linken Ecke des Rahmens (y nach unten).
+CFG.gauges = {
+    head     = { left = 44, right = 576, mid = 310, y = 22 },
+    tube     = { x = 8, y = 72, w = 14, h = 324 },         -- Zeitröhre im linken Band
+    pearls   = { x = 605, y = { 364, 276, 188, 100 }, size = 24, labelY = 20 },   -- je Combo-Stufe über ×1 eine Perle
+    water    = { 0.28, 0.85, 0.91 },
+    flood    = { 1, 0.38, 0.25 },
+    msgHold  = 1.8,                                        -- „MURLOC-FLUT!“ in der Kopfzeile
+    msgFade  = 0.3,
+}
+
+-- Höhlen: Mitte und Breite der dunklen Innenfläche als Anteil am ganzen Gemälde (0..1, oben links = 0/0).
 -- Startwerte aus _tools/mrglbash_assets_report.txt; Reihen 3 / 2 / 3 (GDD 2).
 -- `rim` verschiebt die Clipping-Kante (Anteil der Hintergrundhöhe, + = tiefer).
 CFG.holes = {
@@ -171,9 +178,11 @@ CFG.holes = {
 -- sink = wie weit das Sprite ganz aufgetaucht noch unter der Kante steckt (Anteil der Anzeigegröße).
 local MEDIA = "Interface\\AddOns\\ArcadiaNexus\\Games\\MrglBash\\assets\\"
 CFG.media = {
-    bg     = MEDIA .. "background\\bg_mrglbash",
-    border = MEDIA .. "border\\border_mrglbash",
-    logo   = MEDIA .. "logo\\logo_mrglbash",
+    bg     = MEDIA .. "mbh_field",
+    border = MEDIA .. "mbh_frame",
+    logo   = MEDIA .. "mbh_logo",
+    pearl  = MEDIA .. "mbh_pearl",
+    water  = MEDIA .. "mbh_water",
 }
 CFG.sprites = {
     standard = { tex = MEDIA .. "murloc\\murloc_standard", size = 1.05, sink = 0.3, hit = { 0.1, 0.02, 0.9, 0.7 } },

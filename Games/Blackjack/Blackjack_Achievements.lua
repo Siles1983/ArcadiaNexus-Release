@@ -66,16 +66,34 @@ ArcadiaNexus.RegisterAchievements({
     {
         id="BJ_SURVIVOR", gameId="BLACKJACK", category="KARTEN",
         title_de="Durchhalter", title_en="Survivor",
-        desc_de="Erreiche nach einer abgeschlossenen Runde mehr als 100 Chips.", desc_en="Reach over 100 chips after a completed round.",
+        desc_de="Beende eine Runde mit mehr als 200 Chips.", desc_en="Finish a round with more than 200 chips.",
         icon="Interface\\Icons\\INV_Misc_Dice_01",
         condition = function(data, db)
             if data.gameId ~= "BLACKJACK" or data.difficulty~="table" then return 0 end
             local chips = data.stats and data.stats.finalChips or 0
-            return chips > 100 and 1 or 0
+            return chips > 200 and 1 or 0
         end,
         tiers = {
-            { id="BJ_SURVIVOR_GOLD", tierName="Gold", target=1, xp=80, desc_de="Nach einer Runde: über 100 Chips.", desc_en="After a round: over 100 chips." },
+            { id="BJ_SURVIVOR_GOLD", tierName="Gold", target=1, xp=80, desc_de="Nach einer Runde: über 200 Chips.", desc_en="After a round: over 200 chips." },
         },
     },
 
+    {
+        id = "BJ_BROKE", gameId = "BLACKJACK", category = "KARTEN",
+        hidden = true,
+        title_de = "Das Haus bedankt sich", title_en = "The House Says Thanks",
+        desc_de = "Verliere deine letzten Chips.",
+        desc_en = "Lose your last chips.",
+        icon = "Interface\\Icons\\INV_Misc_Bone_06",
+        condition = function(data)
+            if data.gameId ~= "BLACKJACK" or data.difficulty ~= "table" or data.result ~= "LOSS"
+                -- Unter dem kleinsten Einsatz von 25 Chips ist die Partie vorbei.
+                or (data.stats and data.stats.finalChips or 25) >= 25 then return 0 end
+            return 1
+        end,
+        tiers = {
+            { id = "BJ_BROKE_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Verliere deine letzten Chips.", desc_en = "Lose your last chips." },
+        },
+    },
 })

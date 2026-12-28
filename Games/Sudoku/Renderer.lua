@@ -555,6 +555,7 @@ function Renderer:_CreateSlotMenu()
     local A=ArcadiaNexus; local S,E,L=A.SDK_Settings,A.SDK_Engine,A.GetLocaleTable("SUDOKU")
     self._slotMenu=A.UI.CreateSaveSlotMenu({
         parent=self._canvas,maxSlots=S.MAX_SLOTS,L=L,
+        prepare=function() S:CleanSlots() end,
         loadSlot=function(slot) return S:LoadSlot(slot) end,
         deleteSlot=function(slot) return S:DeleteSlot(slot) end,
         canContinue=function(save) return E:CanContinueSave(save) end,

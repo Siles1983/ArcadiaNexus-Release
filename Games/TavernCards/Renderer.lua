@@ -402,6 +402,7 @@ function R:_CreateSlotMenu()
     local S = ArcadiaNexus.TC_Settings
     self._slotMenu = ArcadiaNexus.UI.CreateSaveSlotMenu({
         parent = self.canvas, maxSlots = 3, L = ArcadiaNexus.GetLocaleTable("TAVERNCARDS"), title = L("game_title"),
+        prepare = function() S:CleanSlots() end,
         loadSlot = function(slot) return S:LoadSlot(slot) end,
         deleteSlot = function(slot) S:DeleteSlot(slot) end,
         canContinue = function(save) return Engine():CanContinueSave(save) end,

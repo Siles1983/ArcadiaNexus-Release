@@ -25,21 +25,25 @@ E.SOUNDS = {
     Rush      = Kit("UI_SCENARIO_STAGE_END", 0),
     Invalid   = 847,
 }
+-- Eigene Klänge der Tür (_tools/gen_ww_sounds.py); der Renderer spielt sie zur Bewegung.
+local SOUND_DIR = "Interface\\AddOns\\ArcadiaNexus\\Games\\WorkWork\\assets\\sound\\"
+E.SOUND_FILES = { DoorOpen = SOUND_DIR .. "ww_door_open.ogg", DoorClose = SOUND_DIR .. "ww_door_close.ogg" }
 local SWITCH = { Strike = "soundStrike", Coin = "soundBuy", Invalid = "soundBuy", Milestone = "soundMilestone",
-    Stage = "soundMilestone", Courier = "soundCourier", Rush = "soundCourier" }
+    Stage = "soundMilestone", Courier = "soundCourier", Rush = "soundCourier",
+    DoorOpen = "soundCourier", DoorClose = "soundCourier" }
 E.SOUND_GAP = { Strike = 0.11, Coin = 0.4, Milestone = 0.5, Invalid = 0.3 }
 local lastSound = {}
 
 --- Ton mit Schaltern und Drosselung. Rückgabe: true, wenn gespielt.
 function E:PlayCue(key)
     local S = A.WW_Settings
-    local id = E.SOUNDS[key]
-    if not id or id == 0 or not S:Get("soundEnabled") or not S:Get(SWITCH[key]) then return false end
+    local id, file = E.SOUNDS[key], E.SOUND_FILES[key]
+    if not file and (not id or id == 0) or not S:Get("soundEnabled") or not S:Get(SWITCH[key]) then return false end
     local now = GetTime()
     local gap = E.SOUND_GAP[key]
     if gap and lastSound[key] and now - lastSound[key] < gap then return false end
     lastSound[key] = now
-    PlaySound(id, "SFX")
+    if file then PlaySoundFile(file, "SFX") else PlaySound(id, "SFX") end
     return true
 end
 

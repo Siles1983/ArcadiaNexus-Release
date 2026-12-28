@@ -361,6 +361,7 @@ function R:_CreateControls()
     end)
     self._slotMenu = UI.CreateSaveSlotMenu({
         parent = self._canvas, maxSlots = S.MAX_SLOTS, L = L,
+        prepare = function() S:CleanSlots() end,
         loadSlot = function(slot) return S:LoadSlot(slot) end,
         deleteSlot = function(slot) S:DeleteSlot(slot) end,
         canContinue = function(save) return ArcadiaNexus.MS_Engine:CanContinueSave(save) end,

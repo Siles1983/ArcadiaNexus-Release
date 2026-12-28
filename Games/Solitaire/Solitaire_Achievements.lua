@@ -140,6 +140,26 @@ ArcadiaNexus.RegisterAchievements({
         },
     },
 
+    {
+        id = "SOL_NOUNDO", gameId = "SOLITAIRE", category = "KARTEN",
+        title_de = "Kein Blick zurück", title_en = "No Looking Back",
+        desc_de = "Gewinne ohne einen Zug zurückzunehmen.",
+        desc_en = "Win without undoing a move.",
+        icon = "Interface\\Icons\\INV_Misc_Spyglass_02",
+        condition = function(data, db)
+            if data.gameId ~= "SOLITAIRE" or data.result ~= "WIN" or data.undoUsed ~= 0 then return 0 end
+            local prog = db.achievements and db.achievements.progress and db.achievements.progress.SOL_NOUNDO
+            return (prog and prog.current or 0) + 1
+        end,
+        tiers = {
+            { id = "SOL_NOUNDO_BRONZE", tierName = "Bronze", target = 1, xp = 20,
+              desc_de = "1 Sieg ohne Rückgängig.", desc_en = "1 win without undo." },
+            { id = "SOL_NOUNDO_SILBER", tierName = "Silber", target = 3, xp = 40,
+              desc_de = "3 Siege ohne Rückgängig.", desc_en = "3 wins without undo." },
+            { id = "SOL_NOUNDO_GOLD", tierName = "Gold", target = 7, xp = 70,
+              desc_de = "7 Siege ohne Rückgängig!", desc_en = "7 wins without undo!" },
+        },
+    },
 })
 
 -- Stillgelegte Achievements (Heldentaten): eingefrorene Metadaten, IDs unverändert.

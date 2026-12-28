@@ -459,7 +459,7 @@ function R:_SetBreath(on)
 end
 
 -- ============================================================
--- STEUERLEISTE, SPEICHERMENÜ
+-- STEUERLEISTE
 -- ============================================================
 function R:_CreateControls()
     local L, UI, S = Text(), ArcadiaNexus.UI, ArcadiaNexus.Chess_Settings
@@ -480,6 +480,13 @@ function R:_CreateControls()
     self._startBtn = UI.CreateArcadiaButton(bar.frame, L.btn_start, CFG.btn_w, CFG.btn_h)
     self._startBtn:SetPoint("BOTTOM", bar.frame, "BOTTOM", bar.segX[2], bar.y.button)
     self._startBtn:SetScript("OnClick", function() R:_OnStartButton() end)
+    local E = ArcadiaNexus.Chess_Engine
+    self._controls = UI.CreateResumeControls({
+        bar = bar, main = self._startBtn, width = CFG.btn_w, height = CFG.btn_h, popupParent = self._canvas, startLabel = L.btn_start,
+        canContinue = function() return E:CanContinueSave(S:LoadSlot(1)) end,
+        resume = function() E:StartGame({ mode = "hotseat", resume = true }) end,
+        startNew = function() E:StartGame({ mode = "hotseat", difficulty = R.selectedDiff, overwrite = true }) end,
+    })
 end
 
 function R:_OnStartButton()
@@ -495,42 +502,11 @@ function R:_OnStartButton()
         end
     end
     if self.state == "PLAYING" or self.state == "LOBBY" or self.state == "FINISHED" or self.state == "GAMEOVER" then
-        -- Beenden: eine laufende Partie gegen die KI wird gespeichert (Fortfahren im Slot-Menü).
+        -- Beenden: eine laufende Partie gegen die KI wird gespeichert („Weiterspielen“).
         if E.mode == "hotseat" and not E.match then E:SaveAndPause() else E:StopGame() end
-    elseif self.state == "SLOT_MENU" then
-        self:EnterIdleState()
     else
-        self:ShowSlots()
+        self._controls:Start()
     end
-end
-
---- Slot-Menü mit einem Slot (Roadmap 1.25, Schritt 5): Neues Spiel / Fortfahren / Löschen.
-function R:ShowSlots()
-    self:EnterIdleState()
-    self.state = "SLOT_MENU"
-    local A, S, E, L = ArcadiaNexus, ArcadiaNexus.Chess_Settings, ArcadiaNexus.Chess_Engine, Text()
-    self._startBtn:SetLabel(L.btn_exit)
-    self._logoTex:Hide()
-    self:_SetBreath(false)
-    self._generalFrame:Hide()
-    self._headFS:SetText("")
-    if not self._slotMenu then
-        self._slotMenu = A.UI.CreateSaveSlotMenu({
-            parent = self._canvas, maxSlots = S.MAX_SLOTS, L = L, title = L.menu_title,
-            loadSlot = function(slot) return S:LoadSlot(slot) end,
-            deleteSlot = function(slot) S:DeleteSlot(slot) end,
-            canContinue = function(save) return E:CanContinueSave(save) end,
-            formatInfo = function(save)
-                if not A.Chess_Game.ValidateSave(save) then return L.slot_invalid end
-                local info = string.format(L.slot_info, MoveNumber(save.moveCount, save.turn), L["diff_" .. save.difficulty])
-                return save.turn == "black" and info .. " · " .. L.slot_turn_ai or info
-            end,
-            isPaused = function() return true end,
-            onNewGame = function() E:StartGame({ mode = "hotseat", difficulty = R.selectedDiff, overwrite = true }) end,
-            onContinue = function() E:StartGame({ mode = "hotseat", resume = true }) end,
-        })
-    end
-    self._slotMenu:Show()
 end
 
 -- ============================================================
@@ -807,7 +783,6 @@ function R:_ShowRoom(head)
     self:_Pulse()
     self.boardHolder:Hide()
     self._moveBox:Hide()
-    if self._slotMenu then self._slotMenu:Hide() end
     ArcadiaNexus.UI.HideResultDialog(self._canvas)
     self._logoTex:Show()
     self:_SetMood("think")
@@ -820,7 +795,7 @@ function R:EnterIdleState()
     local L = Text()
     self.state = "IDLE"
     self:_ShowRoom(L.hint_start)
-    self._startBtn:SetLabel(L.btn_start)
+    self._controls:Idle()
     self._diffAnchor:Show()
     self:_LockDifficulty(false)
 end
@@ -835,12 +810,11 @@ function R:OnGameStarted(state)
     self:_StopEffects()
     self.state = "PLAYING"
     self._shown = nil
-    if self._slotMenu then self._slotMenu:Hide() end
     ArcadiaNexus.UI.HideResultDialog(self._canvas)
     self._logoTex:Hide()
     self:_SetBreath(false)
     self._generalFrame:Show()
-    self._startBtn:SetLabel(Text().btn_exit)
+    self._controls:Running()
     self.boardHolder:Show()
     self._moveBox:Show()
     self:_Show(state)
@@ -858,7 +832,7 @@ function R:Render()
         return
     end
     self._diffAnchor:Hide()
-    self._startBtn:SetLabel(Text().btn_exit)
+    self._controls:Running()
     self._startBtn:Show()
     if v.state == "LOBBY" then
         if self.state ~= "LOBBY" then
@@ -925,10 +899,9 @@ function R:_ShowResult(state)
         difficulty = mp and "normal" or state.difficulty or self.selectedDiff, result = result, L = L,
         onRetry = function()
             if mp then return Rematch() end
-            -- Liegt noch ein Spielstand vor (Ergebnis nicht gesichert), entscheidet der Spieler im Slot-Menü.
+            -- Liegt noch ein Spielstand vor (Ergebnis nicht gesichert), entscheidet der Spieler auf dem Startbildschirm.
             if A.Chess_Engine:StartGame({ difficulty = state.difficulty or R.selectedDiff, mode = "hotseat" }) ~= true then
                 A.Chess_Engine:StopGame()
-                R:ShowSlots()
             end
         end,
         onExit = Exit,

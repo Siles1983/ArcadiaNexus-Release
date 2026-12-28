@@ -2,7 +2,7 @@ local ArcadiaNexus = _G.ArcadiaNexus
 -- ArcadiaNexus – UI/Core/CasinoChips.lua
 -- Gemeinsame Casino-Chips (Gallywix-Slotmachine 02 §8.3, E-GS4/E-GS5): die vier Atlanten unter Shared/Chips mit je
 -- 3 × 3 Varianten. TexCoords 1:1 aus Games/Blackjack/Renderer.lua übernommen; Blackjack nutzt seit Runde 8 diesen
--- Baustein, HigherOrLower ebenso; ShellGame hat noch eine eigene Kopie.
+-- Baustein, HigherOrLower ebenso, ShellGame seit Runde 9 (mit eigenen Werten je Kapital).
 
 local UI = ArcadiaNexus.UI
 local CHIPS = "Interface\\AddOns\\ArcadiaNexus\\Shared\\Chips\\"

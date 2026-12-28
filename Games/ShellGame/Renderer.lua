@@ -73,6 +73,8 @@ local CFG = {
     chip_slots_x  = { 14, 66, 118, 170 },
     chip_bet_x    = 298,   -- Einsatzstapel
     chip_bet_y    = 362,
+    preset_y      = 332,   -- Knöpfe „Letzter Einsatz“, „Hälfte“, „Maximum“ über den Chips
+    preset_h      = 22,
     bet_reset     = 26,
     bet_reset_x   = 239,   -- Mitte
     bet_reset_y   = 396,
@@ -110,7 +112,7 @@ local LIFECYCLE = {
     end,
     confirmIdentity = function(eng) return eng.gameState and eng.gameState.runId or eng.activeGame end,
 }
-ArcadiaNexus.RegisterGame({ save = { slots = 1 }, lifecycle = LIFECYCLE,
+ArcadiaNexus.RegisterGame({ save = { slots = 3 }, lifecycle = LIFECYCLE,
     id        = "SHELLGAME",
     label     = "Gadgetzan Cup Shuffle",
     category  = "GESCHICK",
@@ -123,8 +125,6 @@ ArcadiaNexus.RegisterGame({ save = { slots = 1 }, lifecycle = LIFECYCLE,
 
 -- ── Asset-Pfade ───────────────────────────────────────────────
 local ADDON_PATH   = "Interface\\AddOns\\ArcadiaNexus\\Games\\ShellGame\\Assets\\"
-local SHARED_PATH  = "Interface\\AddOns\\ArcadiaNexus\\Shared\\"
-local SHARED_CHIPS = SHARED_PATH .. "Chips\\"
 
 local ASSET_LOGO   = ADDON_PATH .. "gcs_logo"
 local PRELOAD      = { "gcs_dealer_gloat", "gcs_dealer_angry", "gcs_fx_dust", "gcs_fx_sparkle", "gcs_hover" }
@@ -135,48 +135,26 @@ local BALL_ASSETS = CATALOG.BALL_PATHS
 local ALL_THEMES  = CATALOG.ALL_THEMES
 local THEME_MAP   = CATALOG.THEME_MAP
 
--- ── Chip-Atlas ────────────────────────────────────────────────
-local CHIP_ATLAS = {
-    green = {
-        file = SHARED_CHIPS .. "chip_atlas_green",
-        coords = {
-            {0.0430,0.2930,0.0391,0.2891},{0.3711,0.6250,0.0391,0.2891},{0.7031,0.9531,0.0391,0.2891},
-            {0.0430,0.2930,0.3711,0.6172},{0.3711,0.6250,0.3711,0.6172},{0.7031,0.9531,0.3711,0.6172},
-            {0.0430,0.2930,0.6992,0.9453},{0.3711,0.6250,0.6992,0.9453},{0.7031,0.9531,0.6992,0.9453},
-        },
-    },
-    red = {
-        file = SHARED_CHIPS .. "chip_atlas_red",
-        coords = {
-            {0.0430,0.2969,0.0352,0.2891},{0.3711,0.6250,0.0352,0.2891},{0.7031,0.9531,0.0352,0.2891},
-            {0.0430,0.2969,0.3711,0.6211},{0.3711,0.6250,0.3711,0.6211},{0.7031,0.9531,0.3711,0.6211},
-            {0.0430,0.2969,0.6953,0.9492},{0.3711,0.6250,0.6953,0.9492},{0.7031,0.9531,0.6953,0.9492},
-        },
-    },
-    blue = {
-        file = SHARED_CHIPS .. "chip_atlas_blue",
-        coords = {
-            {0.0508,0.2930,0.0430,0.2891},{0.3789,0.6211,0.0430,0.2891},{0.7070,0.9492,0.0430,0.2891},
-            {0.0508,0.2930,0.3750,0.6172},{0.3789,0.6211,0.3750,0.6172},{0.7070,0.9492,0.3750,0.6172},
-            {0.0508,0.2930,0.6992,0.9453},{0.3789,0.6211,0.6992,0.9453},{0.7070,0.9492,0.6992,0.9453},
-        },
-    },
-    yellow = {
-        file = SHARED_CHIPS .. "chip_atlas_yellow",
-        coords = {
-            {0.0508,0.2930,0.0469,0.2891},{0.3789,0.6250,0.0469,0.2891},{0.7070,0.9492,0.0469,0.2891},
-            {0.0508,0.2930,0.3750,0.6172},{0.3789,0.6250,0.3750,0.6172},{0.7070,0.9492,0.3750,0.6172},
-            {0.0508,0.2930,0.7031,0.9453},{0.3789,0.6250,0.7031,0.9453},{0.7070,0.9492,0.7031,0.9453},
-        },
-    },
+-- ── Chips ─────────────────────────────────────────────────────
+-- Bilder: UI/Core/CasinoChips.lua. Die Werte der Stapel wachsen mit dem Kapital (Logic:ChipValues), Farben von links nach rechts.
+local CHIP_COLORS = { "green", "red", "blue", "yellow" }
+local PRESETS = {
+    { kind = "last", label = "btn_bet_last", w = 108, x = 64 },
+    { kind = "half", label = "btn_bet_half", w = 76,  x = 160 },
+    { kind = "max",  label = "btn_bet_max",  w = 84,  x = 244 },
 }
 
-local CHIP_SLOTS = {
-    { color="green",  value=25  },
-    { color="red",    value=50  },
-    { color="blue",   value=100 },
-    { color="yellow", value=500 },
-}
+local function Chips() return ArcadiaNexus.UI.CasinoChips end
+
+--- Kurzer Wert über dem Stapel: 500, 2.500, 25k, 2,5M
+local function ChipLabel(value)
+    if value < 10000 then return ArcadiaNexus.Format.Score(value) end
+    local unit, suffix = 1000, "k"
+    if value >= 1000000 then unit, suffix = 1000000, "M" end
+    local text = tostring(value / unit)
+    if ArcadiaNexus.ActiveLocale == "deDE" then text = text:gsub("%.", ",") end
+    return text .. suffix
+end
 
 local CHIP_SIZE = CFG.chip_size
 
@@ -225,6 +203,8 @@ R._slotPool        = nil
 -- Chip-System (Blackjack-Pattern)
 R._chipStackBtns   = {}
 R._chipStackTexs   = {}
+R._chipValues      = { 25, 50, 100, 250 }
+R._presetBtns      = {}
 R._chipBetFrames   = {}   -- Pool dynamischer Bet-Chip-Frames
 
 -- ── Helpers ───────────────────────────────────────────────────
@@ -286,14 +266,6 @@ local function SetCupTexture(tex, theme)
     tex:SetTexCoord(c[1], c[2], c[3], c[4])
 end
 
-local function SetRandomChipVariant(tex, color)
-    local atlas = CHIP_ATLAS[color]
-    if not atlas then return end
-    local v = atlas.coords[math.random(1, #atlas.coords)]
-    tex:SetTexture(atlas.file)
-    tex:SetTexCoord(v[1], v[2], v[3], v[4])
-end
-
 local function CreateBetChipPool()
     local poolParentRef = nil
     return ArcadiaNexus.UI.FramePool.New({
@@ -313,7 +285,6 @@ local function CreateBetChipPool()
             frame:SetScale(1)
             frame._value = nil
             frame._color = nil
-            frame._variant = nil
             if frame._tex then
                 frame._tex:SetTexture(nil)
                 frame._tex:SetTexCoord(0, 1, 0, 1)
@@ -662,7 +633,8 @@ function R:_CreateChipSystem()
     self._chipBetFrames = {}
     self._chipStackBtns = {}
 
-    for i, slot in ipairs(CHIP_SLOTS) do
+    self._chipLabels = {}
+    for i, color in ipairs(CHIP_COLORS) do
         local stackX = CFG.chip_slots_x[i]
 
         local stackFrame = CreateFrame("Button", nil, f)
@@ -672,39 +644,35 @@ function R:_CreateChipSystem()
 
         local stackTex = stackFrame:CreateTexture(nil, "ARTWORK")
         stackTex:SetAllPoints(stackFrame)
-        SetRandomChipVariant(stackTex, slot.color)
+        Chips().SetVariant(stackTex, color)
         self._chipStackTexs[i] = stackTex
 
         -- Wert-Label über dem Stapel
         local valLbl = stackFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         valLbl:SetPoint("BOTTOM", stackFrame, "TOP", 0, 2)
-        valLbl:SetText(slot.value .. "g")
         valLbl:SetTextColor(0.95, 0.85, 0.4)
+        self._chipLabels[i] = valLbl
 
-        local slotRef = slot
-        local texRef  = stackTex
         stackFrame:SetScript("OnClick", function(self, button)
             local E = ArcadiaNexus.SHG_Engine
             if not E or E.state ~= "BETTING" then return end
             local gs = E.gameState
             if not gs then return end
+            local value = R._chipValues[i]
 
             if button == "RightButton" then
                 -- Nur ein Chip, der auch liegt, lässt sich zurücknehmen (Audit 1.3.0, N-077).
-                if R:_HasBetChipOfColor(slotRef.color) and E:RemoveBetOfColor(slotRef.color, slotRef.value) then
-                    R:_RemoveLastBetChipOfColor(slotRef.color)
+                if R:_HasBetChipOfColor(color) and E:RemoveBetOfColor(color, value) then
+                    R:_RemoveLastBetChipOfColor(color)
                     R:_RefillBetChips(gs)
                 end
                 return
             end
 
-            -- Linksklick: Chip hinzufügen
-            if (gs.bet or 0) + slotRef.value > gs.chips then return end
-            local atlas   = CHIP_ATLAS[slotRef.color]
-            local variant = atlas.coords[math.random(1, #atlas.coords)]
-            if E:AddBet(slotRef.value) then
-                R:_AddBetChip(slotRef.color, variant, slotRef.value)
-                SetRandomChipVariant(texRef, slotRef.color)
+            -- Linksklick: Chip hinzufügen, höchstens bis zum Tischlimit
+            if E:AddBet(value) then
+                R:_AddBetChip(color, nil, value)
+                Chips().SetVariant(stackTex, color)
             end
         end)
         stackFrame:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -742,6 +710,42 @@ function R:_CreateChipSystem()
         resetBtn:Hide()
         self._betResetBtn = resetBtn
     end
+
+    self._presetBtns = {}
+    for i, preset in ipairs(PRESETS) do
+        local btn = ArcadiaNexus.UI.CreateArcadiaButton(f, L(preset.label), preset.w, CFG.preset_h)
+        if btn.FitLabel then btn:FitLabel(preset.w, preset.w) end
+        btn:SetPoint("CENTER", f, "TOPLEFT", preset.x, -CFG.preset_y)
+        btn:SetFrameLevel(f:GetFrameLevel() + LEVEL.button)
+        btn:SetScript("OnClick", function() ArcadiaNexus.SHG_Engine:PlaceBet(preset.kind) end)
+        btn:Hide()
+        self._presetBtns[i] = btn
+    end
+end
+
+--- Beschriftet die Chipstapel passend zum Kapital.
+function R:_UpdateChipValues(gs)
+    self._chipValues = ArcadiaNexus.SHG_Logic:ChipValues(gs.chips2)
+    for i, lbl in ipairs(self._chipLabels or {}) do lbl:SetText(ChipLabel(self._chipValues[i])) end
+end
+
+--- Chips, Zurücknehmen und Einsatzknöpfe: nur beim Setzen bedienbar, Chips über dem Tischlimit nie.
+function R:_UpdateBetInputs(gs, isBet)
+    local limit = gs and ArcadiaNexus.SHG_Logic:Limit2(gs.chips2) / 2 or 0
+    for i, btn in ipairs(self._chipStackBtns or {}) do
+        local on = isBet and self._chipValues[i] <= limit
+        btn:SetAlpha(on and 1.0 or 0.35)
+        btn:EnableMouse(on)
+    end
+    if self._betResetBtn then
+        self._betResetBtn:SetAlpha(isBet and 1.0 or 0.35)
+        self._betResetBtn:EnableMouse(isBet)
+    end
+    for i, btn in ipairs(self._presetBtns) do
+        local on = isBet and (PRESETS[i].kind ~= "last" or gs.lastBet2 ~= nil)
+        btn:SetAlpha(on and 1.0 or 0.35)
+        if on then btn:Enable() else btn:Disable() end
+    end
 end
 
 -- Bet-Chip hinzufügen (gestapelt mit Versatz, wie Blackjack)
@@ -763,15 +767,10 @@ function R:_AddBetChip(color, variant, value)
     bf:SetSize(CHIP_SIZE, CHIP_SIZE)
     bf:SetAlpha(1)
     bf:SetScale(1)
-    local atlas = CHIP_ATLAS[color]
-    if atlas and bf._tex then
-        bf._tex:SetTexture(atlas.file)
-        bf._tex:SetTexCoord(variant[1], variant[2], variant[3], variant[4])
-        bf._tex:SetVertexColor(1, 1, 1, 1)
-    end
+    Chips().SetVariant(bf._tex, color, variant)
+    bf._tex:SetVertexColor(1, 1, 1, 1)
     bf._value = value
     bf._color = color
-    bf._variant = variant
     bf:Show()
 
     table.insert(self._chipBetFrames, bf)
@@ -817,13 +816,13 @@ end
 function R:_RestoreBetChips(gs)
     self:_ClearBetChips()
     local remaining=gs.bet2/2
-    for i=#CHIP_SLOTS,1,-1 do
-        local chip=CHIP_SLOTS[i]
-        local count=math.floor(remaining/chip.value)
+    for i=#CHIP_COLORS,1,-1 do
+        local value=self._chipValues[i]
+        local count=math.floor(remaining/value)
         for _=1,math.min(count,20-#self._chipBetFrames) do
-            self:_AddBetChip(chip.color,CHIP_ATLAS[chip.color].coords[1],chip.value)
+            self:_AddBetChip(CHIP_COLORS[i],1,value)
         end
-        remaining=remaining-count*chip.value
+        remaining=remaining-count*value
     end
 end
 
@@ -864,12 +863,19 @@ function R:_CreateControls()
         local E = ArcadiaNexus.SHG_Engine
         if not E then return end
         if E.state == "IDLE" then
-            if R._slotMenu and R._slotMenu:IsShown() then R:EnterIdleState() else R:ShowSlots() end
+            R._controls:Start()
         else
             R:RequestExit()
         end
     end)
     self._toggleBtn = toggleBtn
+    -- „Neu anfangen“ steht nur im Leerlauf, „Neue Runde“ nur beim Setzen: Beide teilen sich das dritte Feld.
+    self._controls = UI.CreateResumeControls({
+        bar = bar, main = toggleBtn, width = CFG.btn_w, height = CFG.btn_h, popupParent = self._canvas, startLabel = L("btn_start"),
+        canContinue = function() return (ArcadiaNexus.SHG_Engine:CanContinueAccount()) end,
+        resume = function() ArcadiaNexus.SHG_Engine:StartGame({ mode = "continue" }) end,
+        startNew = function() ArcadiaNexus.SHG_Engine:StartGame({ overwrite = true }) end,
+    })
 
     -- Seg.3 – Neue Runde (nur BETTING)
     local roundBtn = UI.CreateArcadiaButton(cf, L("btn_new_round"), CFG.btn_w, CFG.btn_h)
@@ -883,8 +889,8 @@ function R:_CreateControls()
 end
 
 function R:_UpdateControlButtons(state)
-    if self._toggleBtn then
-        self._toggleBtn:SetLabel(state == "IDLE" and L("btn_start") or L("btn_exit"))
+    if self._controls then
+        if state == "IDLE" then self._controls:Idle() else self._controls:Running() end
     end
     if self._roundBtn then
         if state == "BETTING" then
@@ -905,10 +911,24 @@ function R:CancelAnimations()
     self:_RestCups()
 end
 function R:RefreshConfiguration()
+    local gs = ArcadiaNexus.SHG_Engine.gameState
     if self._difficultyDD then
-        self._difficultyDD:SetEnabled(not ArcadiaNexus.SHG_Engine.gameState)
+        self._difficultyDD:SetEnabled(not gs or gs.phase == "BETTING")   -- die Auswahl wechselt das Konto
         self._difficultyDD:RefreshDisplay()
     end
+    if not gs and self._controls and self._controls.idle then
+        self._controls:Idle()
+        self:_ShowAccount()
+    end
+end
+
+--- Startbildschirm: Kapital des gewählten Kontos.
+function R:_ShowAccount()
+    if not self._stateLbl then return end
+    local saved, save = ArcadiaNexus.SHG_Engine:CanContinueAccount()
+    local name = L("diff_" .. ArcadiaNexus.SHG_Settings:Get("difficulty"))
+    self._stateLbl:SetText(string.format(L(saved and "state_account" or "state_account_new"), name,
+        ArcadiaNexus.Format.HalfUnits(saved and save.chips2 or 200)))
 end
 function R:RequestExit()
     local E,UI=ArcadiaNexus.SHG_Engine,ArcadiaNexus.UI
@@ -934,25 +954,6 @@ function R:RequestExit()
         end},
     }})
 end
-function R:ShowSlots()
-    self:EnterIdleState(); if self._logoTex then self._logoTex:Hide() end
-    local A,S=ArcadiaNexus,ArcadiaNexus.SHG_Settings
-    -- Einmal bauen, danach nur zeigen (PLAN_AUDIT_2026-11-22, G-31).
-    if self._slotMenu then self._slotMenu:Show(); self._toggleBtn:SetLabel(L("btn_exit")); return end
-    self._slotMenu=A.UI.CreateSaveSlotMenu({parent=self._canvas,maxSlots=A.SHG_Settings.MAX_SLOTS,L=A.GetLocaleTable("SHELLGAME"),
-        loadSlot=function(slot) return S:LoadSlot(slot) end,
-        deleteSlot=function(slot) return S:DeleteSlot(slot) end,
-        canContinue=function(save) return A.SHG_Engine:CanContinueSave(save) end,
-        formatInfo=function(save)
-            if not A.SHG_Logic:ValidateSave(save) then return L("slot_invalid") end
-            return L("diff_"..save.difficulty).." · "..A.Format.HalfUnits(save.chips2).." · "..L("phase_"..save.phase)
-        end,
-        isPaused=function() return true end,
-        onNewGame=function(slot) return A.SHG_Engine:StartGame({slot=slot,overwrite=true}) end,
-        onContinue=function(slot) return A.SHG_Engine:StartGame({slot=slot,mode="continue"}) end,
-    }); self._slotMenu:Show(); self._toggleBtn:SetLabel(L("btn_exit"))
-end
-
 -- ── Becher aufbauen ───────────────────────────────────────────
 -- Becher-Frames sind beweglich. Slot-Buttons sind FEST an Slot-Positionen.
 -- gs.ballCup und MakeGuess verwenden beide Slot-Indizes.
@@ -1023,7 +1024,6 @@ end
 -- ── Engine-Callbacks ──────────────────────────────────────────
 function R:OnGameStarted(gs)
     self:CancelAnimations()
-    if self._slotMenu then self._slotMenu:Hide() end
     if self._logoTex then self._logoTex:Hide() end
     self:_ClearBetChips()
     if self._capitalBox then self._capitalBox:Show() end
@@ -1031,6 +1031,8 @@ function R:OnGameStarted(gs)
         for _, btn in ipairs(self._chipStackBtns) do btn:Show() end
     end
     if self._betResetBtn then self._betResetBtn:Show() end
+    for _, btn in ipairs(self._presetBtns) do btn:Show() end
+    self:_UpdateChipValues(gs)
     if self._fieldFrame then self._fieldFrame:Show() end
     self:_BuildCups(gs.cups or 3)
     for _, cup in ipairs(self._cups) do cup.frame:Show() end
@@ -1046,7 +1048,6 @@ function R:OnGameStopped()
 end
 
 function R:OnNewRound(gs)
-    self:_ClearBetChips()
     if self._fieldFrame and ArcadiaNexus.UI then
         ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     end
@@ -1075,35 +1076,28 @@ end
 function R:OnStateChanged(newState)
     -- Das Ergebnis steht erst in der Kopfzeile, wenn der Becher offen ist (_Announce).
     local stateKeys = {
-        IDLE="state_idle", BETTING="state_betting", REVEAL="state_reveal", SHUFFLE="state_shuffle", GUESSING="state_guessing",
+        BETTING="state_betting", REVEAL="state_reveal", SHUFFLE="state_shuffle", GUESSING="state_guessing",
     }
     if self._stateLbl and stateKeys[newState] then self._stateLbl:SetText(L(stateKeys[newState])) end
     self:_UpdateControlButtons(newState)
     self:RefreshConfiguration()
     local gs=ArcadiaNexus.SHG_Engine.gameState
     if self._stateLbl and gs and newState=="BETTING" then
-        self._stateLbl:SetText(L("state_betting").." · "..string.format(L("profit_factor"),ArcadiaNexus.SHG_Logic.DIFFICULTY[gs.difficulty].payout))
+        self._stateLbl:SetText(L("state_betting").." · "..string.format(L("profit_factor"),ArcadiaNexus.SHG_Logic.DIFFICULTY[gs.difficulty].payout)
+            ..((gs.streak or 0)>0 and " · "..string.format(L("lbl_streak"),gs.streak) or ""))
     end
 
     -- Chip-Stapel: nur im BETTING-State klickbar (wie Blackjack)
     local isBet = (newState == "BETTING")
-    if self._chipStackBtns then
-        for _, btn in ipairs(self._chipStackBtns) do
-            btn:SetAlpha(isBet and 1.0 or 0.35)
-            btn:EnableMouse(isBet)
-        end
-    end
-    if self._betResetBtn then
-        self._betResetBtn:SetAlpha(isBet and 1.0 or 0.35)
-        self._betResetBtn:EnableMouse(isBet)
-    end
+    if isBet then self:_UpdateChipValues(gs) end
+    self:_UpdateBetInputs(gs, isBet)
 
     -- Bet-Chips beim Rundenstart verstecken
     if newState == "REVEAL" then
         self:_ClearBetChips()
     end
 
-    -- Bet zurücksetzen wenn neuer Einsatz-Zustand
+    -- Der liegende Einsatz: aus dem Spielstand oder der wiederholte letzte
     if newState == "BETTING" then
         self:_RestoreBetChips(gs)
     end
@@ -1246,7 +1240,7 @@ function R:_ShowRoundDialog(gs)
     local paused=gs.reason=="ABORT"
     local bankrupt=gs.phase=="GAMEOVER"
     local function nextRound() E:ContinuePlaying() end
-    local function newTable() E:SaveAndPause(); R:ShowSlots() end
+    local function newTable() E:RestartTable() end
     local exit=owned(function() E:SaveAndPause() end)
     local buttons=bankrupt and UI.ResultDialogButtons.Bankrupt(loc,owned(newTable),exit)
         or UI.ResultDialogButtons.Round(loc,owned(nextRound),exit)
@@ -1324,6 +1318,10 @@ function R:UpdateBetDisplay(gs)
     else
         self._betDisplay:SetText(L("lbl_bet") .. ": --")
     end
+    if gs.phase == "BETTING" then
+        self._betDisplay:SetText(self._betDisplay:GetText() .. " · " .. L("lbl_limit") .. ": "
+            .. ArcadiaNexus.Format.HalfUnits(ArcadiaNexus.SHG_Logic:Limit2(gs.chips2)))
+    end
 end
 
 function R:UpdateCapitalDisplay(gs)
@@ -1349,7 +1347,6 @@ end
 -- ── IDLE ──────────────────────────────────────────────────────
 function R:EnterIdleState()
     self:CancelAnimations()
-    if self._slotMenu then self._slotMenu:Hide() end
     if ArcadiaNexus.UI.HideChoicePopup then ArcadiaNexus.UI.HideChoicePopup(self._canvas) end
 
     self:_ClearBetChips()
@@ -1358,7 +1355,6 @@ function R:EnterIdleState()
     end
     if self._capitalBox      then self._capitalBox:Hide()      end
     if self._betDisplay      then self._betDisplay:SetText("") end
-    if self._stateLbl        then self._stateLbl:SetText(L("state_idle")) end
     self:_SetMood("lurk")
 
     if self._cupPool then self._cupPool:ReleaseAll() end
@@ -1380,6 +1376,7 @@ function R:EnterIdleState()
         self._betResetBtn:SetAlpha(0.35)
         self._betResetBtn:Hide()
     end
+    for _, btn in ipairs(self._presetBtns) do btn:Hide() end
 
     self:_UpdateControlButtons("IDLE")
     if self._logoTex then self._logoTex:Show() end

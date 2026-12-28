@@ -118,24 +118,30 @@ function S:SetPuzzleIndex(diff, idx)
     db.puzzleIndex[diff] = idx
 end
 
-function S:GetPuzzlesSolved()
+--- Laufender Zähler. Jede Buchung schreibt seinen Stand auch in die Bestenliste, dort steht darum nie mehr als hier.
+--- Ausnahme: Die Übernahme aus 1.2.4 bringt nur die Bestenliste mit, der Zähler begann danach wieder bei 0. Der
+--- mitgebrachte Stand kommt dann einmal dazu; danach ist der Zähler wieder der größere Wert.
+local function Counter(key, stat)
     local db = GetDB()
-    return db.puzzlesSolved or 0
+    local own, carried = db[key] or 0, 0
+    for _, entry in ipairs(ArcadiaNexus.ScoreManager:GetAllEntries("ARCADIAROWS")) do
+        local value = entry.customStats and entry.customStats[stat]
+        if type(value) == "number" and value > carried then carried = value end
+    end
+    if carried > own then
+        own = own + carried
+        db[key] = own
+    end
+    return own
 end
 
-function S:IncrementPuzzlesSolved()
-    local db = GetDB()
-    db.puzzlesSolved = (db.puzzlesSolved or 0) + 1
-    return db.puzzlesSolved
+local function Increment(key, stat)
+    local value = Counter(key, stat) + 1
+    GetDB()[key] = value
+    return value
 end
 
-function S:GetPopWins()
-    local db = GetDB()
-    return db.popWins or 0
-end
-
-function S:IncrementPopWins()
-    local db = GetDB()
-    db.popWins = (db.popWins or 0) + 1
-    return db.popWins
-end
+function S:GetPuzzlesSolved() return Counter("puzzlesSolved", "puzzleSolved") end
+function S:IncrementPuzzlesSolved() return Increment("puzzlesSolved", "puzzleSolved") end
+function S:GetPopWins() return Counter("popWins", "popWins") end
+function S:IncrementPopWins() return Increment("popWins", "popWins") end

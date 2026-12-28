@@ -58,6 +58,15 @@ function S:NextPuzzleIndex(diff)
     db.poolCursor[diff]=n; return n
 end
 
+--- Beendete Runde: Slot freigeben und buchen (LR:BookFinished).
+function S:BookFinished(slot,data) return ArcadiaNexus.LocalResults:BookFinished(GetDB(),"slots",slot,data) end
+--- Offene Ergebnisse nachbuchen, beendete Altstände aufräumen.
+function S:CleanSlots()
+    local LR,db=ArcadiaNexus.LocalResults,GetDB()
+    LR:RetryFinished(db)
+    LR:FreeFinished(DB_KEY,db,"slots",function(save) return save.phase~="PLAYING" and not save.resultPending end)
+end
+
 function S:Reset()
     local db = GetDB()
     for k in pairs(self.Defaults) do db[k] = nil end

@@ -87,6 +87,20 @@ function S:DeleteSlot(slot)
     return true
 end
 
+--- Beendete Runde: Slot freigeben und buchen (LR:BookFinished).
+function S:BookFinished(slot, data) return ArcadiaNexus.LocalResults:BookFinished(GetDB(), "slots", slot, data) end
+
+--- Offene Ergebnisse nachbuchen, beendete Altstände aufräumen.
+function S:CleanSlots()
+    local LR, db = ArcadiaNexus.LocalResults, GetDB()
+    LR:RetryFinished(db)
+    for _, save in pairs(type(db.slots) == "table" and db.slots or {}) do
+        -- 1.3.0 speicherte das Ende kurz vor dem Buchen noch ohne Merker: Ein solcher Lauf gilt als offenes Ergebnis.
+        if type(save) == "table" and save.phase == "FINISHED" and LR:CanBook(DB_KEY, save.runId) then save.resultPending = true end
+    end
+    LR:FreeFinished(DB_KEY, db, "slots", function(save) return save.phase == "FINISHED" and not save.resultPending end)
+end
+
 function S:GetAll()
     local result = {}
     for k in pairs(self.Defaults) do result[k] = self:Get(k) end

@@ -170,6 +170,12 @@ function E:StartGame(config)
     config=config or {}
     local slot=config.slot or 1
     if type(slot)~="number" or slot%1~=0 or slot<1 or slot>3 then return false end
+    if not self.gameState then
+        A.GWX_Settings:CleanSlots()
+        -- Ein offenes Ergebnis wird vor dem Überschreiben gebucht oder als offen gesichert.
+        local old=not config.resume and A.GWX_Settings:LoadSlot(slot)
+        if old and old.finished and self:CanContinue(old) then self:StartGame({slot=slot,resume=true}); self:StopGame() end
+    end
     local saved=config.resume and A.GWX_Settings:LoadSlot(slot)
     if config.resume and not self:CanContinue(saved) then return false end
     local R=A.GWX_Renderer
@@ -307,23 +313,23 @@ function E:FinishGame()
     data.processingFailed=nil
     if not s.unranked then
         if A.GameResultProcessor and self._runId then
-            A.Engine:Emit("GAME_RESULT",data)
+            A.GWX_Settings:BookFinished(self._slot,data)
             -- Gescheiterte Buchung nicht stumm (PLAN_AUDIT_2026-11-22, G-18; Muster Nonogram): Hinweis mit Wiederholen.
             if not data.processed then self:_Present("ShowPending",s,data); return false end
         else A.Engine:Emit("GAME_RESULT",data) end
     else data.awardedXP,data.newHighscore=0,false end
     self._resultEmitted=true
-    self:SaveSnapshot()
+    if self._runId then A.GWX_Settings:FreeSlot(self._slot,self._runId) end
     self:_Present("ShowResult",s,result,data)
     return true
 end
+--- Eine beendete Partie wird nicht mehr gespeichert, ihr Slot ist frei (PLAN_REMASTER_9, A1).
 function E:SaveSnapshot()
-    if not self._slot or not self.gameState then return end
+    if not self._slot or not self.gameState or self.state=="FINISHED" then return end
     return A.GWX_Settings:SaveSlot(self._slot,{version=1,timestamp=GetServerTime and GetServerTime() or nil,runId=self._runId,game=A.GWX_GameLogic.Copy(self.gameState),
         rotation=self.rotationDegrees,lastIndex=self.lastIndex,spin=A.GWX_GameLogic.Copy(self._spin),
         pending=A.GWX_GameLogic.Copy(self._pending),motion=A.GWX_GameLogic.Copy(self._wheelMotion),
-        intervention=A.GWX_GameLogic.Copy(self._intervention),finished=self.state=="FINISHED",
-        emitted=self._resultEmitted==true,terminal=A.GWX_GameLogic.Copy(self._terminalData)})
+        intervention=A.GWX_GameLogic.Copy(self._intervention),finished=false,emitted=false})
 end
 function E:CanContinue(save)
     return A.GWX_GameLogic:ValidateSave(save) and not save.emitted

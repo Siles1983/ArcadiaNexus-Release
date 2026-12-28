@@ -17,7 +17,9 @@ ArcadiaNexus.LocalResults:RegisterContract("SHELLGAME", {
     end,
     validate = function(data, old, ctx)
         local L = ArcadiaNexus.SHG_Logic
-        if data.ruleVersion ~= 2 or data.score ~= 0 or not L:IsDifficulty(tostring(data.difficulty):sub(7))
+        -- Regel 2: Auszahlung bis 1.3.0, für dort entschiedene und noch nicht gebuchte Runden. Regel 3: heute, mit Tischlimit.
+        local rule = data.ruleVersion
+        if rule ~= 2 and rule ~= L.RULE or data.score ~= 0 or not L:IsDifficulty(tostring(data.difficulty):sub(7))
             or type(data.tableId) ~= "string" or not ctx.GetSerial("SHELLGAME", data.tableId)
             or not L:IsUnits(data.roundNo) or data.roundNo < 1 or not L:IsUnits(data.finalChips2)
             or not L:IsUnits(data.startChips2) or not L:IsUnits(data.stake2) or data.stake2 < 50 or data.stake2 % 50 ~= 0
@@ -27,7 +29,9 @@ ArcadiaNexus.LocalResults:RegisterContract("SHELLGAME", {
             or data.result ~= (data.net2 > 0 and "WIN" or "LOSS") or data.stats.roundsWon ~= (data.result == "WIN" and 1 or 0)
             or data.stats.roundsLost ~= (data.result == "LOSS" and 1 or 0)
             or data.reason ~= "GUESS" and data.reason ~= "ABORT" then return false end
-        local expected = data.result == "WIN" and data.stake2 * (1 + L.DIFFICULTY[data.difficulty:sub(7)].payout) or 0
+        local expected = data.result == "WIN" and L:WinReturn2(data.stake2, data.difficulty:sub(7), rule) or 0
+        if rule == L.RULE and (data.stake2 > L:Limit2(data.startChips2) or not L:IsUnits(data.stats.winStreak)
+            or (data.stats.winStreak > 0) ~= (data.result == "WIN")) then return false end
         if data.return2 ~= expected or data.reason == "ABORT" and data.result ~= "LOSS" then return false end
         if old and (old.tableId ~= data.tableId or old.roundNo ~= data.roundNo or old.finalChips2 ~= data.finalChips2
             or old.startChips2 ~= data.startChips2 or old.stake2 ~= data.stake2 or old.return2 ~= data.return2

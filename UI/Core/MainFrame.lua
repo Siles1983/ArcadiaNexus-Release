@@ -172,6 +172,8 @@ local function BuildMainFrame()
             -- PLAN_SPIELEBIBLIOTHEK Schritt 3 (E-SB6): nach der Tour; läuft sie, kommt das Fenster beim nächsten Öffnen.
             local WN = ArcadiaNexus.UI.WhatsNew
             if self:IsShown() and WN then WN.OnHubShown() end
+            local MM = ArcadiaNexus.MailManager
+            if self:IsShown() and MM then ArcadiaNexus.SafeCall("MailManager", MM.OnHubOpened, MM) end
         end)
     end)
 

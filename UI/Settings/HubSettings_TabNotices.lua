@@ -5,6 +5,7 @@
     PLAN_SETTINGSPANEL Schritt 3 (Abschnitt 3.1): eine Spalte wie die WoW-Einstellungen.
         Erfolgsmeldung:  anzeigen (showToast) · Position [Verschieben] [Vorschau] (toastAnchor)
         Spiel des Tages: Infozeile „Heute: …“ · Box anzeigen (showGotd) · Position [Verschieben] (gotdAnchor)
+        Arcadia-Postfach: an/aus · Schalter je Absender (MailManager), nur solange UI.MailVisible()
     „Standard“ (E-SP4): beide Schalter und beide Positionen. Die einzelnen Zurücksetzen-Knöpfe entfallen.
     Enthält außerdem die Anker zum Verschieben (bis 1.2.9 in HubSettings_TabGeneral.lua).
 
@@ -16,6 +17,7 @@ local UI          = ArcadiaNexus.UI
 local HubSettings = ArcadiaNexus.HubSettings
 local CS          = ArcadiaNexus.ClientSettingsStore
 local Kit         = ArcadiaNexus.SettingsKit
+local MM          = ArcadiaNexus.MailManager
 
 local function L(key)
     return ArcadiaNexus.LocaleText("UI", key)
@@ -95,8 +97,84 @@ function HubSettings:_BuildTabNotices(parent)
     self._gotdAnchorBtn    = gotdAnchorBtn
     self._gotdAnchorBtnLbl = gotdAnchorBtn
 
-    page:Finish(560) -- vorläufige Breite; refreshLayout setzt die echte
+    self:_BuildMailSection(parent)
+    self:_FinishNotices(560) -- vorläufige Breite; refreshLayout setzt die echte
 end
+
+-- ============================================================
+-- ARCADIA-POSTFACH
+-- ============================================================
+-- Eigene kleine Seite unter der übrigen: Bis zur Freigabe ist sie nur bei sichtbarem Postfach da.
+
+local MAIL_COLS, MAIL_ROW_H, MAIL_AVATAR = 3, 46, 38
+
+function HubSettings:_BuildMailSection(parent)
+    local host = CreateFrame("Frame", nil, parent)
+    host:SetHeight(1)
+    local page = Kit.Page(host)
+    self._mailHost, self._mailPage, self._mailSenders = host, page, {}
+    page:Section("hubsettings_mail_section", "Arcadia-Postfach")
+
+    local cb = Kit.Checkbox(host, "hubsettings_mail_show", "Briefe erhalten", "hubsettings_mail_show_tt")
+    cb:SetScript("OnClick", function(box) MM:SetEnabled(box:GetChecked() and true or false) end)
+    page:Row("hubsettings_mail_show", "Briefe erhalten", "hubsettings_mail_show_tt", cb)
+    self._mailShowCB = cb
+
+    local block = CreateFrame("Frame", nil, host)
+    for i, sender in ipairs(MM:GetSenders()) do
+        local box = UI.CreateCheckbox(block, "", 0, 0)
+        Kit.StyleCheckbox(box)
+        Kit.Tooltip(box, "hubsettings_mail_sender", "hubsettings_mail_sender_tt")
+        box:SetScript("OnClick", function(self) MM:SetMuted(sender.id, not self:GetChecked()) end)
+        local avatar = UI.CreateMailAvatar(block, MAIL_AVATAR)
+        avatar:SetPoint("LEFT", box, "RIGHT", 6, 0)
+        avatar:SetAvatar(MM:GetAvatar(sender))
+        box._label:ClearAllPoints()
+        box._label:SetPoint("LEFT", avatar, "RIGHT", 8, 0)
+        box._label:SetText(MM:GetSenderName(sender))
+        self._mailSenders[i] = { id = sender.id, box = box, avatar = avatar }
+    end
+    page:Block(block, function(width)
+        for i, s in ipairs(HubSettings._mailSenders) do
+            local col, row = (i - 1) % MAIL_COLS, math.floor((i - 1) / MAIL_COLS)
+            s.box:ClearAllPoints()
+            s.box:SetPoint("LEFT", block, "TOPLEFT", col * math.floor(width / MAIL_COLS), -(row + 0.5) * MAIL_ROW_H)
+        end
+        return math.ceil(#HubSettings._mailSenders / MAIL_COLS) * MAIL_ROW_H
+    end)
+    self:_RefreshMailSection()
+end
+
+function HubSettings:_RefreshMailSection()
+    if not self._mailShowCB then return end
+    local on = MM:IsEnabled()
+    self._mailShowCB:SetChecked(on)
+    for _, s in ipairs(self._mailSenders) do
+        s.box:SetChecked(not MM:IsMuted(s.id))
+        s.box:SetEnabled(on)
+        s.box:SetAlpha(on and 1 or 0.45)
+        s.avatar:SetAlpha(on and 1 or 0.45)
+    end
+end
+
+--- Beide Teile untereinander setzen; der Rollbalken braucht die gemeinsame Höhe.
+function HubSettings:_FinishNotices(width)
+    local page, host = self._noticesPage, self._mailHost
+    if not page then return end
+    local y = page:Finish(width)
+    local visible = UI.MailVisible()
+    host:SetShown(visible)
+    if visible then
+        y = y + Kit.PAGE.CARD_GAP
+        host:ClearAllPoints()
+        host:SetPoint("TOPLEFT", page.parent, "TOPLEFT", 0, -y)
+        local h = self._mailPage:Finish(width)
+        host:SetSize(width, h)
+        page.parent._contentHeight = y + h
+    end
+end
+
+ArcadiaNexus.Engine:On("MAIL_CHANGED", function() HubSettings:_RefreshMailSection() end)
 
 function HubSettings:_PreviewToast()
     local TM = ArcadiaNexus.ToastManager
@@ -125,6 +203,10 @@ function HubSettings:_DefaultsNotices()
     ApplyShowGotd(true)
     CS.ResetAnchor("gotdAnchor")
     UI.PlaceGotdBadge()
+    if UI.MailVisible() then
+        MM:SetEnabled(true)
+        for _, sender in ipairs(MM:GetSenders()) do MM:SetMuted(sender.id, false) end
+    end
     self:_UpdateCoordDisplay()
 end
 
@@ -306,8 +388,8 @@ ArcadiaNexus.RegisterHubSettingsTab({
     group         = "arcadia",
     buildContent  = function(parent) HubSettings:_BuildTabNotices(parent) end,
     refreshLayout = function(hs, pw)
-        if hs._noticesPage then hs._noticesPage:Finish(pw) end
+        hs:_FinishNotices(pw)
     end,
-    onSelect      = function(hs) hs:_RefreshAll() end,
+    onSelect      = function(hs) hs:_RefreshAll(); hs:_RefreshMailSection() end,
     defaults      = function() HubSettings:_DefaultsNotices() end,
 })

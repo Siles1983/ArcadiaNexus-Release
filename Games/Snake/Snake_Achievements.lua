@@ -20,9 +20,9 @@ ArcadiaNexus.RegisterAchievements({
             return getTotalWins(db, "SNAKE")
         end,
         tiers = {
-            { id="SNK_WINS_BRONZE", tierName="Bronze", target=3,  xp=15, desc_de="Gewinne 3x.",  desc_en="Win 3 games."  },
-            { id="SNK_WINS_SILBER", tierName="Silber", target=10, xp=30, desc_de="Gewinne 10x.", desc_en="Win 10 games." },
-            { id="SNK_WINS_GOLD",   tierName="Gold",   target=30, xp=55, desc_de="Gewinne 30x.", desc_en="Win 30 games." },
+            { id="SNK_WINS_BRONZE", tierName="Bronze", target=1,  xp=15, desc_de="Gewinne 1x.",  desc_en="Win 1 game."  },
+            { id="SNK_WINS_SILBER", tierName="Silber", target=3,  xp=30, desc_de="Gewinne 3x.",  desc_en="Win 3 games." },
+            { id="SNK_WINS_GOLD",   tierName="Gold",   target=10, xp=55, desc_de="Gewinne 10x.", desc_en="Win 10 games." },
         },
     },
 
@@ -39,6 +39,23 @@ ArcadiaNexus.RegisterAchievements({
             { id="SNK_LENGTH_BRONZE", tierName="Bronze", target=15, xp=15, desc_de="Länge 15.", desc_en="Length 15." },
             { id="SNK_LENGTH_SILBER", tierName="Silber", target=30, xp=35, desc_de="Länge 30.", desc_en="Length 30." },
             { id="SNK_LENGTH_GOLD",   tierName="Gold",   target=50, xp=60, desc_de="Länge 50!", desc_en="Length 50!" },
+        },
+    },
+
+    {
+        id = "SNK_HUNGRY", gameId = "SNAKE", category = "ARCADE",
+        hidden = true,
+        title_de = "Kein Appetit", title_en = "No Appetite",
+        desc_de = "Verliere, ohne etwas gefressen zu haben.",
+        desc_en = "Lose without eating anything.",
+        icon = "Interface\\Icons\\INV_Misc_Fish_30",
+        condition = function(data)
+            if data.gameId ~= "SNAKE" or data.result ~= "LOSS" or (data.stats and data.stats.fruitsEaten) ~= 0 then return 0 end
+            return 1
+        end,
+        tiers = {
+            { id = "SNK_HUNGRY_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Verliere, ohne etwas gefressen zu haben.", desc_en = "Lose without eating anything." },
         },
     },
 })

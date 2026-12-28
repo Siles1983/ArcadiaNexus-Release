@@ -35,7 +35,7 @@ function R:CleanDB(db)
     self:CleanLeaderboard(db.leaderboard)
     cleanIds(db.categoryGroupState)
     cleanIds(db.favorites); cleanIds(db.hiddenGames)
-    cleanIds(db.recentGames); cleanIds(db.knownGames)
+    cleanIds(db.recentGames); cleanIds(db.lastPlayed); cleanIds(db.knownGames)
     if type(db.gameLists)=="table" then
         for _,list in ipairs(db.gameLists) do if type(list)=="table" then cleanIds(list.hidden) end end
     end

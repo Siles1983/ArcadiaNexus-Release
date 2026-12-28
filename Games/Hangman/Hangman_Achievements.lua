@@ -44,4 +44,23 @@ ArcadiaNexus.RegisterAchievements({
             { id="HGM_PERFECT_GOLD",   tierName="Gold",   target=15, xp=65, desc_de="Fünfzehnmal ohne Fehler!", desc_en="Solve 15 without mistakes!" },
         },
     },
+
+    {
+        id = "HGM_LAST", gameId = "HANGMAN", category = "WORT",
+        hidden = true,
+        title_de = "Am seidenen Faden", title_en = "Hanging by a Thread",
+        desc_de = "Löse ein Wort, obwohl der nächste Fehler der letzte gewesen wäre.",
+        desc_en = "Solve a word when the next mistake would have been the last.",
+        icon = "Interface\\Icons\\Spell_Shadow_DeathCoil",
+        condition = function(data)
+            if data.gameId ~= "HANGMAN" or data.result ~= "WIN" then return 0 end
+            local logic, errors = ArcadiaNexus.HGM_Logic, data.stats and data.stats.errors
+            local allowed = logic and logic.ERRORS[data.difficulty]
+            return errors and allowed and errors == allowed - 1 and 1 or 0
+        end,
+        tiers = {
+            { id = "HGM_LAST_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Löse ein Wort, obwohl der nächste Fehler der letzte gewesen wäre.", desc_en = "Solve a word when the next mistake would have been the last." },
+        },
+    },
 })

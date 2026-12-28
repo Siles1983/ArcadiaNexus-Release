@@ -103,8 +103,8 @@ ArcadiaNexus.RegisterAchievements({
         category = "RAETSEL",
         title_de = "Pixel-Arkane",
         title_en = "Pixel Arcane",
-        desc_de  = "Erziele hohe Punktzahlen in Nonogram.",
-        desc_en  = "Achieve high scores in Nonogram.",
+        desc_de  = "Erziele viele Punkte mit einem einzigen Rätsel.",
+        desc_en  = "Score high with a single puzzle.",
         icon     = 135869, -- Spell_Holy_ArcaneIntellect
         condition = function(data, db)
             if data.gameId ~= "NONOGRAM" or data.result ~= "WIN" then return 0 end

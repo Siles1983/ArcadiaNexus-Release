@@ -262,6 +262,7 @@ function Stats:BuildPanel(parent)
     self:_BuildBoxes(p)
     -- Umschalter „Übersicht | Verlauf“ (Stats_History.lua, lädt nach dem Settings-Baukasten)
     if self._BuildHistoryView then self:_BuildHistoryView(p) end
+    if self._BuildMailView then self:_BuildMailView(p) end -- „Postfach“ (Stats_Mail.lua)
 
     -- Auf relevante Events reagieren
     ArcadiaNexus.Engine:On("XP_UPDATED",     function() if p:IsShown() then ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end) end end)
@@ -386,6 +387,13 @@ function Stats:_BuildHero(p)
     xpFS:SetShadowOffset(1, -1)
     xpFS:SetShadowColor(0, 0, 0, 1)
     self._heroXPFS = xpFS
+end
+
+--- Name und Titel weichen einem dritten Umschalter aus (Stats_Mail.lua).
+function Stats:_SetHeroTextWidth(less)
+    local w = GRID_W - 68 - 24 - HERO_RIGHT_W - less
+    self._heroNameFS:SetWidth(w)
+    self._heroTitleFS:SetWidth(w)
 end
 
 function Stats:_RefreshHero()

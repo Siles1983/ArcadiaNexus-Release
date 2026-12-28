@@ -46,7 +46,7 @@ ArcadiaNexus.RegisterAchievements({
     -- SHG_HIGHROLLER: Kapital-Schwelle
     {
         id="SHG_HIGHROLLER", gameId="SHELLGAME", category="GESCHICK",
-        title_de="Hochstapler", title_en="High Roller",
+        title_de="Becher voll Gold", title_en="Cup of Gold",
         desc_de="Erreiche ein hohes Kapital.", desc_en="Reach a high capital.",
         icon="Interface\\Icons\\INV_Misc_Coin_04",
         condition = function(data, db)
@@ -64,20 +64,19 @@ ArcadiaNexus.RegisterAchievements({
         },
     },
 
-    -- SHG_HARD_WIN: Auf Schwer gewinnen
+    -- SHG_HARD_WIN: Siegesserie auf Schwer. Bis 1.3.0 genügten über 100 Kapital; wer die Stufe hat, behält sie.
     {
         id="SHG_HARD_WIN", gameId="SHELLGAME", category="GESCHICK",
         title_de="Flinke Finger", title_en="Quick Hands",
-        desc_de="Erreiche auf Schwer nach einer abgeschlossenen Runde über 100 Kapital.", desc_en="Reach capital above 100 on Hard after a completed round.",
+        desc_de="Gewinne auf Schwer mehrere Runden in Folge.", desc_en="Win several rounds in a row on Hard.",
         icon="Interface\\Icons\\INV_Misc_Dice_01",
         condition = function(data, db)
             if data.gameId ~= "SHELLGAME" then return 0 end
             if data.difficulty ~= "hard"  then return 0 end
-            local chips = data.stats and data.stats.finalChips or 0
-            return chips > 100 and 1 or 0
+            return data.stats and data.stats.winStreak or 0
         end,
         tiers = {
-            { id="SHG_HARD_WIN_GOLD", tierName="Gold", target=1, xp=80, desc_de="Schwer: über 100 Gold.", desc_en="Hard: over 100 Gold." },
+            { id="SHG_HARD_WIN_GOLD", tierName="Gold", target=5, xp=80, desc_de="Schwer: 5 Siege in Folge.", desc_en="Hard: 5 wins in a row." },
         },
     },
 

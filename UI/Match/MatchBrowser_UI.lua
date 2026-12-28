@@ -11,16 +11,6 @@ end
 ArcadiaNexus.MatchBrowserUI = {}
 local UI = ArcadiaNexus.MatchBrowserUI
 
--- Tafelrunde, solange kein Titel gewählt ist.
--- Größe in Pixeln, Versatz vom Mittelpunkt des Rahmens.
--- Positives tavern_y schiebt nach oben, über den Goldrahmen hinweg.
-local CFG = {
-    tavern_w = 790,
-    tavern_h = 553,
-    tavern_x = 0,
-    tavern_y = 20,
-}
-
 local selectedId
 local lobbyGameId
 UI._hostPolicy = nil
@@ -352,6 +342,20 @@ function UI.RequestSelectGame(gameId)
     UI.ShowSessions(gameId)
 end
 
+--- Startseite: Sitzung vorwählen und die Sitzungsliste ihres Spiels öffnen. Beitreten bleibt ein eigener Klick.
+function UI.OpenSession(session)
+    selectedId = session.matchId
+    UI.RequestSelectGame(session.gameId)
+end
+
+--- Zurück zur Startseite (nur aus der Sitzungsliste, dort läuft keine eigene Partie).
+function UI.OpenHome()
+    ClearJoinNotice()
+    local Shell = ArcadiaNexus.MatchShell
+    if Shell then Shell.selectedGameId = nil end
+    UI.ShowEmpty()
+end
+
 function UI.BuildSidebar(parent)
     local F = ArcadiaNexus.UI.GetGamesPanelFrameRefs and ArcadiaNexus.UI.GetGamesPanelFrameRefs()
     if not F then return nil end
@@ -439,23 +443,14 @@ function UI.BuildPanel(parent)
     end
     panel:Hide()
 
-    local empty = CreateFrame("Frame", nil, panel)
-    empty:SetAllPoints(panel)
+    local empty = ArcadiaNexus.MatchHome.Build(panel, parent, {
+        onGame     = function(gameId) UI.RequestSelectGame(gameId) end,
+        onSession  = UI.OpenSession,
+        policyText = function(s)
+            return HostVersionDiff(s) and Loc("match_other_version") or PolicyLabel(s.policy)
+        end,
+    })
     panel._empty = empty
-    -- Content-Chrome (Goldrahmen) liegt über dem Panel. Das Bild bleibt darunter
-    -- nicht hängen: eigener Frame, eine Ebene über dem Rahmen.
-    local locale = GetLocale and GetLocale() or "enUS"
-    local lang = locale == "deDE" and "de" or "en"
-    local artFrame = CreateFrame("Frame", nil, empty)
-    artFrame:SetSize(CFG.tavern_w, CFG.tavern_h)
-    artFrame:SetPoint("CENTER", empty, "CENTER", CFG.tavern_x, CFG.tavern_y)
-    local chrome = frames and frames.contentChrome
-    artFrame:SetFrameLevel(((chrome and chrome:GetFrameLevel()) or (empty:GetFrameLevel() or 1)) + 5)
-    artFrame:EnableMouse(false)
-    local art = artFrame:CreateTexture(nil, "OVERLAY")
-    art:SetAllPoints(artFrame)
-    art:SetTexture("Interface/AddOns/ArcadiaNexus/UI/Assets/Match/tavern_table_" .. lang)
-    art:SetTexCoord(0, 1, 155 / 1024, 869 / 1024)
 
     local browse = CreateFrame("Frame", nil, panel)
     browse:SetAllPoints(panel)
@@ -478,6 +473,11 @@ function UI.BuildPanel(parent)
     title:SetPoint("TOPLEFT", browse, "TOPLEFT", PANEL_INSET, -8)
     title:SetTextColor(1, 0.82, 0)
     panel._bTitle = title
+
+    local homeBtn = ArcadiaNexus.UI.CreatePanelButton(browse, Loc("match_btn_home"))
+    homeBtn:SetPoint("TOPRIGHT", browse, "TOPRIGHT", -PANEL_INSET, -2)
+    homeBtn:SetScript("OnClick", UI.OpenHome)
+    panel._homeBtn = homeBtn
 
     local hint = browse:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     hint:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
@@ -782,8 +782,8 @@ function UI.BuildPanel(parent)
     stage:Hide()
     panel._stage = stage
 
-    -- Übersicht, Sitzungsliste und Lobby; nicht die Bühne, dort läuft das Spiel
-    for _, view in ipairs({ empty, browse, lobby }) do ArcadiaNexus.UI.CreateHubBackground(view, parent) end
+    -- Sitzungsliste und Lobby (die Startseite bringt ihren mit); nicht die Bühne, dort läuft das Spiel
+    for _, view in ipairs({ browse, lobby }) do ArcadiaNexus.UI.CreateHubBackground(view, parent) end
 
     UI._panel = panel
     if ArcadiaNexus.MatchBrowser then
@@ -791,6 +791,7 @@ function UI.BuildPanel(parent)
             local Shell = ArcadiaNexus.MatchShell
             if Shell and Shell.TryPendingJoin then Shell.TryPendingJoin() end
             if panel:IsShown() then
+                ArcadiaNexus.MatchHome.Refresh()
                 if panel._browse:IsShown() then UI.Refresh() end
                 if panel._lobby and panel._lobby:IsShown() then UI.RefreshLobby() end
                 UI.RefreshSidebar()

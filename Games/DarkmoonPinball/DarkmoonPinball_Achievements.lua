@@ -150,4 +150,21 @@ ArcadiaNexus.RegisterAchievements({
               desc_de = "12 Extra Balls.", desc_en = "12 extra balls." },
         },
     },
+
+    {
+        id = "DMP_TILT3", gameId = "DARKMOON_PINBALL", category = "ARCADE",
+        hidden = true,
+        title_de = "Bitte nicht rütteln", title_en = "Please Do Not Shake",
+        desc_de = "Löse in einer Partie dreimal Tilt aus.",
+        desc_en = "Trigger tilt three times in one game.",
+        icon = "Interface\\Icons\\Spell_Nature_ThunderClap",
+        condition = function(data)
+            if data.gameId ~= "DARKMOON_PINBALL" or (data.stats and data.stats.tilts or 0) < 3 then return 0 end
+            return 1
+        end,
+        tiers = {
+            { id = "DMP_TILT3_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Löse in einer Partie dreimal Tilt aus.", desc_en = "Trigger tilt three times in one game." },
+        },
+    },
 })

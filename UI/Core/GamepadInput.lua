@@ -28,7 +28,7 @@
           Richtungen. Tastatur sieht GamepadInput nicht: Tasten und Stick verrechnet das Spiel selbst.
         - Offener Dialog (UI.IsInputOverlayOpen): nichts senden (gebundene Tasten bleiben gesperrt).
         - Beim Verlassen werden gehaltene Aktionen losgelassen (send(key, false)).
-        - Ansicht „Bibliothek“ (PLAN_SPIELEBIBLIOTHEK Schritt 6, B-16): Ohne Spielfenster melden das Raster und das
+        - Ansicht „Bibliothek“ (PLAN_SPIELEBIBLIOTHEK Schritt 6, B-16): Ohne Spielfenster melden das Raster, das Tab „Sammlungen“, das Postfach und das
           Fenster „Was gibt's Neues?“ sich per GI:SetLibrarySource(quelle, frame, decl) an. Solange eine Quelle sichtbar
           ist, läuft die Fokus-Navigation mit ihr als Wurzel (nur Fokus-Befehle, keine Spielaktionen). Ein Spielfenster
           hat immer Vorrang. Listenansicht ohne Spiel: keine Quelle, Gamepad aus.
@@ -68,9 +68,9 @@ GI._stickSector = nil        -- "8way": aktueller Sektor 0…7 (0 = rechts, gege
 GI._view = nil      -- Spielfenster laut Fokusmodus
 GI._viewGameId = nil
 GI._root = nil      -- aktuelle Wurzel der Fokus-Navigation (Spielfenster oder Bibliothek)
-GI._library = {}    -- quelle → { frame, decl } (Raster, Fenster „Was gibt's Neues?“)
+GI._library = {}    -- quelle → { frame, decl } (Raster, Sammlungen, Fenster „Was gibt's Neues?“)
 GI._libraryOn = false
-GI.LIBRARY_ORDER = { "grid", "whatsnew" } -- Raster zuerst (das Fenster liegt darüber als Dialog); Liste: nur das Fenster
+GI.LIBRARY_ORDER = { "grid", "collections", "mail", "whatsnew" } -- Raster und Sammlungen zuerst (das Fenster liegt darüber als Dialog); Liste: nur das Fenster
 
 local function InCombat() return InCombatLockdown and InCombatLockdown() end
 

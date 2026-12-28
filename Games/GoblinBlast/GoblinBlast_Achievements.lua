@@ -80,4 +80,64 @@ ArcadiaNexus.RegisterAchievements({
             { id="GB_CHAIN_GOLD",   tierName="Gold",   target=8, xp=60, desc_de="8er-Kette!", desc_en="Chain of 8!" },
         },
     },
+
+    {
+        id = "GB_STARS", gameId = "GOBLINBLAST", category = "ARCADE",
+        title_de = "Sternschnuppen", title_en = "Shooting Stars",
+        desc_de = "Sammle Sterne in einem Speicherplatz.",
+        desc_en = "Collect stars in one save slot.",
+        icon = "Interface\\Icons\\Spell_Nature_StarFall",
+        condition = function(data, db)
+            if data.gameId ~= "GOBLINBLAST" and not data._retroactive then return 0 end
+            local best = 0
+            for _, entry in pairs(db.leaderboard and db.leaderboard.GOBLINBLAST or {}) do best = math.max(best, entry.campaignStars or 0) end
+            return best
+        end,
+        tiers = {
+            { id = "GB_STARS_BRONZE", tierName = "Bronze", target = 40, xp = 20,
+              desc_de = "Sammle 40 Sterne.", desc_en = "Collect 40 stars." },
+            { id = "GB_STARS_SILBER", tierName = "Silber", target = 80, xp = 40,
+              desc_de = "Sammle 80 Sterne.", desc_en = "Collect 80 stars." },
+            { id = "GB_STARS_GOLD", tierName = "Gold", target = 120, xp = 70,
+              desc_de = "Sammle 120 Sterne!", desc_en = "Collect 120 stars!" },
+        },
+    },
+
+    {
+        id = "GB_ENDLESS", gameId = "GOBLINBLAST", category = "ARCADE",
+        onProgress = true,  -- zählt auch bei Zwischenständen (STATS), siehe AM:HandleProgress
+        title_de = "Kein Feierabend", title_en = "No Quitting Time",
+        desc_de = "Schaffe Level im Endlos-Modus.",
+        desc_en = "Clear levels in endless mode.",
+        icon = "Interface\\Icons\\INV_Misc_PocketWatch_01",
+        condition = function(data)
+            if data.gameId ~= "GOBLINBLAST" or data.mode ~= nil then return 0 end
+            return data.stats and data.stats.clearedLevel or 0
+        end,
+        tiers = {
+            { id = "GB_ENDLESS_BRONZE", tierName = "Bronze", target = 4, xp = 20,
+              desc_de = "Schaffe Level 4.", desc_en = "Clear level 4." },
+            { id = "GB_ENDLESS_SILBER", tierName = "Silber", target = 8, xp = 40,
+              desc_de = "Schaffe Level 8.", desc_en = "Clear level 8." },
+            { id = "GB_ENDLESS_GOLD", tierName = "Gold", target = 12, xp = 70,
+              desc_de = "Schaffe alle 12 Level!", desc_en = "Clear all 12 levels!" },
+        },
+    },
+
+    {
+        id = "GB_FUSE", gameId = "GOBLINBLAST", category = "ARCADE",
+        hidden = true,
+        title_de = "Wo war noch mal der Ausgang?", title_en = "Where Was the Exit Again?",
+        desc_de = "Lass die Zündschnur ganz abbrennen.",
+        desc_en = "Let the fuse burn all the way down.",
+        icon = "Interface\\Icons\\Spell_Fire_Fire",
+        condition = function(data)
+            if data.gameId ~= "GOBLINBLAST" or data.mode ~= "campaign" or (data.stats and data.stats.burned) ~= 1 then return 0 end
+            return 1
+        end,
+        tiers = {
+            { id = "GB_FUSE_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Lass die Zündschnur ganz abbrennen.", desc_en = "Let the fuse burn all the way down." },
+        },
+    },
 })

@@ -27,8 +27,9 @@ function E:PlayCue(key)
     if key == "Spin" or key == "Win" then Sound(key) end
 end
 
+--- Eine beendete Partie wird nicht mehr gespeichert, ihr Spielstand ist frei (PLAN_REMASTER_9, A1).
 function E:_Snapshot()
-    if not self.activeGame then return true end
+    if not self.activeGame or self.activeGame.board.phase ~= "PLAYING" then return true end
     return A.TS_Settings:SaveGame(self.activeGame:Snapshot())
 end
 
@@ -57,6 +58,7 @@ function E:StartGame(config)
     local S = A.TS_Settings
     local mode = config.mode
     if mode ~= nil and mode ~= "new" and mode ~= "continue" then return false end
+    S:CleanSlots()
     local save = S:LoadSave()
     if mode == nil then
         mode = (not config.overwrite and self:CanContinueSave(save)) and "continue" or "new"
@@ -67,7 +69,11 @@ function E:StartGame(config)
     else
         local diff = config.difficulty or S:Get("difficulty")
         if not A.TS_Logic.CONFIGS[diff] then return false end
-        if self:CanContinueSave(save) and not config.overwrite then return false end
+        if self:CanContinueSave(save) then
+            if not config.overwrite then return false end
+            -- Ein offenes Ergebnis wird vor dem Überschreiben gebucht oder als offen gesichert.
+            if save.resultPending then self:StartGame({ mode = "continue" }); self:SaveAndPause() end
+        end
         game:Init(diff)
     end
     local sid = A.Lifecycle:ClaimRestart(GAME_ID, self._sessionId)
@@ -112,9 +118,8 @@ function E:_Result()
     if game.devTouched then
         -- Dev-Eingriff (Schritt 8): keine Buchung, keine Bestenliste, keine Erfolge; Anzeige mit „[DEV]“.
         data.dev, data.processed = true, true
-    else
-        A.Engine:Emit("GAME_RESULT", data)
     end
+    A.TS_Settings:BookFinished(data)
     if not data.processed then
         game.resultPending = true
         self.state = "RESULT_PENDING"

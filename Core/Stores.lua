@@ -394,6 +394,21 @@ function AchievementStore.EnsureGroup(groupId)
     return prog
 end
 
+--- Laufender Zähler eines Spiels vor dem Hochzählen. Im Betrieb liegt der Erfolgsfortschritt nie über dem Zähler.
+--- Liegt er darüber, brachte die Übernahme aus 1.2.4 nur den Fortschritt mit und der Zähler begann wieder bei 0:
+--- Dann kommt der mitgebrachte Stand einmal dazu. Nur für Zähler, die ihre Erfolge unverändert als Wert melden.
+--- @param own number|nil Zähler des Spiels
+--- @param groupIds table Erfolgsgruppen, die diesen Zähler anzeigen
+function AchievementStore.ResumeCounter(own, groupIds)
+    own = own or 0
+    local progress, carried = AchievementStore.GetProgress(), 0
+    for _, id in ipairs(groupIds) do
+        local current = type(progress[id]) == "table" and progress[id].current
+        if type(current) == "number" and current > carried then carried = current end
+    end
+    return carried > own and own + carried or own
+end
+
 function AchievementStore.Unlock(achId, timestamp)
     if not achId then return end
     AchievementStore.GetUnlocked()[achId] = timestamp or (GetServerTime and GetServerTime() or 0)
@@ -406,6 +421,157 @@ end
 --- Vollständige SavedVariables für Achievement-Conditions (Lesen, kein Schema-Owner).
 function AchievementStore.ConditionDB()
     return DB()
+end
+
+-- ============================================================
+-- SAMMLUNGEN (Core/CollectionManager.lua)
+-- Einmal verdiente Trophäen bleiben, auch wenn ihr Spiel fehlt oder die Bestenliste gelöscht wird.
+-- ============================================================
+
+local CollectionStore = {}
+ArcadiaNexus.CollectionStore = CollectionStore
+
+--- { unlocked = { [id] = Zeit }, revealed = { [id] = true } }
+function CollectionStore.Get()
+    local db = DB()
+    if type(db.collection) ~= "table" then db.collection = {} end
+    local c = db.collection
+    if type(c.unlocked) ~= "table" then c.unlocked = {} end
+    if type(c.revealed) ~= "table" then c.revealed = {} end
+    return c
+end
+
+function CollectionStore.IsUnlocked(id) return CollectionStore.Get().unlocked[id] ~= nil end
+function CollectionStore.IsRevealed(id) return CollectionStore.Get().revealed[id] == true end
+
+--- Das erste Datum bleibt.
+function CollectionStore.Unlock(id, timestamp)
+    local unlocked = CollectionStore.Get().unlocked
+    if id == nil or unlocked[id] ~= nil then return false end
+    unlocked[id] = timestamp or (GetServerTime and GetServerTime() or 0)
+    return true
+end
+
+--- Nur verdiente Trophäen. Rückgabe: true, wenn sie jetzt enthüllt wurde.
+function CollectionStore.Reveal(id)
+    local c = CollectionStore.Get()
+    if id == nil or c.unlocked[id] == nil or c.revealed[id] then return false end
+    c.revealed[id] = true
+    return true
+end
+
+function CollectionStore.CountRevealed()
+    local n = 0
+    for _ in pairs(CollectionStore.Get().revealed) do n = n + 1 end
+    return n
+end
+
+-- ============================================================
+-- POSTFACH (Core/MailManager.lua)
+-- ============================================================
+-- Je Profil: mail = { inbox = { { id, t, read, pin, answer, v, game }, … älteste zuerst }, senders = { [id] = Stand },
+--   sent = { [brief-id] = Zeit }, day = Tag des letzten Briefs, checked = Tag der letzten Prüfung }.
+-- Accountweit: settings.mail = { off, since, muted = { [id] = true }, mutedSince = { [id] = Zeit } }.
+-- Nur IDs, keine Texte. Grenzen (R5): MAX Briefe, davon höchstens MAX_PINNED angeheftet.
+local MailStore = { MAX = 30, MAX_PINNED = 10 }
+ArcadiaNexus.MailStore = MailStore
+
+local function Sub(t, key)
+    if type(t[key]) ~= "table" then t[key] = {} end
+    return t[key]
+end
+
+function MailStore.Get()
+    local mail = Sub(DB(), "mail")
+    Sub(mail, "senders")
+    local sent, inbox = Sub(mail, "sent"), Sub(mail, "inbox")
+    for id, t in pairs(sent) do if type(t) ~= "number" then sent[id] = nil end end
+    if type(mail.day) ~= "number" then mail.day = nil end
+    if type(mail.checked) ~= "number" then mail.checked = nil end
+    for i = #inbox, 1, -1 do
+        local e = inbox[i]
+        if type(e) ~= "table" or type(e.id) ~= "string" or type(e.t) ~= "number" then table.remove(inbox, i) end
+    end
+    return mail
+end
+
+function MailStore.GetInbox() return MailStore.Get().inbox end
+function MailStore.SetDay(field, day) MailStore.Get()[field] = day end
+
+--- Stand eines Absenders als Kopie, fehlende oder kaputte Werte ergänzt. Zurückschreiben mit SetSender.
+--- last = sein letzter Brief, base = Spielstart, seit dem die Ruhezeit läuft, idle = Inaktivitätsbriefe darin, used = welche,
+--- jealous = Eifersuchtsbrief darin schon da, back/backAt = Briefe der beendeten Ruhezeit und wann sie endete, answer = Stempel.
+function MailStore.GetSender(id)
+    local s = MailStore.Get().senders[id]
+    s = type(s) == "table" and s or {}
+    local used = {}
+    for k, v in pairs(type(s.used) == "table" and s.used or {}) do if v == true then used[k] = true end end
+    return {
+        last = tonumber(s.last) or 0, base = tonumber(s.base), idle = tonumber(s.idle) or 0, used = used,
+        jealous = s.jealous == true, back = tonumber(s.back) or 0, backAt = tonumber(s.backAt) or 0,
+        answer = type(s.answer) == "string" and s.answer or nil,
+    }
+end
+
+function MailStore.SetSender(id, state) MailStore.Get().senders[id] = state end
+
+--- Hängt einen Brief an. Ist das Postfach voll, fällt der älteste nicht angeheftete heraus, gelesene zuerst.
+function MailStore.Add(entry)
+    local mail = MailStore.Get()
+    local inbox = mail.inbox
+    while #inbox >= MailStore.MAX do
+        local drop
+        for i, e in ipairs(inbox) do
+            if not e.pin and e.read then drop = i break end
+            if not e.pin then drop = drop or i end
+        end
+        table.remove(inbox, drop or 1)
+    end
+    inbox[#inbox + 1] = entry
+    mail.sent[entry.id] = entry.t
+end
+
+function MailStore.MarkRead(entry)
+    if entry.read then return false end
+    entry.read = true
+    return true
+end
+
+function MailStore.SetPinned(entry, pinned)
+    if (entry.pin == true) == pinned then return false end
+    if pinned then
+        local n = 0
+        for _, e in ipairs(MailStore.GetInbox()) do if e.pin then n = n + 1 end end
+        if n >= MailStore.MAX_PINNED then return false end
+    end
+    entry.pin = pinned or nil
+    return true
+end
+
+function MailStore.SetAnswer(entry, stampId)
+    if entry.answer ~= nil then return false end
+    entry.answer = stampId
+    return true
+end
+
+function MailStore.GetSettings()
+    local s = Sub(Sub(DB(), "settings"), "mail")
+    Sub(s, "muted")
+    for id, t in pairs(Sub(s, "mutedSince")) do if type(t) ~= "number" then s.mutedSince[id] = nil end end
+    if type(s.since) ~= "number" then s.since = 0 end
+    return s
+end
+
+function MailStore.SetEnabled(on, now)
+    local s = MailStore.GetSettings()
+    s.off = not on or nil
+    if on then s.since = now end
+end
+
+function MailStore.SetMuted(id, muted, now)
+    local s = MailStore.GetSettings()
+    s.muted[id] = muted or nil
+    if not muted then s.mutedSince[id] = now end
 end
 
 -- ============================================================
@@ -501,6 +667,47 @@ function RecentGamesStore.Note(gameId)
     end
     table.insert(list, 1, gameId)
     while #list > RecentGamesStore.MAX do table.remove(list) end
+end
+
+-- ============================================================
+-- LastPlayedStore – wann welches Spiel zuletzt gestartet wurde (je Profil)
+-- ============================================================
+-- lastPlayed[id] = Serverzeit des letzten Spielstarts. Spiele, die vor 1.3.1 gespielt wurden, haben kein Datum: Für sie
+-- trägt Sync beim ersten Login die aktuelle Zeit ein, ab dann zählt die Ruhezeit. Kein Eintrag heißt: nie gespielt.
+local LastPlayedStore = {}
+ArcadiaNexus.LastPlayedStore = LastPlayedStore
+
+local function LastPlayedMap()
+    local db = DB()
+    if type(db.lastPlayed) ~= "table" then db.lastPlayed = {} end
+    return db.lastPlayed
+end
+
+function LastPlayedStore.Note(gameId)
+    if type(gameId) ~= "string" then return end
+    if ArcadiaNexus.RetiredContent and ArcadiaNexus.RetiredContent:IsGame(gameId) then return end
+    LastPlayedMap()[gameId] = GetServerTime and GetServerTime() or 0
+end
+
+--- Serverzeit des letzten Starts oder nil. Liegt sie in der Zukunft (verstellte Uhr), gilt jetzt.
+function LastPlayedStore.Get(gameId)
+    local t = gameId and LastPlayedMap()[gameId]
+    if type(t) ~= "number" then return nil end
+    return math.min(t, GetServerTime and GetServerTime() or 0)
+end
+
+--- Beim Login: schon gespielte Spiele des aktiven Profils ohne Datum beginnen jetzt. games = { { id }, … }, ohne Dev-Spiele.
+function LastPlayedStore.Sync(games)
+    local persistence = ArcadiaNexus.Persistence
+    if not (persistence and persistence.dbReady) then return end
+    local map, played = LastPlayedMap(), {}
+    for _, id in ipairs(RecentGamesStore.GetList()) do played[id] = true end
+    for id, entry in pairs(StatsStore.GetLeaderboard()) do
+        if type(entry) == "table" and next(entry) ~= nil then played[id] = true end
+    end
+    for _, g in ipairs(games or {}) do
+        if played[g.id] and type(map[g.id]) ~= "number" then LastPlayedStore.Note(g.id) end
+    end
 end
 
 -- ============================================================

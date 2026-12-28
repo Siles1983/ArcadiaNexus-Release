@@ -125,6 +125,11 @@ function R:Init()
     self._toastGuard = ArcadiaNexus.TimerGuard.New()
     self._speechGuard = ArcadiaNexus.TimerGuard.New()
     self._layers = {}
+    -- Deckende Fläche hinter allem: Durch Szene, Fuge und Kopfzeile scheint nie die Spielwelt (09 §5).
+    local base = Solid(canvas, "BACKGROUND", 0.08, 0.05, 0.03, 1, -8)
+    At(base, canvas, 2, 2)
+    base:SetSize(CFG.design_w - 4, CFG.design_h - 4)
+    self._base = base
     for name, lvl in pairs(R.LAYER) do self._layers[name] = Layer(canvas, lvl) end
 
     self:_CreateScene()
@@ -208,6 +213,11 @@ function R:_CreateScene()
     bg:SetAllPoints(scene)
     bg:SetTexture(CFG.media.bg[1])
     self._bg = bg
+    -- Tür vor der Rückwand, unter Stationen und Figuren
+    local door = scene:CreateTexture(nil, "ARTWORK")
+    door:SetSize(CFG.door_size, CFG.door_size)
+    At(door, scene, CFG.door_foot[1] - CFG.door_size / 2, CFG.door_foot[2] - CFG.door_size)
+    self._door = door
 
     local st = SceneFrame("stations")
     self._stations = {}
@@ -229,12 +239,10 @@ function R:_CreateScene()
     self:SetPeonCell(1)
     local courier = ch:CreateTexture(nil, "ARTWORK")
     courier:SetTexture(CFG.media.courier)
-    courier:SetSize(CFG.courier_size, CFG.courier_size)
-    At(courier, ch, CFG.courier_foot[1] - CFG.courier_size / 2,
-        CFG.courier_foot[2] + CFG.courier_foot_pad - CFG.courier_size)
     courier:Hide()
-    self._courier = courier
+    self._courier, self._figures = courier, ch
     self:SetCourierCell(1)
+    self:_PlaceCourier(1)
 
     -- Sprechblase über Grumm (Figurenebene, keine Maus)
     local bubble = CreateFrame("Frame", nil, ch)
@@ -271,7 +279,7 @@ function R:_CreateScene()
     self._light = light
 end
 
--- Rahmen (Ebene 5): Außenrahmen WW-20 und Auftragsbrett WW-21.
+-- Rahmen (Ebene 5) mit Kopfzeile und Pfosten, darunter das Auftragsbrett WW-21.
 function R:_CreateFrame()
     local host = self._layers.frame
     local frame = host:CreateTexture(nil, "ARTWORK")
@@ -292,9 +300,7 @@ function R:_CreateHud()
     host:SetSize(CFG.hud_w, CFG.hud_h)
     At(host, self._canvas, CFG.hud_x, CFG.hud_y)
     host:SetFrameLevel(self._layers.hud:GetFrameLevel())
-    local bg = Solid(host, "BACKGROUND", 0.1, 0.06, 0.03, 0.78)
-    bg:SetAllPoints(host)
-    self._hud = host
+    self._hud = host   -- steht auf der gemalten Kopfzeile des Rahmens
 
     local coin = host:CreateTexture(nil, "ARTWORK")
     coin:SetTexture(CFG.coin_icon)
@@ -507,8 +513,7 @@ function R:_CreateInteractive()
     end)
     self._anvilBtn = anvil
 
-    local cf, cs = CFG.courier_foot, CFG.courier_size
-    local courier = Area(cf[1] - cs / 2 + 20, cf[2] - cs + 10, cf[1] + cs / 2 - 20, cf[2])
+    local courier = Area(0, 0, 1, 1)   -- Lage und Größe: _PlaceCourier
     courier:SetScript("OnClick", function() Engine():AcceptRush() end)
     Tooltip(courier, function(tt)
         tt:AddLine(L.courier_tt, 1, 0.82, 0)
@@ -518,6 +523,7 @@ function R:_CreateInteractive()
     end)
     courier:Hide()
     self._courierBtn = courier
+    self:_PlaceCourier(1)
 
     self._stationBtns = {}
     for i = 1, NST do
@@ -595,9 +601,97 @@ function R:SetPeonCell(cell)
     self._peonCell = cell
 end
 
-function R:SetCourierCell(cell)
+function R:SetCourierCell(cell, mirrored)
     local n = CFG.courier_cells
-    self._courier:SetTexCoord((cell - 1) / n, cell / n, 0, 1)
+    local x0, x1 = (cell - 1) / n, cell / n
+    if mirrored then x0, x1 = x1, x0 end
+    self._courier:SetTexCoord(x0, x1, 0, 1)
+end
+
+-- ── Kurier und Tür (09 §4) ───────────────────────────────────
+-- Reine Anzeige: Wann er kommt, wie lange er bleibt und ob der Auftrag gilt, entscheidet allein die Engine.
+
+--- Tür auf oder zu; mit Klang nur, wenn sie sich wirklich bewegt und niemand abbricht.
+function R:SetDoor(open)
+    open = open == true
+    local cell, n = open and 2 or 1, CFG.door_cells
+    self._door:SetTexCoord((cell - 1) / n, cell / n, 0, 1)
+    if self._doorOpen ~= nil and self._doorOpen ~= open and not self._quiet then
+        Engine():PlayCue(open and "DoorOpen" or "DoorClose")
+    end
+    self._doorOpen = open
+end
+
+--- Kurier samt Klickfläche auf seinen Weg stellen: p 0 = in der Tür, 1 = am Warteplatz.
+function R:_PlaceCourier(p)
+    local from, to = CFG.courier_door, CFG.courier_foot
+    local scale = CFG.courier_door_scale + (1 - CFG.courier_door_scale) * p
+    local size = CFG.courier_size * scale
+    local x, y = from[1] + (to[1] - from[1]) * p, from[2] + (to[2] - from[2]) * p
+    local bob = CFG.courier_bob * math.abs(math.sin(math.pi * CFG.courier_steps * p))
+    self._courierP = p
+    self._courier:SetSize(size, size)
+    At(self._courier, self._figures, x - size / 2, y - bob + CFG.courier_foot_pad * scale - size)
+    local b = self._courierBtn
+    if b then
+        b:SetSize(size - 40 * scale, size - 10 * scale)
+        At(b, self._canvas, CFG.scene_x + x - size / 2 + 20 * scale, CFG.scene_y + y - size + 10 * scale)
+    end
+end
+
+--- Weg des Kuriers: Tür auf, hindurch, Tür zu. Ein laufender Weg wird ersetzt, der neue beginnt an der jetzigen Stelle.
+function R:MoveCourier(arrive)
+    local fx = Fx()
+    local old = self._courierMove
+    if old then old.dead = true end
+    local start = arrive and 0 or (self._courier:IsShown() and self._courierP or 0)
+    if arrive and old and self._courier:IsShown() then start = self._courierP end
+    local goal = arrive and 1 or 0
+    local reduced = fx.reduced
+    local walk = reduced and 0 or CFG.t_walk * math.abs(goal - start)
+    local total = reduced and CFG.t_door_reduced or CFG.t_door + walk + CFG.t_door_close
+    self:SetCourierCell(1, not arrive)
+    self:SetDoor(true)
+    if reduced then
+        self:_PlaceCourier(1)
+        self._courier:SetAlpha(1)
+        self._courier:SetShown(arrive)
+    else
+        self:_PlaceCourier(start)
+        if arrive and start == 0 then self._courier:SetAlpha(0) end
+        self._courier:Show()
+    end
+    self._courierMove = fx:Timeline(total, function(t)
+        if reduced then return end
+        local p = walk > 0 and math.max(0, math.min(1, (t - CFG.t_door) / walk)) or 1
+        R:_PlaceCourier(start + (goal - start) * p)
+        if arrive then
+            R._courier:SetAlpha(start > 0 and 1 or math.min(1, t / CFG.t_door))
+        else   -- in der Tür verschwindet er im Dunkeln
+            R._courier:SetAlpha(math.max(0, 1 - math.max(0, t - CFG.t_door - walk) / (CFG.t_door_close * 0.6)))
+        end
+        if t >= CFG.t_door + walk + (arrive and 0 or CFG.t_door_close * 0.6) and R._doorOpen then R:SetDoor(false) end
+    end, function()
+        R._courierMove = nil
+        R:SetDoor(false)
+        R._courier:SetAlpha(1)
+        R:_PlaceCourier(1)
+        R._courier:SetShown(arrive)
+        R:SetCourierCell(arrive and 2 or 1)
+    end)
+end
+
+--- Kurier ohne Bewegung zeigen oder wegnehmen (Betreten, Verlassen).
+function R:ResetCourier(waiting)
+    local quiet = self._quiet
+    self._quiet = true
+    if self._courierMove then self._courierMove.dead = true; self._courierMove = nil end
+    self:SetDoor(false)
+    self:_PlaceCourier(1)
+    self:SetCourierCell(waiting and 2 or 1)
+    self._courier:SetAlpha(1)
+    self._courier:SetShown(waiting == true)
+    self._quiet = quiet
 end
 
 function R:Say(text, force)
@@ -625,7 +719,17 @@ end
 -- ============================================================
 function R:ApplyStage(stage)
     self._bg:SetTexture(CFG.media.bg[stage] or CFG.media.bg[1])
+    self._door:SetTexture(CFG.media.door[stage] or CFG.media.door[1])
     self._stage = stage
+end
+
+--- Station zeigen: Bildstufe 1 oder 2, ungebaut blass.
+function R:ShowStation(i, tier, built)
+    local t = self._stations[i]
+    if t._tier ~= tier then t:SetTexture(R.StationTexture(i, tier)); t._tier = tier end
+    t:SetDesaturated(not built)
+    t:SetAlpha(built and 1 or 0.35)
+    t:Show()
 end
 
 function R:UpdateStations(view)
@@ -638,14 +742,8 @@ function R:UpdateStations(view)
         if not unlocked then
             t:Hide(); b:Hide()
         else
-            local tier = lvl >= D.TIER_LEVELS[2] and 2 or 1
-            if t._tier ~= tier then t:SetTexture(R.StationTexture(i, tier)); t._tier = tier end
-            if lvl > 0 then
-                t:SetDesaturated(false); t:SetAlpha(1)
-            else
-                t:SetDesaturated(true); t:SetAlpha(0.35)
-            end
-            t:Show(); b:Show()
+            self:ShowStation(i, lvl >= D.TIER_LEVELS[2] and 2 or 1, lvl > 0)
+            b:Show()
         end
     end
 end
@@ -1053,7 +1151,9 @@ function R:_StopEffects()
     if self._guard then self._guard:Cancel() end
     if self._toastGuard then self._toastGuard:Cancel() end
     if self._speechGuard then self._speechGuard:Cancel() end
+    self._quiet = true
     Fx():CancelAll()
+    self._quiet = false
     if self._forgeGlow then ArcadiaNexus.GameLoop.StopAnimation(self._light) end
     if self._flash then self._flash:SetAlpha(0) end
     if self._toast then self._toast:Hide() end
@@ -1076,7 +1176,7 @@ function R:EnterIdleState()
     local save = Settings():LoadSave()
     self:ApplyStage(type(save) == "table" and type(save.stage) == "number" and Data().STAGES[save.stage] and save.stage or 1)
     for i = 1, NST do self._stations[i]:Hide(); self._stationBtns[i]:Hide() end
-    self._courier:Hide(); self._courierBtn:Hide()
+    self:ResetCourier(false); self._courierBtn:Hide()
     self._rushTint:SetAlpha(0)
     self._rushBanner:Hide()
     self._forgeGlow:SetAlpha(0)
@@ -1104,7 +1204,7 @@ function R:OnStarted(view, away, isNew)
     self._lastLevels, self._rushOn = view.levels, view.rush
     self:ApplyStage(view.stage)
     self:UpdateStations(view)
-    self:OnCourier(view.courier and "arrive" or "leave", view)
+    self:ResetCourier(view.courier); self._courierBtn:SetShown(view.courier == true)
     self:Refresh(view)
     self:_StartGlow()
     self:RefreshControls()
@@ -1142,7 +1242,7 @@ function R:OnTick(view)
     self._shiftNote = nil   -- Schicht in der offenen Schmiede geschlossen: Hinweis läuft schon
     self._lastLevels = view.levels
     self._rushOn = view.rush
-    if view.courier then
+    if view.courier and not self._courierMove then
         self._courierWave = not self._courierWave
         self:SetCourierCell(self._courierWave and 2 or 1)
     end
@@ -1252,11 +1352,12 @@ end
 function R:OnCourier(ev, view)
     if self.state ~= "PLAYING" then return end
     if ev == "arrive" then
-        self._courier:Show(); self._courierBtn:Show()
-        self:SetCourierCell(2)
+        self._courierBtn:Show()   -- annehmen geht sofort, auch auf dem Weg
+        self:MoveCourier(true)
         if Settings():Get("speech") then self:Toast(Loc().courier_say, false) end
     else
-        self._courier:Hide(); self._courierBtn:Hide()
+        self._courierBtn:Hide()
+        self:MoveCourier(false)
         if GameTooltip:GetOwner() == self._courierBtn then GameTooltip:Hide() end
     end
 end
@@ -1265,7 +1366,8 @@ function R:OnRush(on, view)
     if self.state ~= "PLAYING" then return end
     self._rushOn = on
     if on then
-        self._courier:Hide(); self._courierBtn:Hide()
+        self._courierBtn:Hide()
+        self:MoveCourier(false)
         self:Say(Loc().speech_rush, true)
     end
     self:Refresh(view)

@@ -27,6 +27,7 @@ local P = ArcadiaNexus.Persistence
 local function GetDB()
     return P:GetGameSettings(DB_KEY)
 end
+function S:GetDB() return GetDB() end
 
 function S:Get(key)
     local E = ArcadiaNexus.AD_Engine
@@ -110,6 +111,35 @@ function S:SaveProgress(state, slot)
     local save = ArcadiaNexus.AD_Logic:Snapshot(state)
     if save then self:SaveSlot(slot, save) end
 end
+
+-- ── Stände aus 1.3.0 (version = 2) ────────────────────────────
+local function Count(n) return type(n) == "number" and n >= 0 and n < math.huge and n == math.floor(n) end
+
+--- Abschlussergebnis eines Durchgangs nach alten Regeln, sonst nil. Ändert nichts am Stand.
+--- Der Beleg des Laufs setzt die Untergrenze, damit schon gebuchte Zwischenstände nie zurückfallen.
+function S:LegacyResult(slot)
+    local save, LR = self:LoadSlot(slot), ArcadiaNexus.LocalResults
+    if type(save) ~= "table" or save.version ~= 2 or type(save.state) ~= "table" then return nil end
+    local s, id = save.state, save.runId
+    if not LR:GetSerial(DB_KEY, id) or s.runId ~= id or not ArcadiaNexus.AD_Logic.DIFFICULTY_DEFS[s.difficulty] then return nil end
+    local receipt = LR:GetReceipt(id)
+    if not receipt and not LR:CanBook(DB_KEY, id) then return nil end
+    if not (Count(s.score) and Count(s.clearedWave) and Count(s.totalWavesCleared) and Count(s.totalKillsAllWaves)) then return nil end
+    receipt = receipt or {}
+    local function Value(own, booked)
+        if receipt.closed then return booked end
+        return math.max(own, booked or 0)
+    end
+    local cleared = Value(s.clearedWave, receipt.clearedWave)
+    return { gameId = DB_KEY, difficulty = s.difficulty, runId = id, ruleVersion = 2, score = Value(s.score, receipt.score),
+        result = cleared >= 30 and "WIN" or "LOSS", closed = true,
+        stats = { clearedWave = cleared, wavesCleared = Value(s.totalWavesCleared, receipt.wavesCleared),
+            enemiesKilled = Value(s.totalKillsAllWaves, receipt.enemiesKilled) } }
+end
+
+--- Kann der Stand weitergespielt werden? Alles andere bleibt liegen, bis der Spieler es löscht.
+function S:CanContinue(save) return ArcadiaNexus.AD_Logic:Restore(save) ~= nil end
+
 function S:ClearProgress(slot) self:DeleteSlot(slot) end
 
 -- Failed bookings are not playable saves; pinned by LocalResults.Prune.

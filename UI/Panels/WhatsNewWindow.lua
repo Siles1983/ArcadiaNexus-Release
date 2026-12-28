@@ -10,7 +10,8 @@ local ArcadiaNexus = _G.ArcadiaNexus
 
     Regel E-SB6 (automatisch, WN.OnHubShown aus MainFrame OnShow nach dem Tourstart):
         - höchstens einmal je Sitzung, nur beim Öffnen des Hubs (nie beim Reiterwechsel)
-        - nur wenn changelog.md einen Eintrag für die TOC-Version hat und das Häkchen für sie nicht gesetzt ist
+        - nur wenn changelog.md einen Eintrag für die TOC-Version hat und das Häkchen für die gezeigte
+          Version nicht gesetzt ist (Zwischenupdate ohne Höhepunkte: gezeigt wird die Version davor)
         - nicht im Kampf, nicht während der Tour: dann zählt das Öffnen nicht, das Fenster kommt beim nächsten Öffnen
     Von Hand (Kompendium → Changelog → „Was gibt's Neues?“) immer, ohne die Sitzungsregel zu berühren.
     Häkchen speichert die Version in ClientSettingsStore `whatsNewSeenVersion` (accountweit), Abwählen löscht sie;
@@ -23,6 +24,7 @@ local ArcadiaNexus = _G.ArcadiaNexus
     Exportiert (ArcadiaNexus.UI.WhatsNew):
         WN.GetCurrentVersion() → string|nil
         WN.GetEntry(version)   → Eintrag aus ChangelogData oder nil
+        WN.GetDisplayEntry(version) → Eintrag, den das Fenster zeigt (Zwischenupdate: letzte Version mit Höhepunkten)
         WN.ShouldAutoShow()    → bool, grund ("session"|"noentry"|"seen"|"combat"|"tour"|nil)
         WN.OnHubShown()
         WN.Show(version?)      → Fenster für version (Standard: TOC-Version, sonst neueste); false ohne Daten/Hub
@@ -68,6 +70,18 @@ function WN.GetEntry(version)
     return nil
 end
 
+--- Eintrag für das Fenster. Ein Zwischenupdate ohne neue Spiele und Höhepunkte zeigt die der letzten Version
+--- davor, die welche hat; auch das Häkchen gilt dann für jene Version. ChangelogData: neueste zuerst.
+function WN.GetDisplayEntry(version)
+    if not WN.GetEntry(version) then return nil end
+    local reached = false
+    for _, e in ipairs(A.ChangelogData) do
+        reached = reached or e.version == version
+        if reached and (e.newGames or e.highlights) then return e end
+    end
+    return nil
+end
+
 local function IsSeen(version)
     local CS = Store()
     return CS ~= nil and CS.GetString(SEEN_KEY) == version
@@ -75,9 +89,9 @@ end
 
 function WN.ShouldAutoShow()
     if WN._shownThisSession then return false, "session" end
-    local v = WN.GetCurrentVersion()
-    if not WN.GetEntry(v) then return false, "noentry" end
-    if IsSeen(v) then return false, "seen" end
+    local entry = WN.GetDisplayEntry(WN.GetCurrentVersion())
+    if not entry then return false, "noentry" end
+    if IsSeen(entry.version) then return false, "seen" end
     if InCombatLockdown and InCombatLockdown() then return false, "combat" end
     local GT = A.GuideTour
     if GT and GT._active then return false, "tour" end
@@ -280,7 +294,8 @@ end
 function WN.Show(version)
     local main = UI.GetF and UI.GetF().main
     if not main or not main:IsVisible() then return false end
-    local entry = WN.GetEntry(version or WN.GetCurrentVersion()) or (A.ChangelogData or {})[1]
+    local newest = (A.ChangelogData or {})[1]
+    local entry = WN.GetDisplayEntry(version or WN.GetCurrentVersion()) or (newest and WN.GetDisplayEntry(newest.version))
     if not entry then return false end
     if not WN._frame then WN._frame = Build(main) end
     local cover = WN._frame

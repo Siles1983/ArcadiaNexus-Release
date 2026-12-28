@@ -14,6 +14,7 @@ S.Defaults = {
     ball            = "random",     -- "blue"|"green"|"red"|"violett"|"yellow"|"random"
     chips           = 100,
     bet             = 25,
+    repeatBet       = true,         -- letzten Einsatz zu Beginn der Runde gleich wieder setzen
     soundEnabled    = true,
     soundOnReveal   = true,
     soundOnShuffle  = true,
@@ -59,25 +60,34 @@ function S:GetAll()
     return r
 end
 
-S.MAX_SLOTS=1
---- Roadmap 1.25 (R2): nur noch ein Slot. Spielstände in höheren Slots fallen weg, außer dort wartet ein
---- ungebuchtes Ergebnis (RESULT_PENDING) – das bleibt liegen, damit kein Ergebnis verloren geht.
-function S:TrimSlots()
-    local db=GetDB(); if type(db.slots)~="table" then return end
-    for i=S.MAX_SLOTS+1,3 do
-        local save=db.slots[i]
-        if save~=nil and not (type(save)=="table" and save.phase=="RESULT_PENDING") then db.slots[i]=nil end
-    end
-end
---- Spielstand-Tabelle sicherstellen. Die frühere Umstellung alter chips-Felder (1.2.x) ist entfernt (Altformate Stufe A).
+-- Ein Konto je Schwierigkeit: db.slots.easy, .normal, .hard (docs/GDD/ShellGame/04_KONZEPT_Konten.md §1).
+-- Der Name `slots` bleibt, weil LocalResults:Prune dort die noch gebrauchten Belege findet.
+S.MAX_SLOTS=3
+local function IsAccount(slot) return ArcadiaNexus.SHG_Logic:IsDifficulty(slot) end
+
+--- Konten sicherstellen. Stände aus 1.3.0 (slots[1], selten 2 und 3) wandern in das Konto ihrer Schwierigkeit. Ist es belegt
+--- oder der Stand nicht lesbar, bleibt er liegen; später frei gewordene Konten nehmen ihn dann auf. Beliebig oft wiederholbar.
 function S:EnsureSlots()
     local db=GetDB(); if type(db.slots)~="table" then db.slots={} end
+    local slots,Logic=db.slots,ArcadiaNexus.SHG_Logic
+    for i=1,3 do
+        local save=slots[i]
+        if save~=nil and Logic:ValidateSave(save) and save.phase~="GAMEOVER" and slots[save.difficulty]==nil then
+            slots[save.difficulty],slots[i]=save,nil
+        end
+    end
 end
-function S:LoadSlot(slot) self:EnsureSlots(); self:TrimSlots(); return GetDB().slots[slot] end
+function S:LoadSlot(slot) self:EnsureSlots(); return GetDB().slots[slot] end
 function S:SaveSlot(slot,save)
-    if not ArcadiaNexus.SHG_Logic:IsUnits(slot) or slot<1 or slot>S.MAX_SLOTS then return false end
+    if not IsAccount(slot) then return false end
     local db=GetDB(); db.slots=db.slots or {}; db.slots[slot]=save
-    save.timestamp=time and time() or 0; return true -- Datum im Slot-Menü (Audit 1.3.0, N-034)
+    save.timestamp=time and time() or 0; return true -- Zeitpunkt des Speicherns
+end
+--- Nach der Pleite ist der Tisch zu Ende: Das Konto ist frei, das Ergebnis schon gebucht (PLAN_REMASTER_9, A2).
+function S:FreeSlot(slot,runId) ArcadiaNexus.LocalResults:FreeSlot(GetDB(),"slots",slot,runId) end
+--- Pleite Tische aus 1.3.0 aufräumen.
+function S:CleanSlots()
+    ArcadiaNexus.LocalResults:FreeFinished("SHELLGAME",GetDB(),"slots",function(save) return save.phase=="GAMEOVER" end)
 end
 function S:DeleteSlot(slot)
     local E=ArcadiaNexus.SHG_Engine

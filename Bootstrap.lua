@@ -1,7 +1,7 @@
 --[[
     Arcadia Nexus
     Bootstrap.lua
-    Version: 1.3.0
+    Version: 1.3.1
 ]]
 
 local ADDON_NAME = ...
@@ -58,6 +58,9 @@ local STARTUP = {
     { name = "CharacterStore",       method = "NoteCurrent", static = true },
     { name = "ChallengeManager",     method = "Init" },
     { name = "GameResultProcessor",  method = "Init" },
+    -- Sammlungen nach der Buchung: der Empfänger für GAME_RESULT muss hinter dem GameResultProcessor stehen.
+    { name = "CollectionManager",    method = "Init" },
+    { name = "MailManager",          method = "Init" },
     { name = "Match",                method = "Init", static = true },
 }
 
@@ -231,6 +234,38 @@ function ArcadiaNexus.RegisterAchievements(groups)
     if late and #groups > 0 and ArcadiaNexus.Engine and ArcadiaNexus.Engine.Emit then
         ArcadiaNexus.Engine:Emit("ACHIEVEMENTS_REGISTERED", groups)
     end
+end
+
+-- ==========================================
+-- Sammlungen
+-- ==========================================
+-- Trophäen eines Spiels: Games/MyGame/Trophies.lua
+--     ArcadiaNexus.RegisterTrophies("MYGAME", { { id, nr, rarity, art, need, ... } })
+-- Felder und Bedingungen: Kopf von Core/CollectionManager.lua. Externe Addons nach ArcadiaNexus.RegisterGame().
+-- ==========================================
+
+function ArcadiaNexus.RegisterTrophies(groupId, trophies)
+    if ArcadiaNexus.CollectionManager then
+        return ArcadiaNexus.CollectionManager:Register(groupId, trophies)
+    end
+    GH_LogError("Bootstrap", "RegisterTrophies: CollectionManager nicht geladen.")
+    return 0
+end
+
+-- ==========================================
+-- Arcadia-Postfach
+-- ==========================================
+-- Absender mit seinen Briefen: Games/MyGame/Letters.lua
+--     ArcadiaNexus.RegisterMailSender({ id, name_en, games, avatars, idleDays, stepDays, letters = { … } })
+-- Felder und Regeln: Kopf von Core/MailManager.lua.
+-- ==========================================
+
+function ArcadiaNexus.RegisterMailSender(sender)
+    if ArcadiaNexus.MailManager then
+        return ArcadiaNexus.MailManager:RegisterSender(sender)
+    end
+    GH_LogError("Bootstrap", "RegisterMailSender: MailManager nicht geladen.")
+    return 0
 end
 
 -- ==========================================

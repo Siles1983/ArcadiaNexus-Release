@@ -27,7 +27,7 @@ local CFG = {
 
 local ASSETS = "Interface\\AddOns\\ArcadiaNexus\\Games\\GoblinBlast\\assets\\"
 local WHITE  = "Interface\\Buttons\\WHITE8X8"
-local HEART  = "|TInterface\\AddOns\\ArcadiaNexus\\Shared\\Lives\\heart.tga:14:16|t"
+local HEART  = "|TInterface\\AddOns\\ArcadiaNexus\\Shared\\Lives\\an_heart:18:18|t"
 local STAR   = "|A:auctionhouse-icon-favorite:16:16|a"
 -- Knoten auf dem Gang der Kartenseiten (Anteile von Breite und Höhe), berechnet von docs/GDD/GoblinBlast/bau_kartenvorlagen.py.
 -- Die Seiten 2 und 4 sind gespiegelt gemalt.

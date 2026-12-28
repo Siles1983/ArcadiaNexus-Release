@@ -33,7 +33,7 @@ ArcadiaNexus.RegisterAchievements({
     {
         id="AR_QUICK", gameId="ARCADIAROWS", category="DENKSPIELE",
         title_de="Blitzverbindung", title_en="Lightning Connect",
-        desc_de="Gewinne in wenigen Zügen.", desc_en="Win in few moves.",
+        desc_de="Gewinne in wenigen Zügen, beide Seiten zusammen.", desc_en="Win in few moves, both sides combined.",
         icon="Interface\\Icons\\Spell_Holy_SealOfSacrifice",
         condition = function(data, db)
             if data.gameId ~= "ARCADIAROWS" or data.result ~= "WIN" then return 0 end
@@ -79,6 +79,11 @@ ArcadiaNexus.RegisterAchievements({
         desc_de="Löse Stellungen in Arcadia Rows.", desc_en="Solve Arcadia Rows puzzles.",
         icon="Interface\\Icons\\INV_Misc_Note_01",
         condition = function(data, db)
+            -- Beim Einloggen zählen schon gelöste Stellungen (bis 1.3.0 wurde der Erfolg nie vergeben).
+            if data._retroactive then
+                local settings = ArcadiaNexus.AR_Settings
+                return settings and settings:GetPuzzlesSolved() or 0
+            end
             if data.gameId ~= "ARCADIAROWS" then return 0 end
             -- Nur Stellung: Partie setzt recordPlayed=true, MATCH lässt es weg.
             -- Sonst zählt ein späteres Partie-GAME_RESULT denselben Leaderboard-Zähler
@@ -129,6 +134,44 @@ ArcadiaNexus.RegisterAchievements({
             { id="AR_POP_BRONZE", tierName="Bronze", target=1,  xp=20, desc_de="Ein Pop-out-Sieg.",   desc_en="Win once with pop-out." },
             { id="AR_POP_SILBER", tierName="Silber", target=10, xp=35, desc_de="10 Pop-out-Siege.", desc_en="Win 10 games with pop-out." },
             { id="AR_POP_GOLD",   tierName="Gold",   target=25, xp=55, desc_de="25 Pop-out-Siege.", desc_en="Win 25 games with pop-out." },
+        },
+    },
+
+    {
+        id = "AR_MP", gameId = "ARCADIAROWS", category = "DENKSPIELE",
+        title_de = "Reihe gegen Reihe", title_en = "Row Versus Row",
+        desc_de = "Gewinne Mehrspieler-Partien.",
+        desc_en = "Win multiplayer games.",
+        icon = "Interface\\Icons\\Achievement_PVP_O_H",
+        condition = function(data, db)
+            if data.gameId ~= "ARCADIAROWS" or data.result ~= "WIN" or (data.stats and data.stats.vsHuman or 0) < 1 then return 0 end
+            local prog = db.achievements and db.achievements.progress and db.achievements.progress.AR_MP
+            return (prog and prog.current or 0) + 1
+        end,
+        tiers = {
+            { id = "AR_MP_BRONZE", tierName = "Bronze", target = 1, xp = 20,
+              desc_de = "1 Mehrspieler-Sieg.", desc_en = "Win 1 multiplayer game." },
+            { id = "AR_MP_SILBER", tierName = "Silber", target = 5, xp = 40,
+              desc_de = "5 Mehrspieler-Siege.", desc_en = "Win 5 multiplayer games." },
+            { id = "AR_MP_GOLD", tierName = "Gold", target = 15, xp = 70,
+              desc_de = "15 Mehrspieler-Siege!", desc_en = "Win 15 multiplayer games!" },
+        },
+    },
+
+    {
+        id = "AR_FULL", gameId = "ARCADIAROWS", category = "DENKSPIELE",
+        hidden = true,
+        title_de = "Bis kein Stein mehr passt", title_en = "Not One More Piece",
+        desc_de = "Spiele unentschieden.",
+        desc_en = "Finish a game in a draw.",
+        icon = "Interface\\Icons\\INV_Crate_01",
+        condition = function(data)
+            if data.gameId ~= "ARCADIAROWS" or data.result ~= "DRAW" then return 0 end
+            return 1
+        end,
+        tiers = {
+            { id = "AR_FULL_GOLD", tierName = "Gold", target = 1, xp = 25,
+              desc_de = "Spiele unentschieden.", desc_en = "Finish a game in a draw." },
         },
     },
 })

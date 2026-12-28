@@ -47,4 +47,25 @@ ArcadiaNexus.RegisterAchievements({
             { id="AP_EFFICIENT_GOLD",   tierName="Gold",   target=3, xp=65, desc_de="Max. 1,4x Versuche!", desc_en="At most 1.4x attempts!" },
         },
     },
+
+    {
+        id = "AP_MP", gameId = "ARCADIAPAIRS", category = "KARTEN",
+        title_de = "Das bessere Gedächtnis", title_en = "The Better Memory",
+        desc_de = "Gewinne Mehrspieler-Partien.",
+        desc_en = "Win multiplayer games.",
+        icon = "Interface\\Icons\\Achievement_PVP_O_H",
+        condition = function(data, db)
+            if data.gameId ~= "ARCADIAPAIRS" or data.result ~= "WIN" or (data.stats and data.stats.vsHuman or 0) < 1 then return 0 end
+            local prog = db.achievements and db.achievements.progress and db.achievements.progress.AP_MP
+            return (prog and prog.current or 0) + 1
+        end,
+        tiers = {
+            { id = "AP_MP_BRONZE", tierName = "Bronze", target = 1, xp = 20,
+              desc_de = "1 Mehrspieler-Sieg.", desc_en = "Win 1 multiplayer game." },
+            { id = "AP_MP_SILBER", tierName = "Silber", target = 5, xp = 40,
+              desc_de = "5 Mehrspieler-Siege.", desc_en = "Win 5 multiplayer games." },
+            { id = "AP_MP_GOLD", tierName = "Gold", target = 15, xp = 70,
+              desc_de = "15 Mehrspieler-Siege!", desc_en = "Win 15 multiplayer games!" },
+        },
+    },
 })

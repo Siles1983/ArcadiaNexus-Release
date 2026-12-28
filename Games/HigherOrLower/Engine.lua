@@ -12,7 +12,10 @@ local function Sound(key)
     if S:Get("soundEnabled") and S:Get(options[key]) then PlaySound(({flip=774,correct=888,wrong=847,cashout=878})[key],"SFX") end
 end
 function E:_Snapshot()
-    if self.gameState then A.HOL_Settings:SaveSlot(self.activeSlot,A.HOL_Logic:Copy(self.gameState)) end
+    local gs=self.gameState
+    if not gs then return end
+    if gs.phase=="GAMEOVER" then A.HOL_Settings:FreeSlot(self.activeSlot,gs.runId)
+    else A.HOL_Settings:SaveSlot(self.activeSlot,A.HOL_Logic:Copy(gs)) end
 end
 function E:_SetState(state)
     self.state=state; if self.gameState then self.gameState.phase=state end
@@ -42,7 +45,7 @@ end
 function E:StartGame(config)
     if self.gameState then return false end
     config=type(config)=="table" and config or {}; local S=A.HOL_Settings
-    S:EnsureSlots()
+    S:EnsureSlots(); S:CleanSlots()
     local slot=config.slot or 1; local mode=config.mode or "new"
     if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>A.HOL_Settings.MAX_SLOTS or (mode~="new" and mode~="continue") then return false end
     local save=S:LoadSlot(slot); local gs
@@ -83,6 +86,14 @@ function E:SaveAndPause()
     self.state="IDLE"; Render("OnGameStopped"); return true
 end
 function E:StopGame() return self:SaveAndPause() end
+--- „Neu starten“ nach der Pleite: neuer Tisch mit Startkapital, sofort. Gebucht ist die letzte Runde längst.
+function E:RestartTable()
+    local gs=self.gameState
+    if not gs or gs.phase~="GAMEOVER" then return false end
+    local slot=self.activeSlot
+    self:SaveAndPause()
+    return self:StartGame({slot=slot,overwrite=true})
+end
 function E:AdjustBet(delta)
     if not self.gameState or not A.HOL_Logic:AdjustBet(self.gameState,delta) then return false end
     self:_Snapshot(); Render("RestoreBoard",self.gameState); return true

@@ -30,11 +30,6 @@ ArcadiaNexus.RegisterLocale("CHESS", "deDE", {
     btn_new_game    = "Neues Spiel",
     btn_start       = "Spiel starten",
 
-    -- Spielstand (Slot-Menü, Roadmap 1.25)
-    menu_title      = "Azeroth Gambit",
-    slot_info       = "Zug %d · %s",
-    slot_turn_ai    = "KI am Zug",
-    slot_invalid    = "Ungültiger Spielstand",
 
     -- Schild und Kopfzeile (Renderer)
     status_move          = "Zug %d",
@@ -131,11 +126,6 @@ ArcadiaNexus.RegisterLocale("CHESS", "enUS", {
     btn_new_game    = "New Game",
     btn_start       = "Start Game",
 
-    -- Save slot (slot menu, roadmap 1.25)
-    menu_title      = "Azeroth Gambit",
-    slot_info       = "Move %d · %s",
-    slot_turn_ai    = "AI to move",
-    slot_invalid    = "Invalid save",
 
     -- Sign and header (Renderer)
     status_move          = "Move %d",

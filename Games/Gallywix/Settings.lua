@@ -45,6 +45,22 @@ function S:SaveSlot(slot,save)
     local db=A.Persistence:GetGameSettings("GALLYWIX"); db.slots=db.slots or {}
     db.slots[slot]=A.GWX_GameLogic.Copy(save); return true
 end
+--- Beendete Partie: Slot freigeben und buchen (LR:BookFinished). Eine Testpartie (unranked) wird nur freigegeben.
+function S:BookFinished(slot,data)
+    return A.LocalResults:BookFinished(A.Persistence:GetGameSettings("GALLYWIX"),"slots",slot,data)
+end
+function S:FreeSlot(slot,runId)
+    A.LocalResults:FreeSlot(A.Persistence:GetGameSettings("GALLYWIX"),"slots",slot,runId)
+end
+--- Offene Ergebnisse nachbuchen, beendete Altstände aufräumen.
+function S:CleanSlots()
+    local LR,db=A.LocalResults,A.Persistence:GetGameSettings("GALLYWIX")
+    LR:RetryFinished(db)
+    for slot,save in pairs(type(db.slots)=="table" and db.slots or {}) do
+        -- emitted: gebucht oder Testpartie ohne Wertung; ein Beleg allein heißt ebenfalls gebucht.
+        if type(save)=="table" and save.finished and (save.emitted or LR:GetReceipt(save.runId)) then db.slots[slot]=nil end
+    end
+end
 function S:LoadSlot(slot)
     local db=A.Persistence:GetGameSettings("GALLYWIX")
     return db.slots and A.GWX_GameLogic.Copy(db.slots[slot])

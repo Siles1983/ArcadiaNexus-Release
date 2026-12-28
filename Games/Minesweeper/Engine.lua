@@ -20,8 +20,9 @@ function E:GetElapsedMs()
     return math.min(2147483647,math.floor(self.activeGame.elapsedMs+
         (self._startedAt and math.max(0,GetTime()-self._startedAt)*1000 or 0)+0.00001))
 end
+--- Eine beendete Runde wird nicht mehr gespeichert, ihr Slot ist frei (PLAN_REMASTER_9, A1).
 function E:_Snapshot()
-    if not self.activeGame then return true end
+    if not self.activeGame or self.activeGame.board.phase~="PLAYING" then return true end
     return A.MS_Settings:SaveSlot(self.activeSlot,self.activeGame:Snapshot(self:GetElapsedMs()))
 end
 function E:_StartClock(start)
@@ -73,7 +74,12 @@ function E:StartGame(config)
     local slot,mode=config.slot or 1,config.mode or "new"
     if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>S.MAX_SLOTS
         or (mode~="new" and mode~="continue") then return false end
+    S:CleanSlots()
     local save=S:LoadSlot(slot)
+    -- Ein offenes Ergebnis wird vor dem Überschreiben gebucht oder als offen gesichert.
+    if mode=="new" and config.overwrite and self:CanContinueSave(save) and save.resultPending then
+        self:StartGame({slot=slot,mode="continue"}); self:SaveAndPause(); save=S:LoadSlot(slot)
+    end
     local game=A.MS_Game:New()
     if mode=="continue" then
         if not self:CanContinueSave(save) or not game:Load(save) then return false end
@@ -101,7 +107,7 @@ function E:_Result()
     local state=game:GetBoardState()
     local data={gameId="MINESWEEPER",difficulty=state.difficulty,runId=game.runId,
         result=state.phase=="WON" and "WIN" or "LOSS",score=state.score,elapsedMs=game.elapsedMs}
-    A.Engine:Emit("GAME_RESULT",data)
+    A.MS_Settings:BookFinished(self.activeSlot,data)
     if not data.processed then
         game.resultPending=true
         self.state="RESULT_PENDING"

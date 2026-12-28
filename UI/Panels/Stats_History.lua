@@ -92,26 +92,27 @@ local function MarkSwitch(btn, active)
     btn:SetNormalFontObject(active and "GameFontHighlight" or "GameFontNormal")
 end
 
---- Ansicht des Profil-Reiters: "overview" (2×2-Raster) oder "history". Nur im Speicher.
+--- Ansicht des Profil-Reiters: "overview" (2×2-Raster), "history" oder "mail" (Stats_Mail.lua). Nur im Speicher.
 function Stats:SetView(view)
     if not self._historyView then return end
     local history = view == "history"
+    local mail = view == "mail" and self._mailView ~= nil and UI.MailVisible()
     -- „Verlauf löschen?“ gilt nur dieser Ansicht und schließt mit ihr (Audit 1.3.0, N-025)
     if not history and self._clearAsked then
         self._clearAsked = nil
         local dialog = HubSettings._confirmDialog
         if dialog then dialog:Hide() end
     end
-    self._view = history and "history" or "overview"
-    if history then
-        self._grid:Hide()
-        self._historyView:Show()
-        self:_RefreshHistory()
-    else
-        self._historyView:Hide()
-        self._grid:Show()
+    self._view = history and "history" or mail and "mail" or "overview"
+    self._grid:SetShown(self._view == "overview")
+    self._historyView:SetShown(history)
+    if history then self:_RefreshHistory() end
+    if self._mailView then
+        self._mailView:SetShown(mail)
+        if mail then self:_ShowMail() end
+        MarkSwitch(self._viewMailBtn, mail)
     end
-    MarkSwitch(self._viewOverviewBtn, not history)
+    MarkSwitch(self._viewOverviewBtn, self._view == "overview")
     MarkSwitch(self._viewHistoryBtn, history)
 end
 

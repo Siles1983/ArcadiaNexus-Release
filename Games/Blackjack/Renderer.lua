@@ -337,11 +337,15 @@ function R:_CreateControls()
     toggle:SetPoint("BOTTOM", bar.frame, "BOTTOM", bar.segX[2], bar.y.button)
     toggle:SetScript("OnClick", function()
         local E = Engine()
-        if R.state == "SLOT_MENU" then R:EnterIdleState()
-        elseif E.state == "IDLE" then R:ShowSlots()
-        else E:StopGame() end
+        if E.state == "IDLE" then R._controls:Start() else E:StopGame() end
     end)
     self._toggleBtn = toggle
+    self._controls = UI.CreateResumeControls({
+        bar = bar, main = toggle, width = CFG.toggle.w, height = CFG.toggle.h, popupParent = self.canvas, startLabel = L("btn_start"),
+        canContinue = function() return Engine():CanContinueSave(S:LoadSlot(1)) end,
+        resume = function() Engine():StartGame({ mode = "continue" }) end,
+        startNew = function() Engine():StartGame({ overwrite = true }) end,
+    })
 end
 
 -- ── Karten und Schilder ───────────────────────────────────────
@@ -649,7 +653,7 @@ function R:OnGameStarted()
     self._logo:Hide()
     self.shoe:Show(); self.shoeShadow:Show()
     self.hud:Show()
-    self._toggleBtn:SetLabel(L("btn_exit"))
+    self._controls:Running()
     self._aiDD:RefreshDisplay()
 end
 
@@ -661,7 +665,6 @@ function R:OnNewRound()
 end
 
 function R:RestoreBoard(gs)
-    if self._slotMenu then self._slotMenu:Hide() end
     self.state = gs.phase
     self:OnStateChanged(gs.phase)
     self:UpdateBoard(gs)
@@ -675,7 +678,6 @@ function R:EnterIdleState()
     ArcadiaNexus.GameLoop.StopAnimation(self.betField)
     self:_SetMood("shuffle")
     self.glow:Hide()
-    if self._slotMenu then self._slotMenu:Hide() end
     ArcadiaNexus.UI.HideResultDialog(self.field)
     for area, frames in pairs(self.cardFrames) do
         for _, f in ipairs(frames) do self._cardPool:Release(f) end
@@ -688,32 +690,7 @@ function R:EnterIdleState()
     self.shoe:Hide(); self.shoeShadow:Hide()             -- dort liegt das Logo
     self._logo:Show()
     self._aiDD:SetEnabled(true)
-    self._toggleBtn:SetLabel(L("btn_start"))
-end
-
-function R:ShowSlots()
-    self:EnterIdleState()
-    self._logo:Hide()
-    self.state="SLOT_MENU"
-    self._toggleBtn:SetLabel(L("btn_exit"))
-    local S,A=ArcadiaNexus.BJ_Settings,ArcadiaNexus
-    local loc=A.GetLocaleTable("BLACKJACK")
-    -- Einmal bauen, danach nur zeigen (Show frischt auf); vorher entstand bei jedem Öffnen ein neuer Frame-Baum
-    -- (PLAN_AUDIT_2026-11-22, G-31).
-    if not self._slotMenu then self._slotMenu= A.UI.CreateSaveSlotMenu({
-        parent=self.canvas,maxSlots=S.MAX_SLOTS,L=loc,
-        loadSlot=function(slot) return S:LoadSlot(slot) end,
-        deleteSlot=function(slot) S:DeleteSlot(slot) end,
-        canContinue=function(save) return A.BJ_Engine:CanContinueSave(save) end,
-        formatInfo=function(save)
-            if not A.BJ_Logic:ValidateSave(save) then return loc.slot_invalid end
-            return A.Format.HalfUnits(save.chips2).." "..loc.lbl_gold.." · "..loc["state_"..string.lower(save.phase)]
-        end,
-        isPaused=function(save) return save.phase~="GAMEOVER" end,
-        onNewGame=function(slot) A.BJ_Engine:StartGame({slot=slot,overwrite=true}) end,
-        onContinue=function(slot) A.BJ_Engine:StartGame({slot=slot,mode="continue"}) end,
-    }) end
-    self._slotMenu:Show()
+    self._controls:Idle()
 end
 
 -- ── Round Result Overlay ──────────────────────────────────────
@@ -734,7 +711,7 @@ function R:ShowRoundResult(gs,results,bankrupt)
     local buttons
     if bankrupt then
         buttons=UI.ResultDialogButtons.Bankrupt(loc,
-            function() ArcadiaNexus.BJ_Engine:SaveAndPause(); R:ShowSlots() end,
+            function() ArcadiaNexus.BJ_Engine:RestartTable() end,
             function() ArcadiaNexus.BJ_Engine:SaveAndPause() end)
     else
         buttons=UI.ResultDialogButtons.Round(loc,

@@ -17,7 +17,7 @@ Logic.DIFFICULTY = {
         swapDuration = 0.45,
         swapPause    = 0.20,
         fakes        = 0,
-        payout       = 1.0,
+        payout       = 0.6,
         scoreFactor  = 1.0,
     },
     normal = {
@@ -26,7 +26,7 @@ Logic.DIFFICULTY = {
         swapDuration = 0.28,
         swapPause    = 0.12,
         fakes        = 0,
-        payout       = 1.5,
+        payout       = 1.0,
         scoreFactor  = 1.5,
     },
     hard = {
@@ -35,10 +35,73 @@ Logic.DIFFICULTY = {
         swapDuration = 0.18,
         swapPause    = 0.06,
         fakes        = 4,
-        payout       = 2.0,
+        payout       = 1.5,
         scoreFactor  = 2.0,
     },
 }
+
+-- ── Auszahlung und Tischlimit (docs/GDD/ShellGame/04_KONZEPT_Konten.md) ──
+-- gs.rule 3: Auszahlung aus DIFFICULTY. Fehlt rule (Stände aus 1.3.0) oder ist sie 2, gilt die alte Auszahlung;
+-- so wird eine dort entschiedene Runde noch nach alter Regel gebucht.
+Logic.RULE       = 3
+Logic.OLD_PAYOUT = { easy = 1.0, normal = 1.5, hard = 2.0 }
+Logic.MIN_BET2   = 50   -- 25 Chips, zugleich die Schrittweite der Einsätze
+
+function Logic:IsRule(rule) return rule == nil or rule == 2 or rule == self.RULE end
+
+--- Rückzahlung eines Treffers in halben Chips, Einsatz eingeschlossen. Bei 25er-Schritten immer ganzzahlig.
+function Logic:WinReturn2(bet2, difficulty, rule)
+    local payout = rule == self.RULE and self.DIFFICULTY[difficulty].payout or self.OLD_PAYOUT[difficulty]
+    return bet2 + math.floor(bet2 * payout + 0.5)
+end
+
+--- Tischlimit: 25 % des Kapitals, abgerundet auf 25er-Schritte, mindestens 25.
+function Logic:Limit2(chips2)
+    return math.max(self.MIN_BET2, math.floor(chips2 / (4 * self.MIN_BET2)) * self.MIN_BET2)
+end
+
+--- Einsatz der Knöpfe „Letzter Einsatz“, „Hälfte“ (halbes Tischlimit) und „Maximum“; nil ohne letzten Einsatz.
+function Logic:PresetBet2(gs, kind)
+    local limit = self:Limit2(gs.chips2)
+    if kind == "max" then return limit end
+    if kind == "half" then return math.max(self.MIN_BET2, math.floor(limit / (2 * self.MIN_BET2)) * self.MIN_BET2) end
+    return kind == "last" and gs.lastBet2 and math.min(gs.lastBet2, limit) or nil
+end
+
+--- Werte der vier Chipstapel in ganzen Chips. Der erste bleibt 25, die anderen wachsen mit dem Tischlimit.
+local CHIP_STEPS = { 1, 2.5, 5 }
+function Logic:ChipValues(chips2)
+    local limit, ladder = self:Limit2(chips2) / 2, { 50 }
+    local base = 100
+    while true do
+        for _, step in ipairs(CHIP_STEPS) do
+            local value = base * step
+            if value > limit and #ladder >= 3 then
+                local n = #ladder
+                return { 25, ladder[n - 2], ladder[n - 1], ladder[n] }
+            end
+            ladder[#ladder + 1] = value
+        end
+        base = base * 10
+    end
+end
+
+-- ── Gewinnserie ───────────────────────────────────────────────
+-- Je Sieg in Folge 3 % schneller, nach jedem zweiten ein Tausch mehr, auf Schwer nach jedem dritten eine Täuschung mehr.
+Logic.STREAK_CAP = 6
+
+function Logic:Shuffle(difficulty, streak)
+    local cfg = self.DIFFICULTY[difficulty] or self.DIFFICULTY.easy
+    local n = math.min(streak or 0, self.STREAK_CAP)
+    local speed = 1 - 0.03 * n
+    return {
+        cups         = cfg.cups,
+        swaps        = cfg.swaps + math.floor(n / 2),
+        fakes        = cfg.fakes > 0 and cfg.fakes + math.floor(n / 3) or 0,
+        swapDuration = cfg.swapDuration * speed,
+        swapPause    = cfg.swapPause * speed,
+    }
+end
 
 -- ── Neues Spiel-State ─────────────────────────────────────────
 function Logic:NewGameState(difficulty, chips, bet)
@@ -55,6 +118,8 @@ function Logic:NewGameState(difficulty, chips, bet)
         bet         = bet or 0,
         phase       = "BETTING",
         saveVersion = 2,
+        rule        = self.RULE,
+        streak      = 0,
         roundNo     = 0,
         cupAtSlot   = {},
         roundsPlayed  = 0,
@@ -67,8 +132,8 @@ end
 -- ── Misch-Sequenz generieren ──────────────────────────────────
 -- Gibt eine Liste von Tausch-Schritten zurück.
 -- Fake-Schritt: b == nil, aktualisiert ballCup NICHT.
-function Logic:GenerateSequence(difficulty)
-    local cfg = self.DIFFICULTY[difficulty] or self.DIFFICULTY.easy
+function Logic:GenerateSequence(difficulty, streak)
+    local cfg = self:Shuffle(difficulty, streak)
     local cupCount = cfg.cups
     local seq = {}
 
@@ -100,18 +165,16 @@ function Logic:GenerateSequence(difficulty)
         })
     end
 
-    -- Fake-Moves auf Schwer einfügen (an zufälligen Positionen)
-    if difficulty == "hard" then
-        for _ = 1, cfg.fakes do
-            local pos = math.random(1, #seq)
-            table.insert(seq, pos, {
-                a        = math.random(1, cupCount),
-                b        = nil,
-                duration = cfg.swapDuration * 0.5,
-                pause    = cfg.swapPause    * 0.5,
-                fake     = true,
-            })
-        end
+    -- Fake-Moves einfügen (nur Schwer, an zufälligen Positionen)
+    for _ = 1, cfg.fakes do
+        local pos = math.random(1, #seq)
+        table.insert(seq, pos, {
+            a        = math.random(1, cupCount),
+            b        = nil,
+            duration = cfg.swapDuration * 0.5,
+            pause    = cfg.swapPause    * 0.5,
+            fake     = true,
+        })
     end
 
     return seq
@@ -130,21 +193,6 @@ function Logic:SwapCups(gs, slotA, slotB)
     end
 end
 
--- ── Tipp auswerten ────────────────────────────────────────────
--- Gibt { won, payout } zurück.
--- payout ist positiv bei Gewinn, negativ bei Verlust.
-function Logic:EvaluateGuess(gs)
-    local cfg = self.DIFFICULTY[gs.difficulty] or self.DIFFICULTY.easy
-    local won = (gs.guess == gs.ballCup)
-    local payout
-    if won then
-        payout = gs.bet2 * cfg.payout
-    else
-        payout = -gs.bet2
-    end
-    return won, payout
-end
-
 -- ── Score berechnen ───────────────────────────────────────────
 function Logic:CalcScore(gs)
     return 0
@@ -161,16 +209,29 @@ function Logic:AdjustBet(gs,delta2)
     if gs.phase~="BETTING" or type(delta2)~="number" or delta2~=math.floor(delta2)
         or delta2==0 or delta2%50~=0 then return false end
     local nextBet=gs.bet2+delta2
-    if nextBet<0 or nextBet>gs.chips2 then return false end
+    if nextBet<0 or nextBet>self:Limit2(gs.chips2) then return false end
     gs.bet2=nextBet; gs.betConfirmed=nextBet>=50; self:SyncAmounts(gs); return true
+end
+function Logic:PlacePreset(gs,kind)
+    local bet2=gs.phase=="BETTING" and self:PresetBet2(gs,kind)
+    if not bet2 then return false end
+    gs.bet2=bet2; gs.betConfirmed=true; self:SyncAmounts(gs); return true
+end
+--- Geladener Tisch beim Setzen: Ab hier gilt die neue Regel. Ein Einsatz aus 1.3.0 über dem Tischlimit wird gesenkt, das Geld
+--- liegt noch im Kapital.
+function Logic:AdoptRule(gs)
+    if gs.phase~="BETTING" then return end
+    gs.rule,gs.streak=self.RULE,gs.streak or 0
+    gs.bet2=math.min(gs.bet2,self:Limit2(gs.chips2)); self:SyncAmounts(gs)
 end
 function Logic:ResetBet(gs)
     if gs.phase~="BETTING" then return false end
     gs.bet2=0; gs.betConfirmed=false; self:SyncAmounts(gs); return true
 end
 function Logic:BeginRound(gs)
-    if gs.phase~="BETTING" or gs.chips2<50 or gs.bet2<50 or gs.bet2%50~=0 or gs.bet2>gs.chips2 then return false end
-    if gs.chips2+gs.bet2*self.DIFFICULTY[gs.difficulty].payout>2147483647 then return false end
+    if gs.phase~="BETTING" or gs.chips2<50 or gs.bet2<50 or gs.bet2%50~=0 or gs.bet2>self:Limit2(gs.chips2) then return false end
+    if gs.chips2-gs.bet2+self:WinReturn2(gs.bet2,gs.difficulty,self.RULE)>2147483647 then return false end
+    gs.rule,gs.lastBet2=self.RULE,gs.bet2
     gs.roundNo=gs.roundNo+1; gs.startChips2=gs.chips2; gs.chips2=gs.chips2-gs.bet2
     gs.ballCup=math.random(1,gs.cups); gs.guess=nil; gs.settled=false
     gs.return2,gs.net2,gs.reason,gs.resultData=nil,nil,nil,nil
@@ -187,7 +248,8 @@ function Logic:Settle(gs,guess,reason)
     if reason~="ABORT" and (gs.phase~="GUESSING" or not self:IsUnits(guess) or guess<1 or guess>gs.cups) then return false end
     gs.guess=guess; gs.reason=reason
     local won=reason~="ABORT" and guess==gs.ballCup
-    gs.return2=won and gs.bet2*(1+self.DIFFICULTY[gs.difficulty].payout) or 0
+    gs.return2=won and self:WinReturn2(gs.bet2,gs.difficulty,gs.rule) or 0
+    gs.streak=won and (gs.streak or 0)+1 or 0
     gs.net2=gs.return2-gs.bet2; gs.chips2=gs.chips2+gs.return2
     gs.roundsPlayed=gs.roundsPlayed+1
     gs.roundsWon=gs.roundsWon+(won and 1 or 0); gs.roundsLost=gs.roundsLost+(won and 0 or 1)
@@ -195,6 +257,8 @@ function Logic:Settle(gs,guess,reason)
 end
 function Logic:ResetRound(gs)
     if gs.phase~="RESULT" or gs.chips2<50 then return false end
+    gs.lastBet2=gs.lastBet2 or gs.bet2                       -- Stände aus 1.3.0 kennen das Feld nicht
+    gs.rule,gs.streak=self.RULE,gs.streak or 0
     gs.phase="BETTING"; gs.bet2=0; gs.betConfirmed=false; gs.settled=nil
     gs.guess,gs.return2,gs.net2,gs.startChips2,gs.reason,gs.resultData=nil,nil,nil,nil,nil,nil
     gs.sequence={}; gs.cupAtSlot={}; self:SyncAmounts(gs); return true
@@ -206,6 +270,8 @@ function Logic:ValidateSave(gs)
         or type(gs.tableId)~="string" or type(gs.runId)~="string" then return false end
     for _,key in ipairs({"roundNo","roundsPlayed","roundsWon","roundsLost"}) do if not self:IsUnits(gs[key]) then return false end end
     if gs.roundsPlayed~=gs.roundsWon+gs.roundsLost then return false end
+    if not self:IsRule(gs.rule) or gs.streak~=nil and not self:IsUnits(gs.streak)
+        or gs.lastBet2~=nil and (not self:IsUnits(gs.lastBet2) or gs.lastBet2<50 or gs.lastBet2%50~=0) then return false end
     if gs.phase=="BETTING" then return gs.bet2<=gs.chips2 and gs.chips2>=50 and gs.roundNo==gs.roundsPlayed end
     if gs.phase~="RESULT" and gs.phase~="GAMEOVER" and gs.phase~="RESULT_PENDING"
         and gs.phase~="REVEAL" and gs.phase~="SHUFFLE" and gs.phase~="GUESSING" then return false end
@@ -224,6 +290,6 @@ function Logic:ValidateSave(gs)
         or gs.net2~=gs.return2-gs.bet2 or gs.chips2~=gs.startChips2+gs.net2
         or (gs.reason~="GUESS" and gs.reason~="ABORT") then return false end
     if gs.reason=="GUESS" and (not self:IsUnits(gs.guess) or gs.guess<1 or gs.guess>gs.cups) then return false end
-    local expected=gs.reason=="GUESS" and gs.guess==gs.ballCup and gs.bet2*(1+self.DIFFICULTY[gs.difficulty].payout) or 0
+    local expected=gs.reason=="GUESS" and gs.guess==gs.ballCup and self:WinReturn2(gs.bet2,gs.difficulty,gs.rule) or 0
     return gs.return2==expected and (gs.phase=="RESULT_PENDING" or (gs.phase=="GAMEOVER")== (gs.chips2<50))
 end

@@ -43,4 +43,25 @@ ArcadiaNexus.RegisterAchievements({
             { id="SDK_HARD_GOLD",   tierName="Gold",   target=15, xp=70, desc_de="Fünfzehnmal auf Schwer!", desc_en="Solve 15 on Hard!" },
         },
     },
+
+    {
+        id = "SDK_CLEAN", gameId = "SUDOKU", category = "DENKSPIELE",
+        title_de = "Ohne Radiergummi", title_en = "No Eraser",
+        desc_de = "Löse Rätsel ohne einen einzigen Fehler.",
+        desc_en = "Solve puzzles without a single mistake.",
+        icon = "Interface\\Icons\\INV_Scroll_03",
+        condition = function(data, db)
+            if data.gameId ~= "SUDOKU" or data.result ~= "WIN" or (data.stats and data.stats.mistakes) ~= 0 then return 0 end
+            local prog = db.achievements and db.achievements.progress and db.achievements.progress.SDK_CLEAN
+            return (prog and prog.current or 0) + 1
+        end,
+        tiers = {
+            { id = "SDK_CLEAN_BRONZE", tierName = "Bronze", target = 1, xp = 20,
+              desc_de = "1 Rätsel ohne Fehler.", desc_en = "1 puzzle without mistakes." },
+            { id = "SDK_CLEAN_SILBER", tierName = "Silber", target = 5, xp = 40,
+              desc_de = "5 Rätsel ohne Fehler.", desc_en = "5 puzzles without mistakes." },
+            { id = "SDK_CLEAN_GOLD", tierName = "Gold", target = 15, xp = 70,
+              desc_de = "15 Rätsel ohne Fehler!", desc_en = "15 puzzles without mistakes!" },
+        },
+    },
 })

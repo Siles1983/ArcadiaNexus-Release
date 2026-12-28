@@ -208,7 +208,7 @@ function R.Make(group, parentFrame, W, yOff, onHeightChanged)
     end
 
     local nextTierIdx = highestIdx + 1
-    if not group.retired and nextTierIdx <= #tiers then
+    if not group.retired and not group.secret and nextTierIdx <= #tiers then
         local nextTier = tiers[nextTierIdx]
         local prog     = progress[group.id]
         local current  = (prog and prog.current) or 0

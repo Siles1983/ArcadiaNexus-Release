@@ -61,8 +61,28 @@ function S:ValidBags(bags)
     end
     return true
 end
+--- Motivfolge eines Slots: Sie überlebt das Freigeben, damit sich Motive nicht zu früh wiederholen (PLAN_REMASTER_9, A1).
+--- Der laufende Stand führt die neuere Folge; ohne gültigen Stand gilt die gemerkte.
+function S:GetBags(slot)
+    local db,save=Data(),self:LoadSlot(slot)
+    if type(save)=="table" and self:ValidBags(save.bags) then return A.NON_Logic:Copy(save.bags) end
+    local kept=type(db.bags)=="table" and db.bags[slot]
+    return self:ValidBags(kept) and A.NON_Logic:Copy(kept) or {}
+end
+local function Free(db,slot)
+    if type(db.bags)~="table" then db.bags={} end
+    db.bags[slot]=S:GetBags(slot); db.slots[slot]=nil
+end
+--- Beendete Altstände (bis 1.3.0 blieben sie liegen) aufräumen.
+function S:CleanSlots()
+    local db=Data()
+    for slot=1,3 do
+        local save=db.slots[slot]
+        if type(save)=="table" and save.completed and not self:GetPending(slot) then Free(db,slot) end
+    end
+end
 function S:SaveSlot(slot,save) local db=Data(); db.slots[slot]=A.NON_Logic:Copy(save) end
-function S:DeleteSlot(slot) if not self:GetPending(slot) then local db=Data(); db.slots[slot]=nil end end
+function S:DeleteSlot(slot) if not self:GetPending(slot) then Free(Data(),slot) end end
 function S:RecordStart() local _,st=Data(); st.played=st.played+1 end
 function S:GetBest(id,mode) local _,st=Data(); return st.best[id..":"..mode] end
 function S:GetPending(slot) local db=Data(); for _,d in pairs(db.pendingResults) do if type(d)=="table" and d.slot==slot then return d end end end
@@ -103,8 +123,7 @@ function S:ApplyResult(data)
         data.newTimeRecord=not old or gs.elapsedMs<old.elapsedMs
         if data.newTimeRecord then st.best[key]={elapsedMs=gs.elapsedMs,scoreVersion=2} end
     end
-    local previous=db.slots[data.slot]
-    db.slots[data.slot]={snapshotVersion=1,ruleVersion=2,catalogVersion=2,scoreVersion=2,slot=data.slot,completed=true,
-        gameState=A.NON_Logic:Copy(gs),bags=previous and A.NON_Logic:Copy(previous.bags) or {},timestamp=time()}
+    -- Teil der Buchung: Scheitert sie, spielt LocalResults auch Slot, Motivfolge und offenes Ergebnis zurück.
+    Free(db,data.slot)
     db.pendingResults[data.runId]=nil
 end

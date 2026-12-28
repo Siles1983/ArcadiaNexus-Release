@@ -78,6 +78,7 @@ function E:StartGame(config)
     if not L:Int(slot,3) or slot<1 then return false end
     if config.mode~=nil and config.mode~="new" and config.mode~="continue" then return false end
     if self.state=="RESULT_PENDING" and slot~=self._slot then return false end
+    S:CleanSlots()
     local pending=S:GetPending(slot)
     if pending and (not A.LocalResults:GetSerial("MOSAICOFAZEROTH",pending.runId) or not S:ValidateResult(pending,A.LocalResults:GetReceipt(pending.runId))) then
         UI("ShowFeedback","msg_invalid_save"); return false

@@ -18,6 +18,7 @@
         ArcadiaNexus.UI.Tabs.RefreshPanelVisibility()
         ArcadiaNexus.UI.Tabs.GetContentMode()          ("sidebar" | "full" | "center", PLAN_SPIELEBIBLIOTHEK Schritt 4)
         ArcadiaNexus.UI.Tabs.RefreshTabButtons()
+        ArcadiaNexus.UI.Tabs.RefreshBadges()           (Zahl am Reiter aus tab.getBadge() → n; 0 oder nil = keine)
         ArcadiaNexus.UI.Tabs.RebuildBottomTabs()
         ArcadiaNexus.UI.Tabs.SetFrameRefs(F)
         ArcadiaNexus.UI.Tabs.BuildBottomTabs(parent)
@@ -100,6 +101,13 @@ local function ResolveTabLabel(tab)
     return tab.label or tab.id
 end
 
+--- `isVisible` (Funktion → bool, optional, fehlt = sichtbar): blendet einen Reiter aus der Leiste aus.
+local function IsTabVisible(tab)
+    if not tab.isVisible then return true end
+    local ok, visible = ArcadiaNexus.SafeCall("TabsController isVisible " .. tostring(tab.id), tab.isVisible)
+    return ok and visible == true
+end
+
 local function DefaultRefreshVisibility(tab, active)
     if tab.contentKey and F[tab.contentKey] then
         if active then F[tab.contentKey]:Show() else F[tab.contentKey]:Hide() end
@@ -123,7 +131,7 @@ function ArcadiaNexus.UI.Tabs.SetActive(id, gameId, groupId)
     end
     local TR = ArcadiaNexus.TabRegistry
     local tab = TR and TR.GetById(id)
-    if not tab then return end
+    if not tab or not IsTabVisible(tab) then return end
 
     if ArcadiaNexus.UI.TabState.activeTab == id and not tab.alwaysActivate and not gameId then return end
 
@@ -259,6 +267,26 @@ function ArcadiaNexus.UI.Tabs.RefreshTabButtons()
     end
 end
 
+--- Rot-goldene Plakette mit Zahl an der oberen rechten Ecke des Reiters.
+function ArcadiaNexus.UI.Tabs.RefreshBadges()
+    for _, btn in ipairs(F.tabBtns or {}) do
+        local tab = ArcadiaNexus.TabRegistry.GetById(btn.tabID)
+        local count = 0
+        if tab and tab.getBadge then
+            local ok, n = ArcadiaNexus.SafeCall("TabsController getBadge " .. tostring(tab.id), tab.getBadge)
+            count = ok and tonumber(n) or 0
+        end
+        if count > 0 and not btn.badge then
+            btn.badge = ArcadiaNexus.UI.CreatePlaque(btn)
+            btn.badge:SetPoint("CENTER", btn, "TOPRIGHT", -8, -8)
+        end
+        if btn.badge then
+            btn.badge:SetLabel(tostring(count))
+            btn.badge:SetShown(count > 0)
+        end
+    end
+end
+
 -- ============================================================
 -- TAB-BUTTON-BAU
 -- ============================================================
@@ -367,7 +395,10 @@ function ArcadiaNexus.UI.Tabs.BuildBottomTabs(parent)
     F.tabBtns = F.tabBtns or {}
 
     local TR = ArcadiaNexus.TabRegistry
-    local tabs = TR and TR.GetAll() or {}
+    local tabs = {}
+    for _, tab in ipairs(TR and TR.GetAll() or {}) do
+        if IsTabVisible(tab) then tabs[#tabs + 1] = tab end
+    end
     local tabW = Layout.tabs.buttonWidth
     local spacing = Layout.tabs.spacing
     local totalWidth = (#tabs * tabW) + ((#tabs - 1) * spacing)
@@ -379,6 +410,7 @@ function ArcadiaNexus.UI.Tabs.BuildBottomTabs(parent)
     end
 
     ArcadiaNexus.UI.Tabs.RefreshTabButtons()
+    ArcadiaNexus.UI.Tabs.RefreshBadges()
 end
 
 -- K-02: TabRegistry meldet neue Hub-Reiter per Ereignis.

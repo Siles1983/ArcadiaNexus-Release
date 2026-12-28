@@ -27,7 +27,11 @@ function E:_StartTimer()
     end,{stateCheck=function() return A.GameSession:IsSession(E,sid) and E.gameState==gs and (E.state=="PLAYING" or E.state=="AUTO") end})
 end
 function E:_StopTimer() self:_AccumulateTime(); clock:Stop(); self._timeAnchor=nil end
-function E:_Snapshot() if self.gameState then A.SOL_Settings:SaveGame(self.gameState) end end
+local CLOSED={RESULT_PENDING=true,WIN=true,LOSS=true}
+--- Eine beendete Runde wird nicht mehr gespeichert, ihr Slot ist frei (PLAN_REMASTER_9, A1).
+function E:_Snapshot()
+    if self.gameState and not CLOSED[self.gameState.phase] then A.SOL_Settings:SaveGame(self.gameState) end
+end
 function E:_Refresh()
     local gs=self.gameState; self.state=gs.phase; self:_Snapshot()
     Render("SetState",self.state); Render("Refresh",gs); Render("UpdateHUD",gs)
@@ -50,7 +54,12 @@ function E:StartGame(config,fromSave)
     if type(config)~="table" then config={cardMode=config,mode=fromSave and "continue" or "new"} end
     local slot=config.slot or S:GetActiveSlot(); local mode=config.mode or "new"
     if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>3 or mode~="new" and mode~="continue" then return false end
+    S:CleanSlots()
     local save=S:LoadSlot(slot); local gs
+    -- Ein offenes Ergebnis wird vor dem Überschreiben gebucht oder als offen gesichert.
+    if mode=="new" and config.overwrite and self:CanContinueSave(save) and save.midGame.phase=="RESULT_PENDING" then
+        self:StartGame({slot=slot,mode="continue"}); self:SaveAndPause(); save=S:LoadSlot(slot)
+    end
     if mode=="continue" then
         if not self:CanContinueSave(save) then return false end
         gs=S:LoadGame(slot); if gs.phase=="AUTO" then gs.phase="PLAYING" end
@@ -161,7 +170,7 @@ function E:RetryResult()
     local data={gameId="SOLITAIRE",difficulty=gs.mode,runId=gs.runId,result=gs.result,score=gs.score,
         newScore=gs.score,scoreVersion=gs.scoreVersion,skipHighscores=true,
         elapsedMs=gs.elapsedMs,undoUsed=gs.undoUsed,wastePass=gs.wastePass}
-    A.Engine:Emit("GAME_RESULT",data)
+    A.SOL_Settings:BookFinished(self.activeSlot,data)
     if not data.processed then self:_Snapshot(); Render("ShowResultPending",gs); return false end
     self._lastResult=data; gs.phase=gs.result; self:_Refresh()
     if not data.localReplay and gs.result=="WIN" then self:_PlaySound("win") end

@@ -213,6 +213,8 @@ function E:_Finish(result)
         gameId = "CHESS", difficulty = diff, ruleVersion = 1, runId = game.runId,
         score = result == "WIN" and (WIN_SCORE[diff] or 100) or result == "DRAW" and 50 or 0,
         result = result,
+        -- Art des Remis: "stalemate" | "material" | "repetition" | "fifty" (Erfolg CHE_STALEMATE); steht nicht im Beleg.
+        drawReason = result == "DRAW" and game.result or nil,
         stats = { moveCount = game.moveCount or 0 },
     }
     local S = ArcadiaNexus.Chess_Settings

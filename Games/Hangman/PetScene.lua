@@ -74,7 +74,7 @@ function M.Create(parent,width,height,context)
   end
  end
  function view:SetPet(id)
-  local pet=A.HGM_Pets:Get(id); if not pet then pet=A.HGM_Pets:Get('imp') end
+  local pet=A.HGM_Pets:Get(A.HGM_Pets:IsAvailable(id) and id or 'imp')
   self.petId=pet.id; self.revision=self.revision+1; self.fallback:Show()
   local rev=self.revision
   if self.actor then

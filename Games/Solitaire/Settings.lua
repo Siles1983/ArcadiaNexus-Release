@@ -50,6 +50,17 @@ function S:DeleteSlot(slot)
     local E=A.SOL_Engine; if not Slot(slot) or E.gameState and E.activeSlot==slot then return false end
     self:EnsureSaves()[slot]=nil; A.LocalResults:Prune(); return true
 end
+--- Beendete Runde: Slot freigeben und buchen (LR:BookFinished).
+function S:BookFinished(slot,data) return A.LocalResults:BookFinished(DB(),"saves",slot,data) end
+--- Offene Ergebnisse nachbuchen, beendete Altstände aufräumen.
+function S:CleanSlots()
+    local LR,db=A.LocalResults,DB()
+    LR:RetryFinished(db)
+    LR:FreeFinished("SOLITAIRE",db,"saves",function(save)
+        local phase=type(save.midGame)=="table" and save.midGame.phase
+        return phase=="WIN" or phase=="LOSS"
+    end)
+end
 function S:SaveGame(gs)
     local slot=A.SOL_Engine.activeSlot or self:GetActiveSlot()
     return self:SaveSlot(slot,{mode=gs.mode,score=gs.score,elapsed=gs.elapsed,runId=gs.runId,

@@ -53,7 +53,7 @@ local TOGGLE_GAP = 6                            -- Abstand Suchfeld ↔ Umschalt
 local GOTD_LOGO, GOTD_LOGO_GAP = 48, 8          -- Logo des Spiels des Tages im Kopf
 local GOTD_MIN_W, GOTD_MAX_W = 140, 320         -- Knopf „Spiel des Tages“: Breite folgt dem Namen
 local SCROLL_W  = 22                           -- Platz für die Leiste rechts
-local SIZE_W, SIZE_GAP = 140, 10                -- Regler der Kachelgröße samt Symbolen, Abstand zum Umschalter
+local SIZE_GAP = 10                             -- Abstand Regler der Kachelgröße ↔ Umschalter
 LG.GAP = 10
 -- Kachel je Spaltenzahl: Höhe, Platz für den Namen (Rest = Logo), kleine Schrift
 local TILE_SPECS = {
@@ -163,20 +163,9 @@ local function CreateTile(poolParent)
     tile._name = name
 
     -- Plakette „Neu“ oben links: nimmt keine Maus, Klicks landen auf der Kachel
-    local new = CreateFrame("Frame", nil, tile)
+    local new = UI.CreatePlaque(tile)
     new:SetPoint("TOPLEFT", tile, "TOPLEFT", 6, -6)
-    new:SetFrameLevel(tile:GetFrameLevel() + 3)
-    local edge = new:CreateTexture(nil, "BACKGROUND")
-    edge:SetAllPoints(new)
-    edge:SetColorTexture(0.90, 0.75, 0.30, 1)
-    local fill = new:CreateTexture(nil, "BORDER")
-    fill:SetPoint("TOPLEFT", new, "TOPLEFT", 1, -1)
-    fill:SetPoint("BOTTOMRIGHT", new, "BOTTOMRIGHT", -1, 1)
-    fill:SetColorTexture(0.50, 0.04, 0.02, 1)
-    local newText = new:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    newText:SetPoint("CENTER", new, "CENTER", 0, 0)
-    newText:SetText(L("library_new") or "New")
-    new:SetSize(math.ceil(newText:GetStringWidth() or 24) + 10, 16)
+    new:SetLabel(L("library_new") or "New")
     new:Hide()
     tile._new = new
 
@@ -356,66 +345,13 @@ local function BuildHead(root)
     LG._gotdLogo = gotdLogo
 end
 
--- Regler der Kachelgröße: links neun kleine Felder, rechts vier große, dazwischen der WoW-Regler, alles in einer
--- dunklen Box mit goldenem Rand. Die Symbole sind Farbflächen wie beim Umschalter (scharf auf jeder Skalierung). Der Wert ist gespiegelt, damit rechts = größer ist.
-local function SliderValue(columns)
-    local C = UI.LIBRARY_COLUMNS
-    return C.MIN + C.MAX - columns
-end
-
-local GOLD = { 0.90, 0.75, 0.30 }
-local SIZE_H, SIZE_PAD = 22, 8   -- Höhe der Box (wie der Umschalter), Innenabstand der Symbole
-
--- Raster-Symbol aus n × n Feldern, senkrecht mittig an einer Seite von box
-local function FieldIcon(box, side, n, field, gap)
-    local size = n * field + (n - 1) * gap
-    local left = side == "LEFT" and SIZE_PAD or SIZE_W - SIZE_PAD - size
-    local icon = {}
-    for row = 0, n - 1 do
-        for col = 0, n - 1 do
-            local t = box:CreateTexture(nil, "ARTWORK")
-            t:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
-            t:SetSize(field, field)
-            t:SetPoint("TOPLEFT", box, "TOPLEFT", left + col * (field + gap), -((SIZE_H - size) / 2 + row * (field + gap)))
-            icon[#icon + 1] = t
-        end
-    end
-    return icon
-end
-
+-- Regler der Kachelgröße (UI.CreateTileSizeSlider, UISkin.lua)
 local function BuildSizeSlider(root, rightOffset, y)
-    local C = UI.LIBRARY_COLUMNS
-    local box = CreateFrame("Frame", nil, root, "BackdropTemplate")
-    box:SetSize(SIZE_W, SIZE_H)
-    box:SetPoint("TOPRIGHT", root, "TOPRIGHT", -rightOffset, y - (SEARCH_H - SIZE_H) / 2)
-    box._small = FieldIcon(box, "LEFT", 3, 3, 2)
-    box._large = FieldIcon(box, "RIGHT", 2, 6, 2)
-
-    -- Box um Symbole und Regler: hebt sie vom Pergament ab
-    box:SetBackdrop({
-        bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileEdge = true, tileSize = 16, edgeSize = 8,
-        insets = { left = 2, right = 2, top = 2, bottom = 2 },
-    })
-    box:SetBackdropColor(0.05, 0.05, 0.08, 0.92)
-    box:SetBackdropBorderColor(GOLD[1], GOLD[2], GOLD[3], 0.8)
-
-    local slider = UI.CreateSlider(box, "", C.MIN, C.MAX, 1, SliderValue(LG.COLUMNS), function(v)
-        local columns = SliderValue(math.floor(v + 0.5))
+    local box = UI.CreateTileSizeSlider(root, UI.LIBRARY_COLUMNS, LG.COLUMNS, function(columns)
         if columns ~= LG.COLUMNS then UI.SetLibraryColumns(columns) end
-    end)
-    -- 13 und 14 px: Breite der Symbole; dazwischen 7 px Luft
-    slider:SetPoint("LEFT", box, "LEFT", SIZE_PAD + 13 + 7, 0)
-    slider:SetPoint("RIGHT", box, "RIGHT", -(SIZE_PAD + 14 + 7), 0)
-    slider._label:Hide()
-    slider._valFS:Hide()
-    slider._padSkip = true -- die Fokus-Navigation bedient keine Regler
-    slider:SetScript("OnEnter", function(self)
-        UI.ShowFrameTooltip(self, L("library_tile_size") or "Tile size", L("library_tile_size_tt") or "")
-    end)
-    slider:SetScript("OnLeave", function() UI.HideFrameTooltip() end)
-    LG._sizeBox, LG._sizeSlider = box, slider
+    end, L("library_tile_size") or "Tile size", L("library_tile_size_tt") or "")
+    box:SetPoint("TOPRIGHT", root, "TOPRIGHT", -rightOffset, y - (SEARCH_H - UI.TILE_SIZE_H) / 2)
+    LG._sizeBox, LG._sizeSlider = box, box._slider
 end
 
 local function BuildSearch(root)
@@ -430,7 +366,7 @@ local function BuildSearch(root)
     end
     -- Kachelgröße links neben dem Umschalter (PLAN_BIBLIOTHEK_FEINSCHLIFF Schritt 5)
     BuildSizeSlider(root, GAMBIT_W + 8 + toggleW + SIZE_GAP - TOGGLE_GAP, y)
-    toggleW = toggleW + SIZE_W + SIZE_GAP
+    toggleW = toggleW + UI.TILE_SIZE_W + SIZE_GAP
     -- Nur Anker und Maß: Den Rahmen bringt SearchBoxTemplate selbst mit
     local bg = CreateFrame("Frame", nil, root)
     bg:SetPoint("TOPLEFT", root, "TOPLEFT", 0, y)
@@ -530,18 +466,10 @@ end
 -- ============================================================
 -- GAMEPAD
 -- ============================================================
-local function Within(f, ancestor)
-    local p = f
-    while p do
-        if p == ancestor then return true end
-        p = p.GetParent and p:GetParent()
-    end
-    return false
-end
-
 LG.PAD_DECL = {
     focus = {
         exclude = function(f)
+            local Within = UI.GamepadFocus.Within
             if f._padSkip then return true end
             local bar = LG._sf and LG._sf.ScrollBar
             if bar and Within(f, bar) then return true end
@@ -737,7 +665,7 @@ function LG.ApplyColumns()
     if not LG._root or LG.COLUMNS == UI.GetLibraryColumns() then return end
     local anchor = LG._root:IsShown() and TopAnchor()
     LoadColumns()
-    LG._sizeSlider:SetValue(SliderValue(LG.COLUMNS))
+    LG._sizeBox:SetColumns(LG.COLUMNS)
     LG.Refresh()
     if anchor then ScrollToAnchor(anchor) end
 end

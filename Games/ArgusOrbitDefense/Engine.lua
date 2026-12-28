@@ -31,17 +31,19 @@ E._engineSoundOn     = false
 
 -- ── Sound-Pfade (eigene OGG) ───────────────────────────────────
 local SND_PATH      = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArgusOrbitDefense\\Assets\\sounds\\"
-local SND_SHOOT     = SND_PATH .. "shoot_01.ogg"
-local SND_DESTROY   = SND_PATH .. "player_destroy.ogg"
-local SND_PU_BOMB   = SND_PATH .. "powerup_bomb.ogg"
-local SND_PU_LIFE   = SND_PATH .. "powerup_life.ogg"
-local SND_PU_SHIELD = SND_PATH .. "powerup_shield.ogg"
-local SND_ENGINE    = SND_PATH .. "engine.ogg"
+local SND_SHOOT     = SND_PATH .. "aod_shot.ogg"
+local SND_DESTROY   = SND_PATH .. "aod_explosion.ogg"
+local SND_PU_BOMB   = SND_PATH .. "aod_bomb.ogg"
+local SND_POWERUP   = SND_PATH .. "aod_powerup.ogg"   -- Leben, Schnellfeuer, Streuschuss, geborgene Kristalle
+local SND_PU_SHIELD = SND_PATH .. "aod_shield.ogg"
+local SND_ENGINE    = SND_PATH .. "aod_engine.ogg"
+local ENGINE_LENGTH, ENGINE_OVERLAP, ENGINE_FADE = 2.0, 0.12, 150   -- s, s, ms; Länge und Blende wie in _tools/gen_aod_sounds.py
 
 -- WoW-Fallback-IDs für Win/Lose/WaveClear (keine Custom-Assets)
 local SND_WAVECLEAR = 11685  -- UI_ACHIEVEMENT_TOAST_GLOW
 local SND_WIN       = 8959   -- UI_ACHIEVEMENT_TOAST_SPARK
 local SND_LOSE      = 847    -- IG_QUEST_ABANDON
+local SND_WARN      = 8959   -- RAID_WARNING
 
 local function PlayAODSound(key, soundPath)
     local Settings = ArcadiaNexus.AOD_Settings
@@ -49,9 +51,30 @@ local function PlayAODSound(key, soundPath)
         if type(soundPath) == "number" then
             PlaySound(soundPath, "Master")
         else
-            PlaySoundFile(soundPath, "Master")
+            local _, handle = PlaySoundFile(soundPath, "Master")
+            return handle
         end
     end
+end
+
+-- ── Triebwerk ─────────────────────────────────────────────────
+-- Ein langes Stück, das sich mit weicher Blende wiederholt und beim Loslassen ausklingt.
+local function EnginePlay()
+    E._engineHandle = PlayAODSound("soundOnEngine", SND_ENGINE)
+end
+
+local function EngineStop()
+    _soundGuard:Cancel()
+    if E._engineHandle and StopSound then StopSound(E._engineHandle, ENGINE_FADE) end
+    E._engineHandle, E._engineSoundOn = nil, false
+end
+
+local function EngineStart()
+    E._engineSoundOn = true
+    EnginePlay()
+    _soundGuard:EveryTicker(ENGINE_LENGTH - ENGINE_OVERLAP, function()
+        if E.state == "PLAYING" then EnginePlay() else EngineStop() end
+    end)
 end
 
 function E:_Book(result)
@@ -96,8 +119,7 @@ function E:_StartLoop()
 end
 
 function E:_StopLoop()
-    _soundGuard:Cancel()
-    E._engineSoundOn = false
+    EngineStop()
     _gameLoop:Stop()
 end
 
@@ -116,7 +138,7 @@ function E:_Tick(dt)
 
     if self:DialogOpen() then
         self:_NeutralizeInput()
-        if E._engineSoundOn then _soundGuard:Cancel(); E._engineSoundOn = false end
+        if E._engineSoundOn then EngineStop() end
         return
     end
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_NeutralizeInput() end
@@ -140,7 +162,7 @@ function E:_Tick(dt)
     end
     if self.gameState~=gs or self._sessionId~=sid then return end
 
-    -- Engine-Sound: Ticker läuft solange Spieler oder Hunter thrust
+    -- Triebwerk: klingt, solange der Spieler oder ein Gegner Schub gibt
     -- "thrusting" = echter Schub (keyThrust), nicht nur Rotation
     local anyThrusting = false
     local ship = gs.ship
@@ -153,25 +175,8 @@ function E:_Tick(dt)
         end
     end
     if anyThrusting and self.state=="PLAYING" then
-        if not E._engineSoundOn then
-            -- Sofort einmal spielen, dann alle 0.1s wiederholen
-            PlayAODSound("soundOnEngine", SND_ENGINE)
-            E._engineSoundOn = true
-            _soundGuard:EveryTicker(0.1, function()
-                if E.state ~= "PLAYING" then
-                    _soundGuard:Cancel()
-                    E._engineSoundOn = false
-                    return
-                end
-                PlayAODSound("soundOnEngine", SND_ENGINE)
-            end)
-        end
-    else
-        if E._engineSoundOn then
-            _soundGuard:Cancel()
-            E._engineSoundOn = false
-        end
-    end
+        if not E._engineSoundOn then EngineStart() end
+    elseif E._engineSoundOn then EngineStop() end
 
     -- Renderer immer aktualisieren (bevor Overlays erscheinen)
     Renderer:UpdatePhysics(gs)
@@ -203,19 +208,19 @@ function E:_Tick(dt)
             if Settings and Settings:Get("screenFlash") then
                 Renderer:FlashScreen(1, 0.95, 0.6, 0.4)
             end
-            Renderer:OnBombExplode(act.x, act.y)
+            Renderer:OnBombExplode(act.x, act.y, act.radius)
 
         elseif act.type == "powerup_collected" then
             -- Typ-spezifischer Sound
             if act.puType == "BOMB" then
                 PlayAODSound("soundOnPowerUpBomb",   SND_PU_BOMB)
             elseif act.puType == "LIFE" then
-                PlayAODSound("soundOnPowerUpLife",   SND_PU_LIFE)
+                PlayAODSound("soundOnPowerUpLife",   SND_POWERUP)
             elseif act.puType == "SHIELD" then
                 PlayAODSound("soundOnPowerUpShield", SND_PU_SHIELD)
             else
-                -- RAPID / SPREAD: generischer Shoot-Sound
-                PlayAODSound("soundOnShoot", SND_SHOOT)
+                -- Schnellfeuer und Streuschuss haben keinen eigenen Schalter, sie hängen am Schuss.
+                PlayAODSound("soundOnShoot", SND_POWERUP)
             end
             Renderer:OnPowerUpCollected(act.puType, gs)
 
@@ -235,6 +240,29 @@ function E:_Tick(dt)
 
         elseif act.type == "ship_respawned" then
             Renderer:OnShipRespawned(gs)
+
+        elseif act.type == "blast" then
+            PlayAODSound("soundOnExplode", SND_DESTROY)
+            Renderer:OnBlast(act.x, act.y, act.radius)
+
+        elseif act.type == "boss_warn" then
+            PlayAODSound("soundOnExplode", SND_WARN)
+
+        elseif act.type == "foe_hit" or act.type == "boss_hit" or act.type == "blocked" then
+            Renderer:OnSpark(act.type, act.x, act.y)
+
+        elseif act.type == "shard" then
+            PlayAODSound("soundOnPowerUpLife", SND_POWERUP)
+            Renderer:OnSpark(act.type, act.x, act.y)
+
+        elseif act.type == "mine_destroyed" or act.type == "target_hurt" or act.type == "convoy_lost" or act.type == "boss_destroyed" then
+            PlayAODSound("soundOnExplode", SND_DESTROY)
+            Renderer:OnSpark(act.type, act.x, act.y)
+
+        elseif act.type == "mission_failed" then
+            PlayAODSound("soundOnLifeLost", SND_DESTROY)
+            if ArcadiaNexus.AOD_Settings:Get("screenFlash") then Renderer:FlashScreen(1, 0.1, 0.1, 0.3) end
+            Renderer:OnMissionFailed(act.kind, gs)
 
         elseif act.type == "life_gained" then
             Renderer:UpdateHUD(gs)
@@ -306,7 +334,7 @@ function E:StartGame(difficulty,gameMode,resumeSaved)
     if not slot or slot%1~=0 or slot<1 or slot>S.MAX_SLOTS then return end
     local saved=config.mode=="continue" and S:LoadProgress(slot) or nil
     if config.mode=="continue" and not saved then return end
-    if saved and saved.version and saved.version~=2 then return end
+    if saved and saved.version and saved.version~=2 and saved.version~=L.SAVE_VERSION then return end
     local diff=saved and (saved.difficulty or saved.diff) or config.difficulty or S:Get("difficulty")
     local mode=saved and (saved.gameMode or saved.mode) or config.gameMode or S:Get("gameMode")
     if not L.DIFFICULTY_DEFS[diff] or mode~="levels" and mode~="endless" then return end
@@ -314,12 +342,12 @@ function E:StartGame(difficulty,gameMode,resumeSaved)
     if not gs then return end
     if type(gs.level)~="number" or gs.level%1~=0 or gs.level<1 or gs.level>30
         or type(gs.lives)~="number" or gs.lives%1~=0 or gs.lives<1 or gs.lives>L.MAX_LIVES then return end
-    if saved and saved.version==2 then
+    if saved and saved.version then
         local receipt=ArcadiaNexus.LocalResults:GetReceipt(gs.runId)
         if not ArcadiaNexus.LocalResults:GetSerial("ARGUSORBDEFENSE",gs.runId) or receipt and receipt.closed then return end
     end
     self:RetryPending()
-    if saved and saved.version==2 then
+    if saved and saved.version then
         local receipt=ArcadiaNexus.LocalResults:GetReceipt(gs.runId)
         if receipt and receipt.closed then return end
     end
@@ -329,11 +357,11 @@ function E:StartGame(difficulty,gameMode,resumeSaved)
     self:_StopLoop(); self:_NeutralizeInput()
     self._sessionId=sid
     self.activeSlot=slot; S:SetActiveSlot(slot)
-    if not saved or saved.version~=2 then
+    if not saved or not saved.version then
         gs.runId=ArcadiaNexus.LocalResults:NewRun("ARGUSORBDEFENSE")
         L:SpawnWave(gs)
     end
-    self.gameState=gs; self.state=saved and saved.version==2 and saved.phase or "PLAYING"
+    self.gameState=gs; self.state=saved and saved.version and saved.phase or "PLAYING"
     if config.mode~="continue" then S:ClearProgress(slot) end
     R:OnGameStarted(gs); R:UpdatePhysics(gs)
     if self.state=="WAVE_CLEAR" then R:ShowWaveClear(gs)
@@ -353,7 +381,7 @@ function E:StopGame()
     E.state               = "IDLE"
     E._wasThrusting       = false
     E._hunterWasThrusting = {}
-    E._engineSoundOn      = false
+    EngineStop()
     self.gameState = nil
     local R = ArcadiaNexus.AOD_Renderer
     if R then R:EnterIdleState() end
@@ -429,6 +457,10 @@ function E:ContinueToNextLevel(expectedStageId)
     if self.state~="WAVE_CLEAR" or not Logic or not Renderer or not gs or not gs.allClear or gs.gameMode~="levels" or gs.level>=30 then return end
     if expectedStageId and expectedStageId~=gs.stageId then return end
     self:_NeutralizeInput()
+    -- Nach jedem dritten Level steht zuerst eine Verbesserung an (Stände aus 1.3.0 holen fehlende nach).
+    local offer=Logic:MakeOffer(gs)
+    if offer and #offer>0 then Renderer:ShowUpgradeChoice(gs); return end
+    gs.offer=nil
 
     gs.level    = gs.level + 1
     gs.allClear = false
@@ -439,6 +471,13 @@ function E:ContinueToNextLevel(expectedStageId)
     Logic:SpawnWave(gs)
     Renderer:OnLevelAdvanced(gs)
     self:_StartLoop()
+end
+
+--- Gewählte Karte: wirkt sofort, dann folgt die nächste Wahl oder das nächste Level.
+function E:PickUpgrade(id,expectedStageId)
+    local gs=self.gameState
+    if self.state~="WAVE_CLEAR" or not gs or expectedStageId and expectedStageId~=gs.stageId then return end
+    if ArcadiaNexus.AOD_Logic:PickUpgrade(gs,id) then self:ContinueToNextLevel(gs.stageId) end
 end
 
 -- ── Win (Level-Modus: alle 30 Level) ────────────────────────

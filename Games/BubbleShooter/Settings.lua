@@ -65,9 +65,15 @@ function S:GetAll()
     return r
 end
 
+-- Zähler und ihre Erfolge (AchievementStore.ResumeCounter)
+local COUNTER_GROUPS = { totalLevels = { "BS_LEVELS" }, totalPowerUsed = { "BS_POWER" }, totalOvercharge = { "BS_OVERCHARGE" } }
+
 function S:AddStat(key, amount)
     local db = GetDB()
     db.stats = db.stats or {}
+    if COUNTER_GROUPS[key] then
+        db.stats[key] = ArcadiaNexus.AchievementStore.ResumeCounter(db.stats[key], COUNTER_GROUPS[key])
+    end
     db.stats[key] = (db.stats[key] or 0) + (amount or 1)
 end
 

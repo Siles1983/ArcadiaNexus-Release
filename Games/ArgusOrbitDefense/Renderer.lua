@@ -1,12 +1,10 @@
 -- ============================================================
 --  ArgusOrbitDefense – Renderer.lua
---  Nur Anzeige. Schreibt NIE in den Game-State zurück.
+--  Fenster, Schiff, Felsen, Geschosse, Bedienleiste und Dialoge. Schreibt NIE in den Game-State zurück.
+--  Kopfzeile, unteres Band und Verbesserungen: Hud.lua. Kristall, Konvoi, Minen, Bosse: Scene.lua.
 --
---  Fixes v33g:
---    - Sternen-Parallax: UV-Repeat pro Schicht, Flug-Kopplung optional
---    - exhaust.tga als Schub-Asset
---    - Meteore/Hunter: WHITE8X8 + SetVertexColor (robust, keine Icon-Pfad-Abhängigkeit)
---    - kein f:Show() in EnterIdleState / OnGameStarted
+--  Aufbau: _panel (Rahmen) > _window (Öffnung, schneidet ab) > _fieldFrame (655 x 510 Einheiten, verkleinert).
+--  _stage liegt unverkleinert über der Öffnung und trägt Logo, Meldungen, Slotmenü und Dialoge.
 -- ============================================================
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -25,7 +23,7 @@ ArcadiaNexus.RegisterGame({ save = { slots = 3 },
     renderer  = "AOD_Renderer",
     engine    = "AOD_Engine",
     container = "_aodContainer",
-    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArgusOrbitDefense\\Assets\\logo\\logo_aod",
+    logo      = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArgusOrbitDefense\\Assets\\aod_logo",
     xp        = 10,
     -- Gamepad (Roadmap 1.5, Schritt 6): dieselben Befehle wie die Tastatur (E:HandleKey).
     input = {
@@ -48,74 +46,50 @@ ArcadiaNexus.RegisterGame({ save = { slots = 3 },
 
 -- ── Asset-Pfade ───────────────────────────────────────────────
 local ASSETS        = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArgusOrbitDefense\\Assets\\"
-local SPRITES       = ASSETS .. "sprites\\"
-local ASSET_STARS   = SPRITES .. "stars"
-local ASSET_STARS2  = SPRITES .. "stars02"   -- zweites Sternenfeld für Fade-Animation
-local ASSET_SHIP    = SPRITES .. "player_ship"
-local ASSET_EXHAUST = SPRITES .. "exhaust"
-local ASSET_ENEMY   = SPRITES .. "enemy_ship"
+local ASSET_STARS   = ASSETS .. "aod_stars_1"
+local ASSET_STARS2  = ASSETS .. "aod_stars_2"   -- nahe Sterne, blenden ein und aus
+local ASSET_SHIP    = ASSETS .. "aod_ship"
+local ASSET_THRUST  = ASSETS .. "aod_thrust"    -- weiß, wird eingefärbt wie der Schuss
+local ASSET_SHOT    = ASSETS .. "aod_shot"
+local ASSET_RING    = ASSETS .. "aod_fx_ring"
+local ASSET_FRAME   = ASSETS .. "aod_frame"
+local ASSET_SKY     = ASSETS .. "aod_bg_"       -- und die Nummer des Kapitels
 local WHITE         = "Interface\\Buttons\\WHITE8X8"
 
--- Logo, Border, Background
-local ASSET_LOGO   = ASSETS .. "logo\\logo_aod"
-local ASSET_BORDER = ASSETS .. "border\\border_aod"
-local ASSET_BG     = ASSETS .. "background\\bg_aod"
+-- Logo
+local ASSET_LOGO   = ASSETS .. "aod_logo"
 
 -- ── Logo-Konstanten ───────────────────────────────────────────
-local LOGO_W = 375
-local LOGO_H = 350
+local LOGO_W = 360
+local LOGO_H = 360
 local LOGO_X = 0
 local LOGO_Y = 0
 
--- ── Layout-Konstanten ─────────────────────────────────────────
-local FIELD_W, FIELD_H = 655, 445
-local FIELD_X = -30
-local FIELD_Y = -10
+-- ── Layout-Konstanten (docs/GDD/ArgusOrbitDefense/01_GDD.md §4) ─
+local FRAME_W, FRAME_H, FRAME_X, FRAME_Y = 620, 514, -10, 8   -- Rahmen auf der Leinwand
+local HOLE_W, HOLE_H, HOLE_X, HOLE_Y     = 560, 436, 30, -44  -- Öffnung im Rahmen
+local FIELD_W, FIELD_H = 655, 510                              -- Spieleinheiten (Logic.FIELD_W/H)
 
--- ── Background-Konstanten ─────────────────────────────────────
-local BG_W     = 610
-local BG_H     = 430
-local BG_X     = 0
-local BG_Y     = 33
-local BG_ALPHA = 0
-
--- ── Border-Konstanten ─────────────────────────────────────────
--- border_aod.tga liegt über dem Spielfeld (OVERLAY).
--- BORDER_W/H = 0 → SetAllPoints (füllt gesamtes Spielfeld)
-local BORDER_W = 797      -- Breite (0 = gesamtes Spielfeld)
-local BORDER_H = 550      -- Höhe   (0 = gesamtes Spielfeld)
-local BORDER_X = 2      -- X-Offset vom CENTER des Spielfelds
-local BORDER_Y = -1      -- Y-Offset vom CENTER des Spielfelds
-
--- Power-Up Icons (Interface\Icons existieren garantiert)
-local ICON_SHIELD = "Interface\\Icons\\Spell_Holy_DevineShield"
-local ICON_RAPID  = "Interface\\Icons\\Ability_Marksmanship"
-
--- Shared PowerUp TGA-Assets (für Drop-Visuals im Spielfeld)
-local PU_ASSET_WEAPON = "Interface\\AddOns\\ArcadiaNexus\\Shared\\PowerUp\\power_up_red"
-local PU_ASSET_SHIELD = "Interface\\AddOns\\ArcadiaNexus\\Shared\\PowerUp\\power_up_green"
-local ICON_SPREAD = "Interface\\Icons\\Ability_Hunter_MultiShot"
-local ICON_BOMB   = "Interface\\Icons\\Spell_Holy_SealOfSacrifice"
-local ICON_LIFE   = "Interface\\Icons\\Spell_Holy_Resurrection"
-
--- Rahmenfarben der Power-Up Drops (r, g, b)
-local PU_COLORS = {
-    SHIELD = { 1.00, 0.85, 0.00 },   -- Gelb
-    RAPID  = { 1.00, 0.20, 0.20 },   -- Rot
-    SPREAD = { 0.20, 0.50, 1.00 },   -- Blau
-    BOMB   = { 1.00, 0.55, 0.10 },   -- Orange
-    LIFE   = { 0.20, 0.90, 0.30 },   -- Grün
+-- Je Gestein zwei Formen, je Gegner Bild, Größe und Abstand der Schubflamme
+local ROCK_ASSETS = {
+    rock = { ASSETS .. "aod_rock_1", ASSETS .. "aod_rock_2" },
+    ice  = { ASSETS .. "aod_ice_1",  ASSETS .. "aod_ice_2" },
+    fel  = { ASSETS .. "aod_fel_1",  ASSETS .. "aod_fel_2" },
 }
-
--- Meteor/Hunter: Assets
-local METEOR_ASSETS = {
-    SPRITES .. "meteo01",
-    SPRITES .. "meteo02",
-    SPRITES .. "meteo03",
+local FOES = {
+    hunter = { tex = ASSETS .. "aod_hunter",       size = 34, thrust = 14 },
+    mine   = { tex = ASSETS .. "aod_minelayer",    size = 40, thrust = 22 },
+    shield = { tex = ASSETS .. "aod_shieldbearer", size = 50, thrust = 20 },
 }
-local COL_HUNTER        = { 0.80, 0.20, 1.00 }  -- Fel-Lila
-
-local METEOR_SIZE = { BIG=38, MEDIUM=22, SMALL=14 }
+R.POWER_ICONS = {}
+for _, key in ipairs({ "SHIELD", "RAPID", "SPREAD", "BOMB", "LIFE" }) do R.POWER_ICONS[key] = ASSETS .. "aod_pu_" .. key:lower() end
+local HOLY_FIRE, FEL_FIRE = { 1, 0.8, 0.5 }, { 0.65, 1, 0.3 }     -- Flamme und Schuss: Draenei, Legion
+local HOLY_SHOT = { 0.65, 0.92, 1 }
+-- Größer gezeichnet als die Trefferkreise, weil das Feld verkleinert erscheint. Das Motiv füllt 112 von 128 px des Bildes.
+local METEOR_SIZE = { BIG=50, MEDIUM=31, SMALL=20 }
+-- Farbe der Bruchstücke
+local ROCK_COLORS = { rock = { 0.88, 0.80, 0.70 }, ice = { 0.55, 0.88, 1 }, fel = { 0.50, 0.95, 0.35 } }
+local PLAIN, FUSE_COLOR = { 1, 1, 1 }, { 1, 0.55, 0.45 }   -- Teufelsgestein kurz vor der Explosion
 
 -- ── Pool-Groessen ─────────────────────────────────────────────
 local POOL_METEORS   = 40
@@ -144,32 +118,18 @@ R._meteorPool    = {}
 R._bulletPool    = {}
 R._hBulletPool   = {}
 R._hunterPool    = {}
-R._hunterThrustPool = {}      -- Exhaust-Frames pro Hunter-Slot
+R._hunterThrustPool = {}      -- Schubflammen, je Gegner eine
 R._puPool        = {}
 R._particlePool  = {}
 R._flashFrame    = nil
 R._flashTex      = nil
 R._pauseOverlay  = nil
-R._shieldHUD     = nil
-R._shieldFS      = nil
-R._rapidHUD      = nil
-R._rapidFS       = nil
-R._spreadHUD     = nil
-R._spreadFS      = nil
 R._shieldRing    = nil
 R._waveBanner    = nil
 R._waveBannerFS  = nil
 R._hunterBannerFS = nil
 R._pauseFS       = nil
-R._scoreLbl      = nil
-R._bombRing      = nil
-R._scoreFS       = nil
-R._waveFS        = nil
-R._livesFS       = nil        -- wird nicht mehr verwendet (Texturen statt FontString)
-R._livesTex      = {}         -- Pool aus Schiff-Texturen für Lebensanzeige
-R._livesBox      = nil
-R._scoreBox      = nil
-R._waveBox       = nil
+R._livesTex      = {}
 R._btnStartStop  = nil   -- Alias, bleibt für Kompatibilität
 R._exitBtn       = nil
 R._btnPause      = nil
@@ -179,7 +139,6 @@ R._endlessChk    = nil
 R._cbEndlessLbl  = nil
 R._diffDropdown  = nil
 R._logoTex       = nil
-R._borderTex     = nil
 R._endlessMode   = true
 R._lastDiff      = "normal"
 R._particleUpdateRunning = false
@@ -193,7 +152,7 @@ function R:Init()
     self:_CreateShip()
     self:_CreatePools()
     self:_CreateFlash()
-    self:_CreateBombRing()
+    self:_CreateScene()
     self:_CreatePauseOverlay()
     self:_CreateControls()
     self:_CreateSlotMenu()
@@ -230,7 +189,7 @@ function R:_CreateMainFrame()
         if R.state == "MENU" then
             R:EnterIdleState()
         end
-        if R._keyFrame then R._keyFrame:EnableKeyboard(false) end
+        R:_KeysOff()
     end)
 end
 
@@ -239,31 +198,37 @@ function R:_CreateFieldFrame()
     local canvas = self._canvas
     if not canvas then return end
 
-    -- Background hinter dem Spielfeld (analog AlienDefense)
-    local bgTex = canvas:CreateTexture(nil, "BACKGROUND", nil, -1)
-    bgTex:SetTexture(ASSET_BG)
-    if BG_W > 0 and BG_H > 0 then
-        bgTex:SetSize(BG_W, BG_H)
-        bgTex:SetPoint("CENTER", canvas, "CENTER", BG_X, BG_Y)
-    else
-        bgTex:SetAllPoints(canvas)
-    end
-    bgTex:SetAlpha(BG_ALPHA)
+    local panel = CreateFrame("Frame", nil, canvas)
+    panel:SetSize(FRAME_W, FRAME_H)
+    panel:SetPoint("TOPLEFT", canvas, "TOPLEFT", FRAME_X, FRAME_Y)
+    local art = panel:CreateTexture(nil, "BACKGROUND")
+    art:SetAllPoints(panel)
+    art:SetTexture(ASSET_FRAME)
+    self._panel = panel
 
-    local field = CreateFrame("Frame", nil, canvas, "BackdropTemplate")
-    field:SetPoint("TOPLEFT", canvas, "TOPLEFT", FIELD_X, FIELD_Y)
+    local window = CreateFrame("Frame", nil, panel)
+    window:SetSize(HOLE_W, HOLE_H)
+    window:SetPoint("TOPLEFT", panel, "TOPLEFT", HOLE_X, HOLE_Y)
+    window:SetClipsChildren(true)
+    self._window = window
+
+    -- Das ganze Feld wird verkleinert: Die Spieleinheiten bleiben die aus 1.3.0, damit bleibt das Fluggefühl gleich.
+    local field = CreateFrame("Frame", nil, window)
     field:SetSize(FIELD_W, FIELD_H)
-    field:SetBackdrop({
-        edgeFile = WHITE,
-        edgeSize = 1,
-        insets   = { left=1, right=1, top=1, bottom=1 },
-    })
-    field:SetBackdropBorderColor(0.15, 0.15, 0.2, 1)
+    field:SetScale(HOLE_W / FIELD_W)
+    field:SetPoint("TOPLEFT", window, "TOPLEFT", 0, 0)
 
-    -- Schwarzer Hintergrund als unterste Textur
-    local blackBg = field:CreateTexture(nil, "BACKGROUND", nil, -2)
-    blackBg:SetAllPoints(field)
-    blackBg:SetColorTexture(0, 0, 0, 1)
+    local stage = CreateFrame("Frame", nil, panel)
+    stage:SetAllPoints(window)
+    stage:SetFrameLevel(field:GetFrameLevel() + 30)
+    stage:EnableMouse(false)
+    self._stage = stage
+
+    -- Himmel über Argus als unterste Textur, die Sterne ziehen darüber
+    local sky = field:CreateTexture(nil, "BACKGROUND", nil, -2)
+    sky:SetAllPoints(field)
+    sky:SetTexture(ASSET_SKY .. "1")
+    self._spaceTex = sky
 
     -- Eine Textur pro Schicht: UV-Repeat statt zweier Kopien (keine Naht, kein Y-Wrap-Loch)
     local function MakeStarLayer(path, sublevel)
@@ -335,43 +300,19 @@ function R:_CreateFieldFrame()
         ScrollStar(nearTex, _nearX + px,       py,       w, h)
     end, { maxDt = 0.25 })
 
-    -- Border-Overlay (border_aod.tga) — eigener Frame über allen Spielobjekten
-    -- fl+5 = Schiff, fl+30 = Border (über Spieler/Feinden), fl+40 = Overlay/Pause
-    local borderFrame = CreateFrame("Frame", nil, canvas)
-    borderFrame:SetFrameLevel(field:GetFrameLevel() + 30)
-    borderFrame:EnableMouse(false)
-    if BORDER_W > 0 and BORDER_H > 0 then
-        borderFrame:SetSize(BORDER_W, BORDER_H)
-        borderFrame:SetPoint("CENTER", field, "CENTER", BORDER_X, BORDER_Y)
-    else
-        borderFrame:SetAllPoints(field)
-    end
-    local borderTex = borderFrame:CreateTexture(nil, "OVERLAY")
-    borderTex:SetAllPoints(borderFrame)
-    borderTex:SetTexture(ASSET_BORDER)
-    self._borderTex = borderTex
-
-    -- Dynamische Feldgröße: Logic wird beim ersten Show() mit den realen Pixelmaßen synchronisiert
-    field:SetScript("OnShow", function(frame)
-        local fw, fh = frame:GetWidth(), frame:GetHeight()
-        if fw and fw > 10 and fh and fh > 10 then
-            local L = ArcadiaNexus.AOD_Logic
-            if L and L.SetFieldSize then L:SetFieldSize(fw, fh) end
-        end
-    end)
-
     -- Wellen-Einblendung (kurz, Mitte)
-    local banner = CreateFrame("Frame", nil, field)
-    banner:SetSize(360, 72)
-    banner:SetPoint("CENTER", field, "CENTER", 0, 40)
-    banner:SetFrameLevel(field:GetFrameLevel() + 20)
+    local banner = CreateFrame("Frame", nil, stage)
+    banner:SetSize(500, 90)
+    banner:SetPoint("CENTER", stage, "CENTER", 0, 90)
+    banner:SetFrameLevel(stage:GetFrameLevel() + 2)
     banner:EnableMouse(false)
     local bannerFS = banner:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     bannerFS:SetPoint("CENTER", banner, "CENTER", 0, 10)
     bannerFS:SetTextColor(0.55, 0.82, 1, 1)
     local hunterFS = banner:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hunterFS:SetPoint("CENTER", banner, "CENTER", 0, -16)
-    hunterFS:SetTextColor(0.85, 0.35, 1, 1)
+    hunterFS:SetPoint("TOP", bannerFS, "BOTTOM", 0, -8)
+    hunterFS:SetWidth(480)
+    hunterFS:SetTextColor(1, 0.93, 0.75, 1)
     hunterFS:Hide()
     banner:Hide()
     self._waveBanner     = banner
@@ -383,123 +324,13 @@ end
 
 -- ── _CreateLogo ───────────────────────────────────────────────
 function R:_CreateLogo()
-    if not self._fieldFrame then return end
+    if not self._stage then return end
     local UI = ArcadiaNexus.UI
     self._logoTex = UI.CreateGameLogo(
-        self._fieldFrame,
+        self._stage,
         ASSET_LOGO,
         { w=LOGO_W, h=LOGO_H, x=LOGO_X, y=LOGO_Y }
     )
-end
-
--- ── HUD ───────────────────────────────────────────────────────
-function R:_CreateHUD()
-    local f = self._canvas
-    if not f then return end
-
-    local function MakeBox(x, y, w, h, br, bg, bb, ba, er, eg, eb)
-        local box,fs=ArcadiaNexus.UI.CreateHudStatBox(f,{w=w,h=h,x=x,y=y,alpha=ba or 0.8,shown=false})
-        if fs then fs:Hide() end
-        box:SetBackdropColor(br,bg,bb,ba or 0.8)
-        box:SetBackdropBorderColor(er,eg,eb,1)
-        return box
-    end
-
-    -- Leben: Schiff-Texturen statt FontString (max. 5 Icons, von links aufgebaut)
-    local LIFE_W, LIFE_H = 20, 20
-    local LIFE_GAP       = 4
-    local LIFE_MAX       = 5
-    local livesBox = MakeBox(80, -32, LIFE_MAX * (LIFE_W + LIFE_GAP) - LIFE_GAP + 8, 32,
-        0.05,0,0,0.8, 0.6,0.15,0.15)
-    self._livesBox = livesBox
-    self._livesTex = {}
-    for i = 1, LIFE_MAX do
-        local t = livesBox:CreateTexture(nil, "ARTWORK")
-        t:SetSize(LIFE_W, LIFE_H)
-        t:SetPoint("LEFT", livesBox, "LEFT", 4 + (i-1) * (LIFE_W + LIFE_GAP), 0)
-        t:SetTexture(ASSET_SHIP)
-        t:Hide()
-        self._livesTex[i] = t
-    end
-    livesBox:Hide()
-
-    -- Score
-    local Lhud = Loc()
-    local scoreBox = MakeBox(224, -32, 144, 48, 0,0.04,0,0.8, 0.4,0.3,0.08)
-    local scoreLbl = scoreBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    scoreLbl:SetPoint("TOPLEFT", scoreBox, "TOPLEFT", 6, -4)
-    scoreLbl:SetText(Lhud.lbl_score or "Score")
-    scoreLbl:SetTextColor(0.6, 0.6, 0.6, 1)
-    local scoreFS = scoreBox:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    scoreFS:SetPoint("TOPLEFT", scoreBox, "TOPLEFT", 6, -20)
-    scoreFS:SetTextColor(1, 0.85, 0, 1)
-    self._scoreFS  = scoreFS
-    self._scoreLbl = scoreLbl
-    self._scoreBox = scoreBox
-    scoreBox:Hide()
-
-    -- Welle (TOPLEFT +468/-32, 104x32)
-    local waveBox = MakeBox(430, -32, 104, 32, 0,0,0.06,0.8, 0.2,0.35,0.7)
-    local waveFS = waveBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    waveFS:SetPoint("CENTER", waveBox, "CENTER", 0, 0)
-    waveFS:SetTextColor(0.4, 0.7, 1, 1)
-    self._waveFS  = waveFS
-    self._waveBox = waveBox
-    waveBox:Hide()
-
-    -- Schild (unten links)
-    local shieldBox = MakeBox(80, -368, 104, 32, 0,0.06,0.3,0.9, 0.3,0.5,1)
-    local shIco = shieldBox:CreateTexture(nil, "ARTWORK")
-    shIco:SetSize(20, 20)
-    shIco:SetPoint("LEFT", shieldBox, "LEFT", 4, 0)
-    shIco:SetTexture(ICON_SHIELD)
-    local shFS = shieldBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    shFS:SetPoint("LEFT", shieldBox, "LEFT", 28, 0)
-    shFS:SetTextColor(0.4, 0.7, 1, 1)
-    shieldBox:Hide()
-    self._shieldHUD = shieldBox
-    self._shieldFS  = shFS
-
-    -- Streuschuss (unten mitte)
-    local spreadBox = MakeBox(255, -368, 104, 32, 0.04,0.08,0.28,0.9, 0.25,0.5,1)
-    local spIco = spreadBox:CreateTexture(nil, "ARTWORK")
-    spIco:SetSize(20, 20)
-    spIco:SetPoint("LEFT", spreadBox, "LEFT", 4, 0)
-    spIco:SetTexture(ICON_SPREAD)
-    local spFS = spreadBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    spFS:SetPoint("LEFT", spreadBox, "LEFT", 28, 0)
-    spFS:SetTextColor(0.45, 0.7, 1, 1)
-    spreadBox:Hide()
-    self._spreadHUD = spreadBox
-    self._spreadFS  = spFS
-
-    -- Schnellfeuer (unten rechts)
-    local rapidBox = MakeBox(430, -368, 104, 32, 0.3,0.06,0,0.9, 1,0.5,0.1)
-    local rpIco = rapidBox:CreateTexture(nil, "ARTWORK")
-    rpIco:SetSize(20, 20)
-    rpIco:SetPoint("LEFT", rapidBox, "LEFT", 4, 0)
-    rpIco:SetTexture(ICON_RAPID)
-    local rpFS = rapidBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    rpFS:SetPoint("LEFT", rapidBox, "LEFT", 28, 0)
-    rpFS:SetTextColor(1, 0.6, 0.2, 1)
-    rapidBox:Hide()
-    self._rapidHUD = rapidBox
-    self._rapidFS  = rpFS
-end
-
-function R:_PowerTooltips()
-    local L=Loc()
-    for _,entry in ipairs({{self._shieldHUD,L.pu_shield,L.tip_shield},{self._rapidHUD,L.pu_rapid,L.tip_rapid},
-        {self._spreadHUD,L.pu_spread,L.tip_spread},{self._livesBox,L.lbl_lives,L.tip_lives}}) do
-        local frame=entry[1]
-        if frame then
-            frame:EnableMouse(true)
-            frame:SetScript("OnEnter",function()
-                if GameTooltip then GameTooltip:SetOwner(frame,"ANCHOR_RIGHT"); GameTooltip:SetText(entry[2] or ""); GameTooltip:AddLine(entry[3] or "",1,1,1,true); GameTooltip:Show() end
-            end)
-            frame:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
-        end
-    end
 end
 
 -- ── Schiff ────────────────────────────────────────────────────
@@ -509,7 +340,7 @@ function R:_CreateShip()
     local fl = field:GetFrameLevel()
 
     local sf = CreateFrame("Frame", nil, field)
-    sf:SetSize(28, 28)
+    sf:SetSize(40, 40)
     sf:SetPoint("CENTER", field, "BOTTOMLEFT", 0, 0)
     sf:SetFrameLevel(fl + 5)
     sf:EnableMouse(false)
@@ -518,23 +349,23 @@ function R:_CreateShip()
     tex:SetTexture(ASSET_SHIP)
 
     local shieldRing = sf:CreateTexture(nil, "BACKGROUND")
-    shieldRing:SetSize(46, 46)
+    shieldRing:SetSize(58, 58)
     shieldRing:SetPoint("CENTER", sf, "CENTER", 0, 0)
-    shieldRing:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    shieldRing:SetTexture(ASSET_RING)
     shieldRing:SetVertexColor(0.45, 0.8, 1)
     shieldRing:SetBlendMode("ADD")
     shieldRing:Hide()
     self._shieldRing = shieldRing
 
-    -- FIX: exhaust.tga als Schub-Asset
     local thrust = CreateFrame("Frame", nil, field)
-    thrust:SetSize(20, 20)
+    thrust:SetSize(24, 24)
     thrust:SetPoint("CENTER", field, "BOTTOMLEFT", 0, 0)
     thrust:SetFrameLevel(fl + 4)
     thrust:EnableMouse(false)
     local thrustTex = thrust:CreateTexture(nil, "ARTWORK")
     thrustTex:SetAllPoints(thrust)
-    thrustTex:SetTexture(ASSET_EXHAUST)
+    thrustTex:SetTexture(ASSET_THRUST)
+    thrustTex:SetVertexColor(HOLY_FIRE[1], HOLY_FIRE[2], HOLY_FIRE[3])
     thrust:Hide()
 
     self._shipFrame   = sf
@@ -545,7 +376,6 @@ function R:_CreateShip()
 end
 
 -- ── Objekt-Pools ─────────────────────────────────────────────
--- FIX: Meteore/Hunter = WHITE8X8 + SetVertexColor (robust, keine Icon-Pfad-Abhängigkeit)
 function R:_AttachPowerDropTooltip(frame)
     frame:EnableMouse(true)
     frame:SetScript("OnEnter",function()
@@ -557,114 +387,50 @@ function R:_AttachPowerDropTooltip(frame)
     frame:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
 end
 
+--- Ein leerer Platz: Rahmen mit einem Bild, das ihn ausfüllt.
+function R:_NewSlot(size, level, path, c)
+    local field = self._fieldFrame
+    local fr = CreateFrame("Frame", nil, field)
+    fr:SetSize(size, size)
+    fr:SetPoint("CENTER", field, "BOTTOMLEFT", 0, 0)
+    fr:SetFrameLevel(field:GetFrameLevel() + level)
+    fr:EnableMouse(false)
+    local tex = fr:CreateTexture(nil, "ARTWORK")
+    tex:SetAllPoints(fr)
+    if path then tex:SetTexture(path) end
+    if c then tex:SetVertexColor(c[1], c[2], c[3]) end
+    fr._tex = tex
+    fr:Hide()
+    return { frame = fr, tex = tex, active = false }
+end
+
+--- Füllt einen Pool bis zur Größe n auf. Felsen, Gegner und Power-ups bekommen ihr Bild erst beim Zeichnen.
+function R:_FillPool(kind, pool, n)
+    while #pool < n do
+        local slot
+        if kind == "bullet" then slot = self:_NewSlot(20, 4, ASSET_SHOT, HOLY_SHOT)
+        elseif kind == "foeBullet" then slot = self:_NewSlot(20, 4, ASSET_SHOT, FEL_FIRE)
+        elseif kind == "flame" then slot = self:_NewSlot(17, 2, ASSET_THRUST, FEL_FIRE)
+        elseif kind == "power" then
+            slot = self:_NewSlot(30, 4)
+            self:_AttachPowerDropTooltip(slot.frame)
+        else slot = self:_NewSlot(34, 3) end
+        pool[#pool + 1] = slot
+    end
+end
+
 function R:_CreatePools()
     local field = self._fieldFrame
     if not field then return end
     local fl = field:GetFrameLevel()
-
-    -- Meteor-Pool (texType wird in UpdatePhysics per Slot gesetzt)
-    self._meteorPool = {}
-    for i = 1, POOL_METEORS do
-        local fr = CreateFrame("Frame", nil, field)
-        fr:SetSize(38, 38)
-        fr:SetPoint("CENTER", field, "BOTTOMLEFT", 0, 0)
-        fr:SetFrameLevel(fl + 3)
-        fr:EnableMouse(false)
-        local tex = fr:CreateTexture(nil, "ARTWORK")
-        tex:SetAllPoints(fr)
-        tex:SetTexture(METEOR_ASSETS[1])
-        fr._tex = tex
-        fr:Hide()
-        self._meteorPool[i] = { frame=fr, tex=tex, active=false }
-    end
-
-    -- Spieler-Projektile: schlanke Textur in quadratischem Frame (Rotation um die Mitte)
-    self._bulletPool = {}
-    for i = 1, POOL_BULLETS do
-        local fr = CreateFrame("Frame", nil, field)
-        fr:SetSize(12, 12)
-        fr:SetPoint("CENTER", field, "BOTTOMLEFT", 0, 0)
-        fr:SetFrameLevel(fl + 4)
-        fr:EnableMouse(false)
-        local tex = fr:CreateTexture(nil, "ARTWORK")
-        tex:SetSize(4, 10)
-        tex:SetPoint("CENTER", fr, "CENTER", 0, 0)
-        tex:SetColorTexture(0.5, 0.85, 1, 1)
-        fr._tex = tex
-        fr:Hide()
-        self._bulletPool[i] = { frame=fr, tex=tex, active=false }
-    end
-
-    -- Hunter-Projektile (gleiche Rotations-Logik, 4x8)
-    self._hBulletPool = {}
-    for i = 1, POOL_H_BULLETS do
-        local fr = CreateFrame("Frame", nil, field)
-        fr:SetSize(12, 12)
-        fr:SetPoint("CENTER", field, "BOTTOMLEFT", 0, 0)
-        fr:SetFrameLevel(fl + 4)
-        fr:EnableMouse(false)
-        local tex = fr:CreateTexture(nil, "ARTWORK")
-        tex:SetSize(4, 8)
-        tex:SetPoint("CENTER", fr, "CENTER", 0, 0)
-        tex:SetColorTexture(0.8, 0.2, 1, 1)
-        fr._tex = tex
-        fr:Hide()
-        self._hBulletPool[i] = { frame=fr, tex=tex, active=false }
-    end
-
-    -- Fel Hunter (enemy_ship.tga)
-    self._hunterPool = {}
-    self._hunterThrustPool = {}
-    for i = 1, POOL_HUNTERS do
-        local fr = CreateFrame("Frame", nil, field)
-        fr:SetSize(22, 22)
-        fr:SetPoint("CENTER", field, "BOTTOMLEFT", 0, 0)
-        fr:SetFrameLevel(fl + 3)
-        fr:EnableMouse(false)
-        local tex = fr:CreateTexture(nil, "ARTWORK")
-        tex:SetAllPoints(fr)
-        tex:SetTexture(ASSET_ENEMY)
-        fr._tex = tex
-        fr:Hide()
-        self._hunterPool[i] = { frame=fr, tex=tex, active=false }
-
-        -- Exhaust-Frame pro Hunter-Slot
-        local ef = CreateFrame("Frame", nil, field)
-        ef:SetSize(14, 14)
-        ef:SetPoint("CENTER", field, "BOTTOMLEFT", 0, 0)
-        ef:SetFrameLevel(fl + 2)
-        ef:EnableMouse(false)
-        local etex = ef:CreateTexture(nil, "ARTWORK")
-        etex:SetAllPoints(ef)
-        etex:SetTexture(ASSET_EXHAUST)
-        ef._tex = etex
-        ef:Hide()
-        self._hunterThrustPool[i] = ef
-    end
-
-    -- Power-Up Drops (Icon-Textur, goldener Rand)
-    local PU_ICONS = { SHIELD=ICON_SHIELD, RAPID=ICON_RAPID, SPREAD=ICON_SPREAD, BOMB=ICON_BOMB, LIFE=ICON_LIFE }
-    self._puPool = {}
-    for i = 1, POOL_POWERUPS do
-        local fr = CreateFrame("Frame", nil, field, "BackdropTemplate")
-        fr:SetSize(24, 24)
-        fr:SetPoint("CENTER", field, "BOTTOMLEFT", 0, 0)
-        fr:SetFrameLevel(fl + 4)
-        fr:EnableMouse(false)
-        fr:SetBackdrop({ bgFile=WHITE, edgeFile=WHITE, edgeSize=2, insets={left=2,right=2,top=2,bottom=2} })
-        fr:SetBackdropColor(0, 0, 0, 0.7)
-        fr:SetBackdropBorderColor(1, 0.85, 0, 1)
-        local tex = fr:CreateTexture(nil, "ARTWORK")
-        tex:SetAllPoints(fr)
-        tex:SetTexture(ICON_SHIELD)
-        fr._tex   = tex
-        fr._icons = PU_ICONS
-        self:_AttachPowerDropTooltip(fr)
-        local symbol=fr:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
-        symbol:SetPoint("CENTER",fr,"CENTER",0,0); fr._symbol=symbol
-        fr:Hide()
-        self._puPool[i] = { frame=fr, tex=tex, active=false }
-    end
+    self._meteorPool, self._bulletPool, self._hBulletPool = {}, {}, {}
+    self._hunterPool, self._hunterThrustPool, self._puPool = {}, {}, {}
+    self:_FillPool("meteor", self._meteorPool, POOL_METEORS)
+    self:_FillPool("bullet", self._bulletPool, POOL_BULLETS)
+    self:_FillPool("foeBullet", self._hBulletPool, POOL_H_BULLETS)
+    self:_FillPool("foe", self._hunterPool, POOL_HUNTERS)
+    self:_FillPool("flame", self._hunterThrustPool, POOL_HUNTERS)
+    self:_FillPool("power", self._puPool, POOL_POWERUPS)
 
     -- Partikel
     self._particlePool = {}
@@ -701,33 +467,15 @@ function R:_CreateFlash()
     self._flashTex   = tex
 end
 
-function R:_CreateBombRing()
-    local field = self._fieldFrame
-    if not field then return end
-    local ring = CreateFrame("Frame", nil, field)
-    ring:SetSize(40, 40)
-    ring:SetPoint("CENTER", field, "BOTTOMLEFT", 0, 0)
-    ring:SetFrameLevel(field:GetFrameLevel() + 8)
-    ring:EnableMouse(false)
-    local tex = ring:CreateTexture(nil, "OVERLAY")
-    tex:SetAllPoints(ring)
-    tex:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-    tex:SetVertexColor(1.0, 0.85, 0.25)
-    tex:SetBlendMode("ADD")
-    ring._tex = tex
-    ring:Hide()
-    self._bombRing = ring
-end
-
 -- ── Pause-Overlay ─────────────────────────────────────────────
 function R:_CreatePauseOverlay()
-    local field = self._fieldFrame
+    local field = self._stage
     if not field then return end
 
     local ov = CreateFrame("Frame", nil, field, "BackdropTemplate")
     ov:SetSize(200, 60)
     ov:SetPoint("CENTER", field, "CENTER", 0, 0)
-    ov:SetFrameLevel(field:GetFrameLevel() + 35)
+    ov:SetFrameLevel(field:GetFrameLevel() + 5)
     ov:SetBackdrop({ bgFile=WHITE, edgeFile=WHITE, edgeSize=2, insets={left=2,right=2,top=2,bottom=2} })
     ov:SetBackdropColor(0, 0, 0, 0.85)
     ov:SetBackdropBorderColor(0.4, 0.6, 1, 1)
@@ -848,11 +596,11 @@ function R:_CreateSlotMenu()
     local UI = ArcadiaNexus.UI
     local L  = ArcadiaNexus.GetLocaleTable("ARGUSORBDEFENSE")
     local S  = ArcadiaNexus.AOD_Settings
-    if not UI or not UI.CreateSaveSlotMenu or not self._fieldFrame then return end
+    if not UI or not UI.CreateSaveSlotMenu or not self._stage then return end
 
     self._slotMenu = UI.CreateSaveSlotMenu({
-        parent        = self._fieldFrame,
-        confirmParent = self._fieldFrame,
+        parent        = self._stage,
+        confirmParent = self._stage,
         maxSlots      = (S and S.MAX_SLOTS) or 3,
         L             = L,
         title         = L and L.menu_title,
@@ -862,7 +610,7 @@ function R:_CreateSlotMenu()
             local score = (ArcadiaNexus.Format and ArcadiaNexus.Format.Score(save.score or 0))
                 or tostring(save.score or 0)
             local mode=save.gameMode or save.mode or "levels"
-            local stage=mode=="endless" and (save.version==2 and tostring(save.wave) or "?") or tostring(save.level or 1)
+            local stage=mode=="endless" and (save.version and tostring(save.wave) or "?") or tostring(save.level or 1)
             return string.format("%s %s · %s · %s",loc["mode_"..mode] or mode,stage,
                 loc["diff_"..(save.difficulty or save.diff or "normal")] or "Normal",score)
         end,
@@ -885,7 +633,7 @@ end
 
 function R:EnterSlotMenu()
     self.state = "MENU"
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
+    ArcadiaNexus.UI.HideResultDialog(self._stage)
     if self._logoTex  then self._logoTex:Hide()  end
     if self._startBtn then self._startBtn:Hide() end
     if self._exitBtn  then self._exitBtn:Show()  end
@@ -918,6 +666,12 @@ function R:_CreateKeyFrame()
     kf:SetScript("OnKeyDown",function(frame,key) input(frame,key,true) end)
     kf:SetScript("OnKeyUp",function(frame,key) input(frame,key,false) end)
     self._keyFrame = kf
+end
+
+--- Ohne Tastatur kommt kein Loslassen an: gehaltene und gesperrte Tasten vergessen, sonst wirkt der nächste erste Druck nicht.
+function R:_KeysOff()
+    self._keyHeld, self._keyBlocked = {}, {}
+    if self._keyFrame then self._keyFrame:EnableKeyboard(false) end
 end
 
 function R:NeutralizeInput()
@@ -988,31 +742,12 @@ end
 -- ── UpdatePhysics ─────────────────────────────────────────────
 
 function R:_GrowObjectPools(gs)
-    local field=self._fieldFrame; local fl=field:GetFrameLevel()
-    local icons={SHIELD=ICON_SHIELD,RAPID=ICON_RAPID,SPREAD=ICON_SPREAD,BOMB=ICON_BOMB,LIFE=ICON_LIFE}
-    local specs={{self._meteorPool,#gs.meteors,38,3,"meteor"},
-        {self._bulletPool,#gs.bullets,12,4,"bullet"},{self._hBulletPool,#gs.hunterBullets,12,4,"hunterBullet"},
-        {self._puPool,#gs.powerDrops,24,4,"power"}}
-    for _,sp in ipairs(specs) do
-        local pool=sp[1]
-        while #pool<sp[2] do
-            local fr=CreateFrame("Frame",nil,field,sp[5]=="power" and "BackdropTemplate" or nil)
-            fr:SetSize(sp[3],sp[3]); fr:SetFrameLevel(fl+sp[4]); fr:EnableMouse(false)
-            local tex=fr:CreateTexture(nil,"ARTWORK"); fr._tex=tex
-            if sp[5]=="bullet" or sp[5]=="hunterBullet" then
-                tex:SetSize(4,sp[5]=="bullet" and 10 or 8); tex:SetPoint("CENTER",fr,"CENTER",0,0)
-                tex:SetColorTexture(sp[5]=="bullet" and 0.5 or 0.8,sp[5]=="bullet" and 0.85 or 0.2,1,1)
-            else tex:SetAllPoints(fr) end
-            if sp[5]=="power" then
-                fr:SetBackdrop({bgFile=WHITE,edgeFile=WHITE,edgeSize=2,insets={left=2,right=2,top=2,bottom=2}})
-                fr:SetBackdropColor(0,0,0,0.7); fr._icons=icons
-                self:_AttachPowerDropTooltip(fr)
-                local symbol=fr:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
-                symbol:SetPoint("CENTER",fr,"CENTER",0,0); fr._symbol=symbol
-            end
-            fr:Hide(); pool[#pool+1]={frame=fr,tex=tex,active=false}
-        end
-    end
+    self:_FillPool("meteor", self._meteorPool, #gs.meteors)
+    self:_FillPool("bullet", self._bulletPool, #gs.bullets)
+    self:_FillPool("foeBullet", self._hBulletPool, #gs.hunterBullets)
+    self:_FillPool("foe", self._hunterPool, #gs.hunters)
+    self:_FillPool("flame", self._hunterThrustPool, #gs.hunters)
+    self:_FillPool("power", self._puPool, #gs.powerDrops)
 end
 
 function R:UpdatePhysics(gs)
@@ -1020,6 +755,12 @@ function R:UpdatePhysics(gs)
     if not field or not gs then return end
 
     self:_GrowObjectPools(gs)
+    self:_DrawScene(gs)
+    local chapter = gs.gameMode == "levels" and ArcadiaNexus.AOD_Logic:Chapter(gs.level) or 1
+    if self._chapter ~= chapter then
+        self._chapter = chapter
+        self._spaceTex:SetTexture(ASSET_SKY .. chapter)
+    end
     local ship = gs.ship
     if ship.alive then
         self._shipFrame:SetPoint("CENTER", field, "BOTTOMLEFT", ship.x, ship.y)
@@ -1031,12 +772,13 @@ function R:UpdatePhysics(gs)
         end
         self._shipFrame:Show()
 
-        -- Schub-Effekt mit exhaust.tga
+        -- Schubflamme hinter der Düse, flackert
         if ship.thrusting then
-            local tx = ship.x - math.cos(ship.angle - math.pi/2) * 18
-            local ty = ship.y - math.sin(ship.angle - math.pi/2) * 18
+            local tx = ship.x - math.cos(ship.angle - math.pi/2) * 24
+            local ty = ship.y - math.sin(ship.angle - math.pi/2) * 24
             self._thrustFrame:SetPoint("CENTER", field, "BOTTOMLEFT", tx, ty)
             self._thrustTex:SetRotation(ship.angle)
+            self._thrustTex:SetAlpha(0.75 + 0.25 * math.random())
             self._thrustFrame:Show()
         else
             self._thrustFrame:Hide()
@@ -1058,17 +800,18 @@ function R:UpdatePhysics(gs)
         if self._shieldRing then self._shieldRing:Hide() end
     end
 
-    -- Meteore (Größe + Asset per texType)
+    -- Meteore (Größe nach Klasse, Bild nach Gestein)
     HideAllPool(self._meteorPool)
     for i, m in ipairs(gs.meteors) do
         local slot = self._meteorPool[i]
         if slot then
             local sz    = METEOR_SIZE[m.size] or 22
-            local asset = METEOR_ASSETS[m.texType or 1] or METEOR_ASSETS[1]
             slot.frame:SetSize(sz, sz)
             slot.frame:SetPoint("CENTER", field, "BOTTOMLEFT", m.x, m.y)
-            slot.tex:SetTexture(asset)
+            slot.tex:SetTexture(ROCK_ASSETS[m.kind or "rock"][(m.texType or 1) % 2 + 1])
             slot.tex:SetRotation(m.rotAngle)
+            local c = m.fuse and math.floor(m.fuse * 14) % 2 == 0 and FUSE_COLOR or PLAIN
+            slot.tex:SetVertexColor(c[1], c[2], c[3])
             slot.active = true
             slot.frame:Show()
         end
@@ -1103,108 +846,45 @@ function R:UpdatePhysics(gs)
         end
     end
 
-    -- Fel Hunter
+    -- Schiffe der Legion und ihre Schubflammen
     HideAllPool(self._hunterPool)
-    -- Alle Hunter-Exhausts initial verstecken
-    for _, ef in ipairs(self._hunterThrustPool) do ef:Hide() end
+    HideAllPool(self._hunterThrustPool)
     for i, h in ipairs(gs.hunters) do
-        local angle = math.atan2(h.vy, h.vx) + math.pi / 2
-        local slot = self._hunterPool[i]
-        if slot then
-            slot.frame:SetPoint("CENTER", field, "BOTTOMLEFT", h.x, h.y)
-            slot.tex:SetRotation(angle)
-            slot.active = true
-            slot.frame:Show()
-        end
-        -- Exhaust wenn Hunter beschleunigt (gleiche Achse wie Player-Ship)
-        local ef = self._hunterThrustPool[i]
-        if ef then
-            if h.thrusting then
-                local ex = h.x - math.cos(angle - math.pi/2) * 14
-                local ey = h.y - math.sin(angle - math.pi/2) * 14
-                ef:SetPoint("CENTER", field, "BOTTOMLEFT", ex, ey)
-                if ef._tex then ef._tex:SetRotation(angle) end
-                ef:Show()
-            else
-                ef:Hide()
-            end
+        local angle = (h.face or math.atan2(h.vy, h.vx)) + math.pi / 2
+        local foe, slot = FOES[h.kind or "hunter"], self._hunterPool[i]
+        slot.frame:SetSize(foe.size, foe.size)
+        slot.frame:SetPoint("CENTER", field, "BOTTOMLEFT", h.x, h.y)
+        slot.tex:SetTexture(foe.tex)
+        slot.tex:SetRotation(angle)
+        slot.active = true
+        slot.frame:Show()
+        if h.thrusting then
+            local flame = self._hunterThrustPool[i]
+            flame.frame:SetPoint("CENTER", field, "BOTTOMLEFT",
+                h.x - math.cos(angle - math.pi/2) * foe.thrust, h.y - math.sin(angle - math.pi/2) * foe.thrust)
+            flame.tex:SetRotation(angle)
+            flame.active = true
+            flame.frame:Show()
         end
     end
 
-    -- Power-Up Drops: originale TGA-Assets, Rahmenfarbe pro Typ
     HideAllPool(self._puPool)
     for i, p in ipairs(gs.powerDrops) do
         local slot = self._puPool[i]
-        if slot then
-            slot.frame._puType=p.puType
-            slot.frame:SetPoint("CENTER", field, "BOTTOMLEFT", p.x, p.y)
-            -- TGA-Assets: SHIELD → grünes Asset, alle anderen → rotes Asset (original)
-            if p.puType == "SHIELD" then
-                slot.tex:SetTexture(PU_ASSET_SHIELD)
-            else
-                slot.tex:SetTexture(PU_ASSET_WEAPON)
-            end
-            -- Rahmenfarbe pro Typ
-            if slot.frame._symbol then slot.frame._symbol:SetText(({SHIELD="S",RAPID="R",SPREAD="3",BOMB="B",LIFE="+"})[p.puType] or "?") end
-            local col = PU_COLORS[p.puType] or PU_COLORS.SHIELD
-            slot.frame:SetBackdropBorderColor(col[1], col[2], col[3], 1)
-            local pulse = math.sin(p.lifetime * 4) * 2
-            slot.frame:SetSize(24 + pulse, 24 + pulse)
-            slot.active = true
-            slot.frame:Show()
-        end
-    end
-end
-
--- ── HUD ───────────────────────────────────────────────────────
-function R:UpdateHUD(gs)
-    if not gs then return end
-    if not self._powerTipsReady then self:_PowerTooltips(); self._powerTipsReady=true end
-    local L = Loc()
-    if self._scoreLbl then self._scoreLbl:SetText(L.lbl_score or "Score") end
-    if self._scoreFS then self._scoreFS:SetText(ArcadiaNexus.Format.Score(gs.score or 0)) end
-    if self._waveFS  then
-        if gs.gameMode == "levels" then
-            self._waveFS:SetText(string.format(L.hud_level or "Level %d/30", gs.level or 1))
-        else
-            self._waveFS:SetText(string.format(L.overlay_wave or "Wave %d", gs.wave or 1))
-        end
-    end
-    if self._livesTex then
-        local count = math.max(0, gs.lives or 0)
-        for i, t in ipairs(self._livesTex) do
-            if i <= count then t:Show() else t:Hide() end
-        end
-    end
-    if self._shieldHUD then
-        if gs.shieldTimer and gs.shieldTimer > 0 then
-            if self._shieldFS then self._shieldFS:SetText(string.format("%.1fs", gs.shieldTimer)) end
-            self._shieldHUD:Show()
-        else
-            self._shieldHUD:Hide()
-        end
-    end
-    if self._rapidHUD then
-        if gs.rapidTimer and gs.rapidTimer > 0 then
-            if self._rapidFS then self._rapidFS:SetText(string.format("%.1fs", gs.rapidTimer)) end
-            self._rapidHUD:Show()
-        else
-            self._rapidHUD:Hide()
-        end
-    end
-    if self._spreadHUD then
-        if gs.spreadTimer and gs.spreadTimer > 0 then
-            if self._spreadFS then self._spreadFS:SetText(string.format("%.1fs", gs.spreadTimer)) end
-            self._spreadHUD:Show()
-        else
-            self._spreadHUD:Hide()
-        end
+        slot.frame._puType = p.puType
+        slot.frame:SetPoint("CENTER", field, "BOTTOMLEFT", p.x, p.y)
+        slot.tex:SetTexture(self.POWER_ICONS[p.puType])
+        local size = 30 + math.sin(p.lifetime * 4) * 2
+        slot.frame:SetSize(size, size)
+        slot.active = true
+        slot.frame:Show()
     end
 end
 
 function R:UpdatePowerUpBar(gs) self:UpdateHUD(gs) end
 
-function R:ShowWaveBanner(gs)
+--- Einblendung zu Beginn: Auftrag und wie er geht. failed: Auftrag, der eben gescheitert ist.
+function R:ShowWaveBanner(gs, failed)
     local banner = self._waveBanner
     local fs = self._waveBannerFS
     if not banner or not fs or not gs then return end
@@ -1215,18 +895,21 @@ function R:ShowWaveBanner(gs)
         fs:SetText(string.format(L.overlay_wave or "Wave %d", gs.wave or 1))
     end
     local hunterFS = self._hunterBannerFS
-    local hasHunters = gs.hunters and #gs.hunters > 0
+    local kind = gs.gameMode == "levels" and (gs.mission and gs.mission.kind or "clear")
+    local hint
+    if failed then
+        fs:SetText(L.fail_title)
+        hint = L["fail_" .. failed]
+    elseif kind == "boss" then hint = gs.boss and L["boss_" .. gs.boss.id .. "_hint"]
+    elseif kind then hint = L["hint_" .. kind]
+    elseif #gs.hunters > 0 then hint = L.overlay_hunters end
     if hunterFS then
-        if hasHunters then
-            hunterFS:SetText(L.overlay_hunters or "Fel Hunters incoming!")
-            hunterFS:Show()
-        else
-            hunterFS:Hide()
-        end
+        hunterFS:SetText(hint or "")
+        if hint then hunterFS:Show() else hunterFS:Hide() end
     end
     banner:SetAlpha(1)
     banner:Show()
-    local remain = hasHunters and 1.7 or 1.35
+    local remain = (kind or failed) and 3.5 or hint and 1.7 or 1.35
     local sid = ArcadiaNexus.AOD_Engine and ArcadiaNexus.AOD_Engine._sessionId
     ArcadiaNexus.GameLoop.Animate(banner, function(dt, self_f)
         local E = ArcadiaNexus.AOD_Engine
@@ -1248,11 +931,9 @@ end
 function R:OnGameStarted(gs)
     self.state = "PLAYING"
 
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
+    ArcadiaNexus.UI.HideResultDialog(self._stage)
     self:HidePause()
-    if self._shieldHUD    then self._shieldHUD:Hide()    end
-    if self._rapidHUD     then self._rapidHUD:Hide()     end
-    if self._spreadHUD    then self._spreadHUD:Hide()    end
+    self:HideUpgradeChoice()
     if self._logoTex      then self._logoTex:Hide()      end
     if self._slotMenu     then self._slotMenu:Hide()     end
 
@@ -1267,9 +948,7 @@ function R:OnGameStarted(gs)
     self._shipParallaxX = 0
     self._shipParallaxY = 0
 
-    if self._livesBox then self._livesBox:Show() end
-    if self._scoreBox then self._scoreBox:Show() end
-    if self._waveBox  then self._waveBox:Show()  end
+    self:_ShowHUD(true)
 
     self:_StartParticleUpdate()
     self:UpdatePhysics(gs)
@@ -1281,50 +960,51 @@ function R:OnGameStarted(gs)
 end
 
 function R:OnLevelAdvanced(gs)
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
+    ArcadiaNexus.UI.HideResultDialog(self._stage)
+    self:HideUpgradeChoice()
     self:UpdateHUD(gs)
     self:ShowWaveBanner(gs)
 end
 
 function R:OnMeteorDestroyed(meteor, isBomb)
-    if meteor then self:_SpawnParticles(meteor.x, meteor.y, isBomb and 4 or 7, 0.2, 1.0, 0.2, 80, 0.6) end
+    if not meteor then return end
+    local c = ROCK_COLORS[meteor.kind or "rock"]
+    self:_SpawnParticles(meteor.x, meteor.y, isBomb and 4 or 7, c[1], c[2], c[3], 80, 0.6)
+    self:_Burst(meteor.x, meteor.y, (METEOR_SIZE[meteor.size] or 22) * 1.3, c)
 end
 
 function R:OnHunterDestroyed(hunter, isBomb)
-    if hunter then self:_SpawnParticles(hunter.x, hunter.y, isBomb and 5 or 8, 0.8, 0.2, 1.0, 90, 0.7) end
+    if not hunter then return end
+    self:_SpawnParticles(hunter.x, hunter.y, isBomb and 5 or 8, 0.65, 1, 0.3, 90, 0.7)
+    self:_Burst(hunter.x, hunter.y, 56, { 0.75, 1, 0.35 })
 end
 
-function R:OnBombExplode(x, y)
+function R:OnBombExplode(x, y, radius)
     self:_SpawnParticles(x, y, 20, 1, 0.9, 0.3, 150, 1.0)
-    local ring = self._bombRing
-    local field = self._fieldFrame
-    if not ring or not field then return end
-    local Logic = ArcadiaNexus.AOD_Logic
-    local radius = (Logic and Logic.BOMB_RADIUS) or 120
-    ring:ClearAllPoints()
-    ring:SetPoint("CENTER", field, "BOTTOMLEFT", x, y)
-    ring:SetSize(40, 40)
-    ring:SetAlpha(1)
-    ring:Show()
-    local elapsed = 0
-    local dur = 0.45
-    local sid = ArcadiaNexus.AOD_Engine and ArcadiaNexus.AOD_Engine._sessionId
-    ArcadiaNexus.GameLoop.Animate(ring, function(dt, self_f)
-        local E = ArcadiaNexus.AOD_Engine
-        if ArcadiaNexus.GameSession and not ArcadiaNexus.GameSession:IsSession(E, sid) then
-            self_f:Hide()
-            return false
-        end
-        elapsed = elapsed + dt
-        local p = elapsed / dur
-        if p >= 1 then
-            self_f:Hide()
-            return false
-        end
-        local sz = (40 + (radius * 2 - 40) * p)
-        self_f:SetSize(sz, sz)
-        self_f:SetAlpha(1 - p)
-    end, { maxDt = 0.25 })
+    self:_Ring(x, y, radius or ArcadiaNexus.AOD_Logic.BOMB_RADIUS, 1, 0.85, 0.25)
+end
+
+--- Teufelsgestein, Mine oder abgeschossenes Bauteil
+function R:OnBlast(x, y, radius)
+    self:_SpawnParticles(x, y, 10, 0.5, 1, 0.3, 130, 0.5)
+    self:_Burst(x, y, radius * 1.4, { 0.6, 1, 0.35 })
+    self:_Ring(x, y, radius, 0.5, 1, 0.3)
+end
+
+--- Kleine Funken: Treffer, abgeblockter Schuss, eingesammelter Kristall, verlorenes Konvoischiff
+local SPARKS = { foe_hit = { 5, 0.8, 1, 0.4 }, boss_hit = { 3, 1, 0.8, 0.4 }, blocked = { 3, 0.7, 0.9, 1 }, mine_destroyed = { 7, 0.5, 1, 0.3 },
+    shard = { 10, 0.8, 0.65, 1 }, target_hurt = { 10, 1, 0.4, 0.4 }, convoy_lost = { 18, 1, 0.8, 0.4 }, boss_destroyed = { 40, 1, 0.8, 0.4 } }
+local BURSTS = { mine_destroyed = 40, convoy_lost = 70, boss_destroyed = 200 }     -- Größe der Explosion dazu
+function R:OnSpark(kind, x, y)
+    local s = SPARKS[kind]
+    if not (s and x and y) then return end
+    self:_SpawnParticles(x, y, s[1], s[2], s[3], s[4], 100, 0.5)
+    if BURSTS[kind] then self:_Burst(x, y, BURSTS[kind], { s[2], s[3], s[4] }) end
+end
+
+function R:OnMissionFailed(kind, gs)
+    self:UpdateHUD(gs)
+    if not gs.gameOver then self:ShowWaveBanner(gs, kind) end
 end
 
 function R:OnShoot(gs)
@@ -1406,7 +1086,7 @@ end
 
 function R:ShowWaveClear(gs)
     local stageId=gs.stageId
-    local field = self._fieldFrame
+    local field = self._stage
     if not field then return end
     local L  = ArcadiaNexus.GetLocaleTable("ARGUSORBDEFENSE") or {}
     local UI = ArcadiaNexus.UI
@@ -1446,7 +1126,7 @@ function R:ShowWaveClear(gs)
 end
 
 function R:ShowVictory(gs)
-    local field = self._fieldFrame
+    local field = self._stage
     if not field then return end
     local L  = ArcadiaNexus.GetLocaleTable("ARGUSORBDEFENSE") or {}
     local UI = ArcadiaNexus.UI
@@ -1467,12 +1147,12 @@ function R:ShowVictory(gs)
 end
 
 function R:ShowGameOver(gs)
-    local field = self._fieldFrame
+    local field = self._stage
     if not field then return end
     local L  = ArcadiaNexus.GetLocaleTable("ARGUSORBDEFENSE") or {}
     local UI = ArcadiaNexus.UI
     UI.ShowArcadeResult(field, {
-        title      = L["state_gameover"] or "Schiff zerstört!",
+        title      = gs.mission and gs.mission.failed and L.fail_title or L["state_gameover"] or "Schiff zerstört!",
         titleColor = { 1, 0.27, 0.27 },
         score      = gs.score,
         gameId     = "ARGUSORBDEFENSE",
@@ -1496,31 +1176,27 @@ function R:EnterIdleState()
     HideAllPool(self._bulletPool)
     HideAllPool(self._hBulletPool)
     HideAllPool(self._hunterPool)
-    for _, ef in ipairs(self._hunterThrustPool) do ef:Hide() end
+    HideAllPool(self._hunterThrustPool)
     HideAllPool(self._puPool)
     HideAllPool(self._particlePool)
+    self:_ClearScene()
+    self:HideUpgradeChoice()
+    self:_ShowHUD(false)
 
     if self._shipFrame    then self._shipFrame:Hide()    end
     if self._thrustFrame  then self._thrustFrame:Hide()  end
     self:HidePause()
-    ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
-    if self._shieldHUD    then self._shieldHUD:Hide()    end
-    if self._rapidHUD     then self._rapidHUD:Hide()     end
-    if self._spreadHUD    then self._spreadHUD:Hide()    end
+    ArcadiaNexus.UI.HideResultDialog(self._stage)
     if self._shieldRing   then self._shieldRing:Hide()   end
     if self._waveBanner   then
         ArcadiaNexus.GameLoop.StopAnimation(self._waveBanner)
         self._waveBanner:Hide()
     end
     if self._flashFrame   then self._flashFrame:Hide()   end
-    if self._bombRing     then
-        ArcadiaNexus.GameLoop.StopAnimation(self._bombRing)
-        self._bombRing:Hide()
-    end
     if self._logoTex      then self._logoTex:Show()      end
     if self._slotMenu     then self._slotMenu:Hide()     end
 
-    if self._keyFrame then self._keyFrame:EnableKeyboard(false) end
+    self:_KeysOff()
 
     if self._particleLoop then self._particleLoop:Stop() end
     self._particleUpdateRunning = false
@@ -1532,8 +1208,5 @@ function R:EnterIdleState()
     if self._endlessChk   then self._endlessChk:Show() end
     if self._cbEndlessLbl then self._cbEndlessLbl:Show() end
 
-    if self._livesBox then self._livesBox:Hide() end
-    if self._scoreBox then self._scoreBox:Hide() end
-    if self._waveBox  then self._waveBox:Hide()  end
     -- KEIN f:Show() hier — Framework steuert Container-Sichtbarkeit
 end

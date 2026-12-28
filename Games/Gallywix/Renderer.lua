@@ -77,6 +77,7 @@ function R:Init()
     A._gwxContainer = self.frame
     self.frame:SetScript("OnHide", function()
         if A.MatchShell and A.MatchShell._reparenting then return end
+        R:_StopPresenterProbe()
         R._hidden=true
         if R._keyFrame then R._keyFrame:EnableKeyboard(false) end
         R._heldKeys={}
@@ -178,6 +179,7 @@ function R:Init()
         if E.mode~="hotseat" then E:StopGame() else E:SaveAndPause() end
     end)
     self.slots=UI.CreateSaveSlotMenu({parent=self._canvas,maxSlots=3,L=Locale(),
+        prepare=function() A.GWX_Settings:CleanSlots() end,
         loadSlot=function(slot) return A.GWX_Settings:LoadSlot(slot) end,
         deleteSlot=function(slot) A.GWX_Settings:SaveSlot(slot,nil) end,
         formatInfo=function(save)
@@ -711,22 +713,69 @@ function R:SetGallywixDancing(dancing)
         self:RefreshGallywixStatus()
     end
 end
+R.PRESENTERS={Sylvanas={28213,39482,15427},Jaina={80015,73812,30865,17122}}
+-- Eigene Nummern für WoW Forever: Die obigen gibt es dort nicht, 15427 gehört dort einem männlichen Nachtelf (Siles, 2026-12-28).
+R.PRESENTERS_FOREVER={Sylvanas={11657},Jaina={2970}}
+local PRESENTER_WAIT=1 -- Sekunden, die ein Modell in WoW Forever zum Laden bekommt
+-- Retail: erste Nummer, die der Client annimmt. In WoW Forever zählt erst eine geladene
+-- Modelldatei. Hat keine eine, bleiben Figur und Name weg.
+function R:_LoadPresenter(name)
+    local actor,MT=self._presenter,A.MatchTransport
+    local forever=MT and MT.IsForever and MT.IsForever()
+    local ids=(forever and R.PRESENTERS_FOREVER or R.PRESENTERS)[name]
+    self._presenterMissing=false
+    self._presenterName:SetText(name)
+    if self._presenterGuard then self._presenterGuard:Cancel() end
+    if not forever then
+        for _,id in ipairs(ids) do
+            local ok,result=Call(actor,"SetModelByCreatureDisplayID",id)
+            if ok and result~=false then break end
+        end
+        return
+    end
+    local guard=self._presenterGuard or A.TimerGuard.New()
+    self._presenterGuard=guard
+    local function Loaded()
+        local ok,fileID=Call(actor,"GetModelFileID")
+        return ok and type(fileID)=="number" and fileID>0
+    end
+    local function Try(index)
+        self._presenterProbing=false
+        if not ids[index] then
+            self._presenterMissing=true
+            self._presenterScene:Hide(); self._presenterName:SetText("")
+            return
+        end
+        Call(actor,"ClearModel")
+        local ok,result=Call(actor,"SetModelByCreatureDisplayID",ids[index])
+        if not ok or result==false then return Try(index+1) end
+        if Loaded() then return end
+        self._presenterProbing=true
+        guard:After(PRESENTER_WAIT,function()
+            if Loaded() then self._presenterProbing=false else Try(index+1) end
+        end)
+    end
+    Try(1)
+end
+-- Fenster zu: offene Suche abbrechen, beim nächsten Zeigen beginnt sie neu.
+function R:_StopPresenterProbe()
+    if not self._presenterProbing then return end
+    self._presenterGuard:Cancel()
+    self._presenterProbing,self._presenterIdentity=false,nil
+end
 function R:_RefreshPresenter()
     if not self._presenter then return end
     local horde=UnitFactionGroup and UnitFactionGroup("player")=="Horde"
     local name=horde and "Sylvanas" or "Jaina"
     if IsDevMode() and self._diagnosticEnabled and self._presenterPreview~="auto" then
         name=self._presenterPreview
-        horde=name=="Sylvanas"
     end
     if self._presenterIdentity~=name then
         self._presenterIdentity=name
-        for _,id in ipairs(horde and {28213,39482,15427} or {80015,73812,30865,17122}) do
-            local ok,result=Call(self._presenter,"SetModelByCreatureDisplayID",id)
-            if ok and result~=false then break end
-        end
-        self._presenterName:SetText(name)
+        self._presenterScene:Show()
+        self:_LoadPresenter(name)
     end
+    if self._presenterMissing then return end
     self._presenterScene:Show(); Call(self._presenter,"Show")
     Call(self._presenter,"SetAnimation",self._flips and 25 or 0)
 end

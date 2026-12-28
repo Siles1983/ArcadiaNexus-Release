@@ -28,7 +28,7 @@ local CFG = {
 local ROWS = { "lives", "goal", "time", "score", "extra" }      -- extra: Druck, Endlos-Level oder Rekord
 local ART = "Interface\\AddOns\\ArcadiaNexus\\Games\\Kegfall\\assets\\"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local HEART = "|TInterface\\AddOns\\ArcadiaNexus\\Shared\\Lives\\heart.tga:14:16|t"
+local HEART = "|TInterface\\AddOns\\ArcadiaNexus\\Shared\\Lives\\an_heart:18:18|t"
 local STAR  = "|A:auctionhouse-icon-favorite:16:16|a"
 -- Acht Knoten einer Kartenseite (Anteile von Breite und Höhe), von unten links nach oben
 local MAP_NODES = { { 0.14, 0.80 }, { 0.38, 0.80 }, { 0.62, 0.80 }, { 0.86, 0.72 }, { 0.72, 0.53 }, { 0.46, 0.50 }, { 0.20, 0.42 }, { 0.50, 0.26 } }

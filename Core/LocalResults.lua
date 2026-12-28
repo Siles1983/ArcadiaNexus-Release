@@ -131,6 +131,55 @@ function LR:Prune(protectedRunId)
     j.retiredThrough = math.max(j.retiredThrough, cutoff)
 end
 
+-- Beendete Runden geben ihren Speicherslot frei (docs/rebuild/PLAN_REMASTER_9.md, A1). Das Spiel übergibt seinen eigenen
+-- Bereich db (Persistence:GetGameSettings) und den Namen der Slot-Tabelle darin ("slots" oder "saves"). Offene Ergebnisse
+-- liegen unter db.pendingResults[runId]; Prune hält ihre Belege fest, solange sie dort stehen.
+
+--- Slot leeren, aber nur, wenn darin wirklich dieser Lauf liegt.
+function LR:FreeSlot(db, key, slot, runId)
+    local slots = db[key]
+    if type(slots) == "table" and type(slots[slot]) == "table" and slots[slot].runId == runId then slots[slot] = nil end
+end
+
+--- Ergebnis einer beendeten Runde: sichern, Slot freigeben, buchen, Sicherung leeren. Scheitert die Buchung, bleibt die
+--- Sicherung liegen und RetryFinished holt sie nach. Lässt sich nichts sichern, bleibt der Slot bis nach der Buchung.
+function LR:BookFinished(db, key, slot, data)
+    local pending = db.pendingResults
+    if pending == nil then pending = {}; db.pendingResults = pending end
+    local saved = type(pending) == "table" and type(data.runId) == "string"
+    if saved then
+        data.processed, data.processingFailed = nil, nil
+        pending[data.runId] = Copy(data)
+        self:FreeSlot(db, key, slot, data.runId)
+    end
+    A.Engine:Emit("GAME_RESULT", data)
+    if not data.processed then return false end
+    if saved then pending[data.runId] = nil else self:FreeSlot(db, key, slot, data.runId) end
+    return true
+end
+
+--- Gesicherte, noch nicht gebuchte Ergebnisse nachbuchen. Was wieder scheitert, bleibt liegen.
+function LR:RetryFinished(db)
+    if type(db.pendingResults) ~= "table" then return end
+    local open = {}
+    for id, data in pairs(db.pendingResults) do
+        if type(data) == "table" and data.runId == id then open[id] = Copy(data) end
+    end
+    for id, data in pairs(open) do
+        A.Engine:Emit("GAME_RESULT", data)
+        if data.processed then db.pendingResults[id] = nil end
+    end
+end
+
+--- Beendete Altstände (bis 1.3.0 blieben sie liegen) aufräumen. isFinished(save) erkennt die Schlussphase; ein Lauf, der
+--- noch gebucht werden kann, bleibt in jedem Fall stehen.
+function LR:FreeFinished(gameId, db, key, isFinished)
+    if type(db[key]) ~= "table" then return end
+    for slot, save in pairs(db[key]) do
+        if type(save) == "table" and isFinished(save) and not self:CanBook(gameId, save.runId) then db[key][slot] = nil end
+    end
+end
+
 function LR:IsPreparing() return self._preparing == true end
 
 local DEFAULT_OUTCOMES = { WIN = true, LOSS = true }

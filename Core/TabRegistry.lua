@@ -7,7 +7,7 @@
     Öffentliche API:
         ArcadiaNexus.RegisterHubTab(info)   – Facade (Bootstrap.lua)
         ArcadiaNexus.TabRegistry.Register(info)
-        ArcadiaNexus.TabRegistry.GetAll()
+        ArcadiaNexus.TabRegistry.GetAll()           – alle Reiter, auch solche mit isVisible() = false
         ArcadiaNexus.TabRegistry.GetById(id)
         ArcadiaNexus.TabRegistry.Exists(id)
         ArcadiaNexus.TabRegistry.InvokeOnBuild(main, F)

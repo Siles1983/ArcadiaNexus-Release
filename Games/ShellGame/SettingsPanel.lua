@@ -213,9 +213,27 @@ local function BuildShellGameSettingsPanel(parent)
                 RefreshPreviews()
             end,
         },
+        extraBoxes = {
+            {
+                title  = L.box_bet,
+                height = 78,
+                build  = function(content, w, settings)
+                    local cb = UI.CreateCheckbox(content, L.opt_repeat_bet, 0, 0)
+                    cb:SetChecked(settings:Get("repeatBet") and true or false)
+                    cb:SetScript("OnClick", function(self) settings:Set("repeatBet", self:GetChecked() and true or false) end)
+                    GS.TrackCheckbox(parent, cb, settings, "repeatBet")
+                    local hint = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                    hint:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -28)
+                    hint:SetWidth(w)
+                    hint:SetJustifyH("LEFT")
+                    hint:SetTextColor(0.65, 0.60, 0.40)
+                    hint:SetText(L.opt_repeat_bet_hint)
+                end,
+            },
+        },
         guide = {
             sections = {
-                GS.GuideSection(nil, L, { "guide_1", "guide_2", "guide_3", "guide_4", "guide_5" }, 15),
+                GS.GuideSection(nil, L, { "guide_1", "guide_2", "guide_3", "guide_4", "guide_5", "guide_6", "guide_7" }, 15),
                 {
                     lines = {
                         { text = L.guide_info_1, color = { 0.65, 0.60, 0.40 } },

@@ -1,6 +1,6 @@
 -- ArcadiaNexus – Games/MrglBash/Renderer.lua
 -- Darstellung von Mrgl-Bash: Spielfeld mit 8 Höhlen (Clipping am Höhlenrand), Murloc-Animation, Hitboxen,
--- Feedback (Combo, FAIL, Punkte, OVERFLOW), HUD, Countdown, Steuerleiste und Ergebnis.
+-- Feedback (Combo, FAIL, Punkte), Anzeigen im Rahmen (Zeit, Combo, Punkte, Murloc-Flut), Countdown, Steuerleiste und Ergebnis.
 -- Keine Spielregeln hier; alle Maße und Zeiten aus MBH_Config, der Zustand der Murlocs aus Logic.lua.
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -89,11 +89,6 @@ function R:_CreateField()
     self._logoTex = ArcadiaNexus.UI.CreateGameLogo(ff, CFG.media.logo,
         { w = CFG.layout.logo_w, h = CFG.layout.logo_h, x = CFG.layout.logo_ofs_x, y = CFG.layout.logo_ofs_y })
 
-    local hint = canvas:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hint:SetTextColor(0.80, 0.80, 0.70)
-    hint:SetJustifyH("CENTER")
-    self._hintFS = hint
-
     -- Countdown und große Hinweise liegen über den Höhlen, unter dem Rahmen.
     local top = CreateFrame("Frame", nil, ff)
     top:SetAllPoints(ff)
@@ -133,10 +128,20 @@ function R:_CreateHoles()
     end
 end
 
+--- Höhe im Gemälde (Anteil) → Pixel von der Oberkante der Öffnung; oben ist das Gemälde beschnitten.
+local function ArtY(y) return y * CFG.layout.art_h - CFG.layout.art_top end
+
 --- Mitte, Randlinie (von oben) und Breite der Höhle in Pixeln des Spielfelds.
-local function HoleGeometry(i, fw, fh)
+local function HoleGeometry(i, fw)
     local h = CFG.holes[i]
-    return h.x * fw, (h.y + (h.rim or 0)) * fh, h.w * fw
+    return h.x * fw, ArtY(h.y + (h.rim or 0)), h.w * fw
+end
+
+--- Rechteck der Höhlenöffnung in Pixeln des Spielfelds (Klickfläche FindHole, Layout-Editor).
+function R:HoleRect(i)
+    local h, fw = CFG.holes[i], self._fieldFrame:GetWidth()
+    local cx, cy, rx, ry = h.x * fw, ArtY(h.y), h.w / 2 * fw, h.w / 4 * CFG.layout.art_h
+    return cx - rx, cy - ry, cx + rx, cy + ry
 end
 
 local function SpriteSize(i, kind, fw)
@@ -178,11 +183,11 @@ function R:SetHoleSprite(i, kind, rise)
 end
 
 function R:_LayoutHoles()
-    local fw, fh = self._fieldFrame:GetWidth(), self._fieldFrame:GetHeight()
+    local fw = self._fieldFrame:GetWidth()
     local maxSize = 0
     for _, sp in pairs(CFG.sprites) do if sp.size > maxSize then maxSize = sp.size end end
     for i, hole in ipairs(self._holes) do
-        local cx, rimY, holeW = HoleGeometry(i, fw, fh)
+        local cx, rimY, holeW = HoleGeometry(i, fw)
         hole.clip:SetSize(holeW * maxSize * 1.3, holeW * maxSize)
         hole.clip:ClearAllPoints()
         hole.clip:SetPoint("BOTTOM", self._fieldFrame, "TOPLEFT", cx, -rimY)
@@ -251,8 +256,7 @@ end
 --- abgeschnitten an der Höhlenkante (nur der sichtbare Teil oberhalb des Rands zählt, R-18).
 function R:SpriteRect(i, area)
     local hole = self._holes[i]
-    local fw, fh = self._fieldFrame:GetWidth(), self._fieldFrame:GetHeight()
-    local cx, rimY = HoleGeometry(i, fw, fh)
+    local cx, rimY = HoleGeometry(i, self._fieldFrame:GetWidth())
     local sp, size = CFG.sprites[hole.kind], hole.size
     local bottom = rimY + sp.sink * size + (1 - (hole.rise or 1)) * size
     local top, left = bottom - size, cx - size / 2
@@ -283,12 +287,13 @@ function R:HitTest(u, v)
     return self:FindHole(u, v), false
 end
 
---- Höhlenöffnung: Ellipse (Höhe = halbe Breite).
+--- Höhlenöffnung: Ellipse im Rechteck HoleRect.
 function R:FindHole(u, v)
     if not u then return nil end
+    local px, py = u * self._fieldFrame:GetWidth(), v * self._fieldFrame:GetHeight()
     for i = #CFG.holes, 1, -1 do
-        local h = CFG.holes[i]
-        local dx, dy = (u - h.x) / (h.w / 2), (v - h.y) / (h.w / 4)
+        local x1, y1, x2, y2 = self:HoleRect(i)
+        local dx, dy = (2 * px - x1 - x2) / (x2 - x1), (2 * py - y1 - y2) / (y2 - y1)
         if dx * dx + dy * dy <= 1 then return i end
     end
     return nil
@@ -302,7 +307,7 @@ function R:_OnFieldMouseDown()
 end
 
 -- ============================================================
--- Feedback (GDD 8): Combo-Text, FAIL mit Aufblitzen und Wackeln, Punkte-Popups, OVERFLOW!
+-- Feedback (GDD 8): Combo-Text, FAIL mit Aufblitzen und Wackeln, Punkte-Popups; der Beginn der Murloc-Flut steht in der Kopfzeile
 -- Kein kursiver WoW-Font vorhanden: fett mit dickem schwarzem Rand.
 -- ============================================================
 function R:_CreateFeedback()
@@ -321,10 +326,6 @@ function R:_CreateFeedback()
     self._failFS = BigText(self._failFrame, 34, 1, 0.15, 0.1)
     self._failFS:SetPoint("CENTER", self._failFrame, "CENTER", 0, 0)
     self._failFS:SetText(L().fail_text)
-    self._overflowFrame = holder(150)
-    self._overflowFS = BigText(self._overflowFrame, 30, 1, 0.45, 0.1)
-    self._overflowFS:SetPoint("CENTER", self._overflowFrame, "CENTER", 0, 0)
-    self._overflowFS:SetText(L().overflow_text)
     local flash = top:CreateTexture(nil, "BACKGROUND")
     flash:SetAllPoints(top)
     flash:SetColorTexture(1, 0, 0, 1)
@@ -334,7 +335,7 @@ function R:_CreateFeedback()
     self._fb = fb
 end
 
---- Scale-Punch 1,0 → 1,4 → 1,0, halten, ausblenden (Combo-Text, OVERFLOW!).
+--- Scale-Punch 1,0 → 1,4 → 1,0, halten, ausblenden (Combo-Text, Murloc-Flut).
 local function Punch(frame, hold, fade)
     local fb, t = CFG.feedback, 0
     frame:SetAlpha(1)
@@ -382,8 +383,7 @@ function R:ShowPopup(i, text, r, g, b)
     local hole = self._holes[i]
     if not hole then return end
     local fs, fb, t = hole.popup, CFG.feedback, 0
-    local fw, fh = self._fieldFrame:GetWidth(), self._fieldFrame:GetHeight()
-    local cx, rimY, holeW = HoleGeometry(i, fw, fh)
+    local cx, rimY, holeW = HoleGeometry(i, self._fieldFrame:GetWidth())
     fs:SetText(text)
     fs:SetTextColor(r, g, b)
     fs:SetAlpha(1)
@@ -404,6 +404,11 @@ local function Signed(n)
     return "0"
 end
 
+--- Zahl in der Schreibweise der Sprache (deutsch mit Komma).
+local function Decimal(fmt, n)
+    return (string.format(fmt, n):gsub("%.", L().decimal_sep))
+end
+
 function R:OnHit(res)
     local m = res.murloc
     if res.result == "finley" then return end
@@ -411,7 +416,7 @@ function R:OnHit(res)
     if m.kind == "cookie" then
         self:ShowPopup(m.hole, text, GOLD[1], GOLD[2], GOLD[3])
     elseif res.time and res.time > 0 then
-        self:ShowPopup(m.hole, text .. "  +" .. string.format("%.1f s", res.time), 0.4, 0.9, 1)
+        self:ShowPopup(m.hole, text .. "  +" .. Decimal("%.1f s", res.time), 0.4, 0.9, 1)
     else
         self:ShowPopup(m.hole, text, 0.4, 1, 0.4)
     end
@@ -419,7 +424,7 @@ function R:OnHit(res)
 end
 
 function R:OnBomb(res)
-    self:ShowPopup(res.murloc.hole, Signed(res.points) .. "  \226\136\146" .. string.format("%.1f s", -res.time), 1, 0.3, 0.3)
+    self:ShowPopup(res.murloc.hole, Signed(res.points) .. "  \226\136\146" .. Decimal("%.1f s", -res.time), 1, 0.3, 0.3)
     self:ShowFail()
 end
 
@@ -428,36 +433,102 @@ function R:OnFail()
 end
 
 function R:OnOverflow()
-    Punch(self._overflowFrame, 0.8, 0.3)
+    self._headFS:Hide()
+    Punch(self._overflowFrame, CFG.gauges.msgHold, CFG.gauges.msgFade)
 end
 
 -- ============================================================
--- HUD und Steuerleiste
+-- Anzeigen im Rahmen und Steuerleiste
+-- Kopfzeile: Zeit · Combo-Multiplikator (Startansicht: Hinweis) · Punkte. Links die Zeitröhre, rechts vier Perlen.
 -- ============================================================
 function R:_CreateHUD()
-    local UI = ArcadiaNexus.UI
-    self._hudBox, self._hudFS = UI.CreateHudStatBox(self._canvas, {
-        w = CFG.layout.hud_w, h = CFG.layout.hud_h,
-        point = "CENTER", relativePoint = "CENTER",
-        x = CFG.layout.hud_ofs_x, y = CFG.layout.hud_ofs_y,
-        alpha = CFG.layout.hud_alpha, text = "", shown = false, justifyH = "LEFT",
-    })
+    local bf, g, t = self._borderFrame, CFG.gauges, L()
+    local function text(size, r, gr, b, value)
+        local fs = bf:CreateFontString(nil, "OVERLAY")
+        fs:SetFont(FONT, size, "OUTLINE")
+        fs:SetTextColor(r, gr, b)
+        fs:SetText(value or "")
+        return fs
+    end
+    local head = g.head
+    local timeLbl = text(11, 0.85, 0.72, 0.56, t.lbl_time)
+    timeLbl:SetPoint("LEFT", bf, "TOPLEFT", head.left, -head.y)
+    self._timeFS = text(18, 1, 0.95, 0.82)
+    self._timeFS:SetPoint("LEFT", timeLbl, "RIGHT", 6, 0)
+    self._scoreFS = text(18, GOLD[1], GOLD[2], GOLD[3])
+    self._scoreFS:SetPoint("RIGHT", bf, "TOPLEFT", head.right, -head.y)
+    local scoreLbl = text(11, 0.85, 0.72, 0.56, t.lbl_score)
+    scoreLbl:SetPoint("RIGHT", self._scoreFS, "LEFT", -6, 0)
+    self._headFS = text(13, 0.91, 0.82, 0.63)
+    self._headFS:SetPoint("CENTER", bf, "TOPLEFT", head.mid, -head.y)
+
+    local msg = CreateFrame("Frame", nil, bf)
+    msg:SetSize(1, 1)
+    msg:SetPoint("CENTER", self._headFS, "CENTER", 0, 0)
+    msg:Hide()
+    self._overflowFrame = msg
+    self._overflowFS = BigText(msg, 17, 1, 0.6, 0.24)
+    self._overflowFS:SetPoint("CENTER", msg, "CENTER", 0, 0)
+    self._overflowFS:SetText(t.overflow_text)
+    msg:SetScript("OnHide", function() R._headFS:Show() end)
+
+    local tube = g.tube
+    self._waterTex = bf:CreateTexture(nil, "OVERLAY", nil, 2)
+    self._waterTex:SetTexture(CFG.media.water)
+    self._waterTex:SetPoint("BOTTOMLEFT", bf, "TOPLEFT", tube.x, -(tube.y + tube.h))
+    self._floodMark = bf:CreateTexture(nil, "OVERLAY", nil, 3)
+    self._floodMark:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 1)
+    self._floodMark:SetSize(tube.w + 8, 2)
+
+    self._pearls = {}
+    for i, y in ipairs(g.pearls.y) do
+        local pearl = bf:CreateTexture(nil, "OVERLAY", nil, 2)
+        pearl:SetTexture(CFG.media.pearl)
+        pearl:SetSize(g.pearls.size, g.pearls.size)
+        pearl:SetPoint("CENTER", bf, "TOPLEFT", g.pearls.x, -y)
+        pearl:Hide()
+        self._pearls[i] = pearl
+        local lbl = text(10, 0.91, 0.80, 0.60, Decimal("%g", CFG.combo[i + 1].mul))
+        lbl:SetPoint("CENTER", bf, "TOPLEFT", g.pearls.x, -(y + g.pearls.labelY))
+    end
 end
 
-local function ComboMultiplier(combo)
-    local mul = 1
-    for _, step in ipairs(CFG.combo) do if combo >= step.from then mul = step.mul end end
-    return mul
+--- Höchste erreichte Combo-Stufe (1 = ×1,0).
+local function ComboStep(combo)
+    local found = 1
+    for i, step in ipairs(CFG.combo) do if combo >= step.from then found = i end end
+    return found
 end
 
-function R:UpdateHUD(round)
-    if not round or not self._hudFS then return end
-    local t = L()
-    local left = round.timeLeft or 0
-    local timeText = string.format("%.1f", left)
-    if round.overflowActive then timeText = "|cffff4444" .. timeText .. "|r" end
-    self._hudFS:SetText(string.format("%s: %d\n%s: %s\n%s: x%.2f",
-        t.lbl_score, round.score or 0, t.lbl_time, timeText, t.lbl_combo, ComboMultiplier(round.combo or 0)))
+--- @param hint string|nil  ersetzt den Combo-Multiplikator in der Kopfzeile (Startansicht)
+function R:UpdateHUD(round, hint)
+    if not round or not self._timeFS then return end
+    local g, left, step = CFG.gauges, math.max(0, round.timeLeft or 0), ComboStep(round.combo or 0)
+    local flood = round.overflowActive
+    self._timeFS:SetText(Decimal("%.1f", left))
+    if flood then self._timeFS:SetTextColor(1, 0.42, 0.29) else self._timeFS:SetTextColor(1, 0.95, 0.82) end
+    self._scoreFS:SetText(tostring(round.score or 0))
+    self._headFS:SetText(hint or (L().lbl_combo .. " \195\151" .. Decimal("%g", CFG.combo[step].mul)))
+    for i, pearl in ipairs(self._pearls) do pearl:SetShown(step > i) end
+
+    -- Zeitbonus kann über die Rundendauer hinausgehen, die Röhre bleibt dann voll.
+    local tube, frac = g.tube, math.min(1, left / round.baseTime)
+    local c = flood and g.flood or g.water
+    self._waterTex:SetShown(frac > 0)
+    if frac > 0 then
+        self._waterTex:SetSize(tube.w, tube.h * frac)
+        self._waterTex:SetTexCoord(0, 1, 1 - frac, 1)
+        self._waterTex:SetVertexColor(c[1], c[2], c[3])
+    end
+end
+
+--- Marke an der Zeitröhre: Ab hier beginnt die Murloc-Flut. Ohne Flut keine Marke.
+function R:_UpdateFloodMark(difficulty, enabled)
+    local d, tube = CFG.difficulty[difficulty], CFG.gauges.tube
+    self._floodMark:SetShown(enabled)
+    self._floodMark:ClearAllPoints()
+    self._floodMark:SetPoint("CENTER", self._borderFrame, "TOPLEFT", tube.x + tube.w / 2,
+        -(tube.y + tube.h * (1 - d.overflowAt / d.roundTime)))
 end
 
 function R:_CreateControls()
@@ -490,10 +561,22 @@ function R:_CreateControls()
     end)
     self._startBtn = btn
 
-    local info = cf:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    info:SetPoint("CENTER", cf, "CENTER", bar.segX[3], 0)
-    info:SetTextColor(1, 0.84, 0)
-    self._infoFS = info
+    -- Murloc-Flut (Einstellung „overflow“): vor dem Start wählbar, während der Runde fest.
+    local holder, chk = UI.CreateBarCheckbox(cf, t.opt_overflow, { w = 120, h = 36, size = CFG.layout.chk_size })
+    holder:SetPoint("BOTTOM", cf, "BOTTOM", bar.segX[3], bar.y.checkbox)
+    chk:SetHitRectInsets(0, -96, 0, 0)                                 -- die Schrift gehört zur Klickfläche
+    chk:SetMotionScriptsWhileDisabled(true)
+    chk:SetScript("OnClick", function(box)
+        S():Set("overflow", box:GetChecked() and true or false)
+        R:RefreshControls()
+    end)
+    chk:SetScript("OnEnter", function(box)
+        local tip = t.opt_overflow_hint
+        if S():IsConfigLocked() then tip = tip .. "\n\n" .. t.opt_overflow_locked end
+        UI.ShowFrameTooltip(box, t.opt_overflow, tip)
+    end)
+    chk:SetScript("OnLeave", function() UI.HideFrameTooltip() end)
+    self._overflowChk = chk
 end
 
 function R:RefreshControls()
@@ -503,8 +586,19 @@ function R:RefreshControls()
     self._difficultyDD:SetEnabled(not locked)
     self._difficultyDD:RefreshDisplay()
     self._startBtn:SetLabel((self.state == "PLAYING" or self.state == "COUNTDOWN") and t.btn_exit or t.btn_start)
-    local overflow = locked and eng._round.overflowEnabled or (not locked and S():Get("overflow") ~= false)
-    self._infoFS:SetText(overflow and t.lbl_overflow_on or t.lbl_overflow_off)
+    local overflow
+    if locked then overflow = eng._round.overflowEnabled else overflow = S():Get("overflow") ~= false end
+    local chk = self._overflowChk
+    chk:SetChecked(overflow)
+    chk:SetEnabled(not locked)
+    local shade = locked and 0.5 or 1
+    chk._label:SetTextColor(GOLD[1] * shade, GOLD[2] * shade, GOLD[3] * shade)
+    local difficulty = locked and eng._round.difficulty or S():NormalizeDifficulty(S():Get("difficulty"))
+    self:_UpdateFloodMark(difficulty, overflow)
+    if self.state == "IDLE" then
+        local time = CFG.difficulty[difficulty].roundTime
+        self:UpdateHUD({ timeLeft = time, baseTime = time }, t.hint_start)
+    end
 end
 
 -- ============================================================
@@ -517,8 +611,7 @@ function R:ApplyLayout()
     ff:ClearAllPoints()
     ff:SetPoint("CENTER", canvas, "CENTER", c.field_ofs_x, c.field_ofs_y)
     self._bgTex:ClearAllPoints()
-    self._bgTex:SetPoint("CENTER", ff, "CENTER", c.bg_ofs_x, c.bg_ofs_y)
-    self._bgTex:SetSize(c.field_w, c.field_h)
+    self._bgTex:SetAllPoints(ff)
     self._borderFrame:SetSize(c.border_w, c.border_h)
     self._borderFrame:ClearAllPoints()
     self._borderFrame:SetPoint("CENTER", ff, "CENTER", c.border_ofs_x, c.border_ofs_y)
@@ -526,13 +619,6 @@ function R:ApplyLayout()
         self._logoTex:SetSize(c.logo_w, c.logo_h)
         self._logoTex:ClearAllPoints()
         self._logoTex:SetPoint("CENTER", ff, "CENTER", c.logo_ofs_x, c.logo_ofs_y)
-    end
-    self._hintFS:ClearAllPoints()
-    self._hintFS:SetPoint("BOTTOM", ff, "BOTTOM", 0, 24)
-    if self._hudBox then
-        self._hudBox:SetSize(c.hud_w, c.hud_h)
-        self._hudBox:ClearAllPoints()
-        self._hudBox:SetPoint("CENTER", canvas, "CENTER", c.hud_ofs_x, c.hud_ofs_y)
     end
     self:_LayoutHoles()
 end
@@ -550,10 +636,7 @@ function R:EnterIdleState()
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     self:_ClearHoles()
     self._countdownFS:Hide()
-    if self._hudBox then self._hudBox:Hide() end
     if self._logoTex then self._logoTex:Show() end
-    self._hintFS:SetText(L().hint_start)
-    self._hintFS:Show()
     self:RefreshControls()
 end
 
@@ -563,8 +646,6 @@ function R:EnterCountdown(round)
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     self:_ClearHoles()
     if self._logoTex then self._logoTex:Hide() end
-    self._hintFS:Hide()
-    if self._hudBox then self._hudBox:Show() end
     self:UpdateHUD(round)
     self:RefreshControls()
 end
@@ -628,18 +709,14 @@ function R:ShowGameOver(round)
     })
 end
 
---- Vorschau für den Layout-Editor im Dev-Addon: Murloc-Art `kind` voll aufgetaucht in allen Höhlen, HUD sichtbar,
---- Logo und Hinweis aus. Nur im Leerlauf; EnterIdleState beendet die Vorschau.
+--- Vorschau für den Layout-Editor im Dev-Addon: Murloc-Art `kind` voll aufgetaucht in allen Höhlen, Anzeigen mit Beispielwerten,
+--- Logo aus. Nur im Leerlauf; EnterIdleState beendet die Vorschau.
 function R:ShowLayoutPreview(kind)
     if self.state ~= "IDLE" or not CFG.sprites[kind] then return false end
     self:ApplyLayout()
     for i = 1, #self._holes do self:SetHoleSprite(i, kind, 1) end
     if self._logoTex then self._logoTex:Hide() end
-    self._hintFS:Hide()
-    if self._hudBox then
-        self._hudBox:Show()
-        self:UpdateHUD({ score = 1234, timeLeft = 12.3, combo = 5 })
-    end
+    self:UpdateHUD({ score = 1234, timeLeft = 12.3, baseTime = 60, combo = 5 })
     return true
 end
 

@@ -4,7 +4,8 @@
 
     Achievement-Toasts: bis zu 3 gleichzeitig, Stapel wächst vom Anker
     nach unten (obere Bildschirmhälfte) oder nach oben (untere Hälfte).
-    Klick öffnet den Erfolge-Tab auf der passenden Gruppe.
+    Klick öffnet den Erfolge-Tab auf der passenden Gruppe. Andere Meldungen (`_type` gesetzt) bringen mit TM:Show
+    ihre eigene Überschrift (`header`) und ihr eigenes Klickziel (`onClick`) mit.
     Meldungen beim Login warten auf das Ende des Ladebildschirms; mehr als MAX_VISIBLE Erfolge
     werden zu einer Meldung zusammengefasst, Gold immer zu einem Betrag (Audit 1.3.0, N-004).
 ]]
@@ -320,7 +321,9 @@ local function CreateToastFrame()
             return
         end
         local ach = item.data
-        if ach and ArcadiaNexus.UI and ArcadiaNexus.UI.OpenAchievementFromToast then
+        if ach and ach.onClick then
+            ArcadiaNexus.SafeCall("ToastManager", ach.onClick)
+        elseif ach and ArcadiaNexus.UI and ArcadiaNexus.UI.OpenAchievementFromToast then
             ArcadiaNexus.SafeCall("ToastManager", function() ArcadiaNexus.UI.OpenAchievementFromToast(ach) end)
         end
     end)
@@ -365,7 +368,7 @@ local function ApplyItem(f, item)
     end
 
     local isChallenge = ach._type == "challenge"
-    f._unlockedFS:SetText(isChallenge
+    f._unlockedFS:SetText(ach.header or isChallenge
         and (L["toast_challenge_complete"] or "Challenge abgeschlossen!")
         or  (ACHIEVEMENT_UNLOCKED or L["toast_achievement_earned"] or "Erfolg errungen!"))
 
@@ -494,7 +497,7 @@ function TM:ReleaseLogin()
         self:Show({ title_de = text, title_en = text, icon = "Interface\\Icons\\Achievement_General_StayClassy" })
     end
     for _, ach in ipairs(held.toasts) do
-        if not combine or ach._type == "challenge" then self:Show(ach) end
+        if not combine or ach._type then self:Show(ach) end
     end
     if held.gold > 0 then self:ShowGold(held.gold) end
 end
@@ -529,7 +532,7 @@ function TM:Show(ach)
     local held = self._login
     if held and not ach._preview then
         held.toasts[#held.toasts + 1] = ach
-        if ach._type ~= "challenge" then held.achievements = held.achievements + 1 end
+        if not ach._type then held.achievements = held.achievements + 1 end
         return
     end
     if not ach._preview and not self:IsEnabled() then return end

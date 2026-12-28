@@ -100,7 +100,7 @@ function C.BuildPanel(parent)
     local list = CreateFrame("Frame", nil, parent)
     list:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -83)
     list:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10, -83)
-    local pageCount = #C.GetPages()
+    local pageCount = C.MAX_PAGES
     list:SetHeight(pageCount * 64 + 40)
     parent._list = list
     parent._rows = {}

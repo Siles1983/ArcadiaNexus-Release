@@ -1,23 +1,15 @@
 -- ============================================================
 --  ArgusOrbitDefense – Logic.lua
---  Physik, Kollision, Splitting, Fel Hunter, Power-Ups, Projektile.
---  KEIN UI, KEINE WoW-API-Calls.
+--  Flug, Felsen, Power-ups, Punkte, Spielstand und Spieltakt. KEIN UI, KEINE WoW-API-Calls.
 --
---  Verantwortlichkeiten:
---    - Spielfeld-Konstanten & Schwierigkeits-Definitionen
---    - State-Verwaltung (NewState)
---    - Schiff-Physik (Schub, Drehen, Trägheit, Geschwindigkeitsbegrenzung)
---    - Screen-Wrapping (Schiff, Meteore, Projektile, Fel Hunter)
---    - Meteor-Spawn & Splitting (BIG → MEDIUM → SMALL)
---    - Kreis-Kollision (Projektile↔Meteore, Projektile↔Hunter,
---                       Objekte↔Schiff, Hunter-Projektile↔Schiff)
---    - Fel Hunter (Tracking, Schuss)
---    - Power-Up Drop, Einsammeln, Timer
---    - Projektil-System (Schuss spawnen, lifetime)
---    - Score-Formel
---    - Respawn-System
---    - Wave/Level-Management
---    - Tick(): gibt actions-Tabelle zurück (keine WoW-Calls)
+--  Aufgeteilt (docs/GDD/ArgusOrbitDefense/01_GDD.md), alles hängt an ArcadiaNexus.AOD_Logic:
+--    Levels.lua    die 30 Level und der Punktwert je Level
+--    Foes.lua      Jäger, Minenleger, Schildträger, Minen und Bosse
+--    Missions.lua  Aufträge: aufbauen, Nachschub, geschafft oder gescheitert
+--    Upgrades.lua  Verbesserungen des laufenden Durchgangs
+--
+--  Tick() gibt eine actions-Tabelle zurück. Zerstörte Objekte tragen im laufenden Schritt `dead` und werden am Ende
+--  des Schritts entfernt. Koordinaten: x nach rechts, y nach oben. Winkel 0 zeigt nach unten (Nase der Schiffsbilder).
 -- ============================================================
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -25,10 +17,10 @@ ArcadiaNexus.AOD_Logic = {}
 local Logic = ArcadiaNexus.AOD_Logic
 
 -- ── Spielfeld-Konstanten ──────────────────────────────────────
-Logic.FIELD_W      = 560
-Logic.FIELD_H      = 384
+-- Breite wie in 1.3.0 (655 x 445), nur höher; der Renderer verkleinert das ganze Feld (GDD §4).
+Logic.FIELD_W      = 655
+Logic.FIELD_H      = 510
 
--- Laufzeit-Synchronisation: wird vom Renderer via OnShow gesetzt
 function Logic:SetFieldSize(w, h)
     self.FIELD_W = w
     self.FIELD_H = h
@@ -50,6 +42,7 @@ Logic.RAPID_COOLDOWN  = 0.12  -- Sekunden (Rapid Fire)
 -- Gleichzeitige Schüsse: so hoch, dass Cooldown+Lifetime limitieren, nicht der Cap.
 -- Rapid (0.12s) × Spread (3) × Lifetime (1.4s) ≈ 35; Puffer für Wrap/Trägheit.
 Logic.MAX_BULLETS     = 40
+Logic.MAX_BULLETS_UPGRADED = 72   -- mit Weitschuss und Zwillingsrohr
 Logic.BULLET_RADIUS      = 3
 Logic.BULLET_WRAP_RADIUS = 28   -- Wrap-Trigger: entspricht WRAP_MARGIN damit Bullet sofort an der Feldkante wrappt
 
@@ -65,6 +58,12 @@ Logic.SPLIT_ANGLE_OFFSET_MIN = math.rad(20)
 Logic.SPLIT_ANGLE_OFFSET_MAX = math.rad(50)
 Logic.SPLIT_SPEED_MIN = 1.3
 Logic.SPLIT_SPEED_MAX = 1.6
+
+-- Gesteinsarten: kind = nil (Fels) | "ice" | "fel"
+Logic.ICE_SPEED       = 1.25   -- Eisstücke rutschen schneller weg
+Logic.ICE_SHARD_POINTS= 66     -- drei Splitter statt zwei kleiner Brocken, zusammen gleich viele Punkte
+Logic.FEL_FUSE        = 0.6    -- Sekunden vom Treffer bis zur Explosion
+Logic.FEL_RADIUS      = 70
 
 -- Fel Hunter
 Logic.HUNTER_RADIUS     = 10
@@ -97,7 +96,6 @@ Logic.DIFFICULTY_DEFS = {
         startMeteors   = 3,
         speedMul       = 0.8,
         hunterWave     = 5,
-        hunterLevel    = 8,
         hunterShootRate= 5.0,
         puDropRate     = 0.30,
         scoreFac       = 1.0,
@@ -107,7 +105,6 @@ Logic.DIFFICULTY_DEFS = {
         startMeteors   = 4,
         speedMul       = 1.0,
         hunterWave     = 3,
-        hunterLevel    = 5,
         hunterShootRate= 4.0,
         puDropRate     = 0.20,
         scoreFac       = 1.5,
@@ -117,47 +114,11 @@ Logic.DIFFICULTY_DEFS = {
         startMeteors   = 5,
         speedMul       = 1.3,
         hunterWave     = 2,
-        hunterLevel    = 3,
         hunterShootRate= 2.5,
         puDropRate     = 0.10,
         scoreFac       = 2.5,
         startLives     = 3,
     },
-}
-
--- ── Level-Definitionen (Level-Modus, 30 Level) ───────────────
--- Jede Zeile: { big, medium, small, hunters }
-Logic.LEVEL_DEFS = {
-    [1]  = { big=2, medium=0, small=0, hunters=0 },
-    [2]  = { big=3, medium=0, small=0, hunters=0 },
-    [3]  = { big=3, medium=1, small=0, hunters=0 },
-    [4]  = { big=3, medium=2, small=0, hunters=0 },
-    [5]  = { big=3, medium=2, small=1, hunters=0 },
-    [6]  = { big=4, medium=1, small=1, hunters=0 },
-    [7]  = { big=4, medium=2, small=1, hunters=0 },
-    [8]  = { big=4, medium=2, small=2, hunters=0 },
-    [9]  = { big=4, medium=3, small=1, hunters=0 },
-    [10] = { big=5, medium=2, small=2, hunters=0 },
-    [11] = { big=5, medium=2, small=2, hunters=1 },
-    [12] = { big=5, medium=3, small=2, hunters=1 },
-    [13] = { big=5, medium=3, small=3, hunters=1 },
-    [14] = { big=6, medium=2, small=2, hunters=1 },
-    [15] = { big=6, medium=3, small=2, hunters=2 },
-    [16] = { big=6, medium=3, small=3, hunters=2 },
-    [17] = { big=6, medium=4, small=2, hunters=2 },
-    [18] = { big=7, medium=3, small=3, hunters=2 },
-    [19] = { big=7, medium=4, small=3, hunters=2 },
-    [20] = { big=7, medium=4, small=4, hunters=3 },
-    [21] = { big=7, medium=5, small=3, hunters=3 },
-    [22] = { big=8, medium=4, small=4, hunters=3 },
-    [23] = { big=8, medium=5, small=4, hunters=3 },
-    [24] = { big=8, medium=5, small=5, hunters=4 },
-    [25] = { big=9, medium=4, small=4, hunters=4 },
-    [26] = { big=9, medium=5, small=5, hunters=4 },
-    [27] = { big=9, medium=6, small=5, hunters=4 },
-    [28] = { big=10,medium=5, small=5, hunters=5 },
-    [29] = { big=10,medium=6, small=5, hunters=5 },
-    [30] = { big=10,medium=6, small=6, hunters=6 },
 }
 
 -- ── Hilfsfunktionen (interne Mathematik) ─────────────────────
@@ -228,16 +189,10 @@ local function Move(obj,dt,W,H)
     obj.x=x+dx; obj.y=y+dy; Wrap(obj,W,H)
 end
 
--- Richtungswinkel zwischen zwei Punkten (Radiant)
-local function AngleTo(fx, fy, tx, ty)
-    return math.atan2(ty - fy, tx - fx)
-end
-
--- Sicherer Spawn-Abstand zum Schiff (mind. 100px)
+-- Zufälliger Punkt am Rand mit Mindestabstand zu einem Punkt
 local function SafeSpawnPos(W, H, shipX, shipY, minDist)
     local x, y, tries = 0, 0, 0
     repeat
-        -- Spawn am Rand
         local edge = math.random(4)
         if edge == 1 then      x = RandBetween(0, W); y = 0
         elseif edge == 2 then  x = RandBetween(0, W); y = H
@@ -250,6 +205,16 @@ local function SafeSpawnPos(W, H, shipX, shipY, minDist)
         if dx*dx + dy*dy >= minDist*minDist then break end
     until tries > 20
     return x, y
+end
+
+-- Für Foes.lua, Missions.lua und Upgrades.lua
+Logic.Rand, Logic.Hit, Logic.Move, Logic.EdgePos = RandBetween, CircleHit, Move, SafeSpawnPos
+
+function Logic.Dist2(a, b) return (a.x-b.x)^2 + (a.y-b.y)^2 end
+
+--- Entfernt alle Objekte mit `dead`.
+function Logic.Sweep(list)
+    for i = #list, 1, -1 do if list[i].dead then table.remove(list, i) end end
 end
 
 -- ── State ─────────────────────────────────────────────────────
@@ -299,6 +264,12 @@ function Logic:NewState(difficulty, gameMode, savedProgress)
         -- Power-Up Drops: { x,y,puType,lifetime,radius }
         powerDrops = {},
 
+        mines      = {},   -- { x,y,radius,arm,lifetime,fuse }
+        shards     = {},   -- geborgene Kristalle: { x,y,vx,vy,radius,lifetime }
+        upgrades   = {},   -- Verbesserungen: { [id] = Stufe }
+        picks      = 0,    -- so oft wurde in diesem Durchgang gewählt
+        -- mission, boss, offer: Missions.lua, Foes.lua, Upgrades.lua
+
         -- Aktive Power-Ups
         shieldTimer = nil,
         rapidTimer  = nil,
@@ -326,10 +297,10 @@ function Logic:NewState(difficulty, gameMode, savedProgress)
     }
 
     -- Gespeicherten Fortschritt laden
-    if savedProgress and savedProgress.version==2 then
+    if savedProgress and savedProgress.version then
         return self:Restore(savedProgress)
     end
-    -- Altstände ohne version 2 (1.2.x) werden nicht mehr als Altfortsetzung geladen (Altformate Stufe B).
+    -- Altstände ohne version (1.2.x) werden nicht mehr als Altfortsetzung geladen (Altformate Stufe B).
     if savedProgress then return nil end
 
     s.ruleVersion=2; s.stageNo=0; s.meteorsKilled=0; s.huntersKilled=0
@@ -342,19 +313,22 @@ function Logic:Copy(v)
     if type(v)~="table" then return v end
     local t={} for k,x in pairs(v) do t[k]=self:Copy(x) end return t
 end
+-- version 2: 1.3.0 (ohne Aufträge). version 3: Aufträge, Gegnerarten, Bosse, Verbesserungen.
+Logic.SAVE_VERSION = 3
+
 function Logic:Snapshot(state,phase)
     if not state or state.gameOver or state.win then return nil end
     local save=self:Copy(state)
     save.keyLeft,save.keyRight,save.keyThrust,save.keyFire=false,false,false,false
     save.ship.thrusting=false
-    save.version=2; save.phase=phase or "PLAYING"
+    save.version=self.SAVE_VERSION; save.phase=phase or "PLAYING"
     save.diff=state.difficulty; save.mode=state.gameMode
     return save
 end
 function Logic:Restore(save)
     local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
     local function integer(n) return finite(n) and n>=0 and n%1==0 end
-    if type(save)~="table" or save.version~=2 or save.ruleVersion~=2
+    if type(save)~="table" or save.version~=2 and save.version~=3 or save.ruleVersion~=2
         or save.gameOver or save.win or type(save.runId)~="string"
         or not self.DIFFICULTY_DEFS[save.difficulty]
         or save.gameMode~="levels" and save.gameMode~="endless"
@@ -392,12 +366,22 @@ function Logic:Restore(save)
             end
             if obj.radius<=0 or obj.wrapRadius and (not finite(obj.wrapRadius) or obj.wrapRadius<0) then return nil end
             if key=="meteors" and (not self.METEOR_DEFS[obj.size] or not finite(obj.rotAngle) or not finite(obj.rotSpeed) or not integer(obj.points)) then return nil end
+            if key=="meteors" and obj.kind~=nil and obj.kind~="ice" and obj.kind~="fel" then return nil end
+            if key=="hunters" and not self.FOE_KINDS[obj.kind or "hunter"] then return nil end
             if key=="hunters" and (not finite(obj.shootTimer) or not integer(obj.points) or not finite(obj.maxSpeed)) then return nil end
             if (key=="bullets" or key=="hunterBullets") and (not finite(obj.lifetime) or obj.lifetime<=0) then return nil end
             if key=="powerDrops" and (not ({SHIELD=true,RAPID=true,SPREAD=true,BOMB=true,LIFE=true})[obj.puType] or obj.lifetime<=0) then return nil end
         end
     end
     local state=self:Copy(save)
+    if save.version==2 then
+        -- 1.3.0: Das Feld wird nur höher, alle Positionen bleiben. Das angefangene Level geht als „Feld räumen“ zu Ende.
+        state.version=nil
+        state.fieldW,state.fieldH=self.FIELD_W,self.FIELD_H
+        state.mines,state.shards,state.upgrades,state.picks={},{},{},0
+        state.mission=state.gameMode=="levels" and {kind="clear",legacy=true} or nil
+        state.boss,state.offer=nil,nil
+    elseif not self:ValidUpgrades(state) or not self:ValidMission(state,finite) then return nil end
     state.keyLeft,state.keyRight,state.keyThrust,state.keyFire=false,false,false,false
     state.ship.thrusting=false
     state.diffDef=self.DIFFICULTY_DEFS[state.difficulty]
@@ -409,8 +393,19 @@ function Logic:MeteorPoints(state,meteor)
     return math.floor(meteor.points*state.scoreFac*bonus)
 end
 
+--- Punkte gutschreiben. In Leveln zählen Abschüsse zusammen höchstens KILL_SHARE des Levelwerts; ein neuer Versuch
+--- zählt nur, was über den besten bisherigen hinausgeht. Der Punktestand sinkt nie.
+function Logic:AddScore(state,points)
+    local m=state.gameMode=="levels" and state.mission or nil
+    if not m or m.legacy then state.score=state.score+points; return end
+    m.earned=m.earned+points
+    local best=math.min(m.earned,math.floor(m.value*self.KILL_SHARE))
+    if best>m.best then state.score=state.score+best-m.best; m.best=best end
+end
+
 -- ── Welle/Level initialisieren ───────────────────────────────
-function Logic:SpawnWave(state)
+--- retry: Das Level beginnt nach einem gescheiterten Auftrag neu.
+function Logic:SpawnWave(state, retry)
     state.stageNo=(state.stageNo or 0)+1
     state.stageId=tostring(state.runId or "test")..":stage:"..state.stageNo
     state.usedBomb=false
@@ -418,35 +413,20 @@ function Logic:SpawnWave(state)
     local W, H    = state.fieldW or self.FIELD_W, state.fieldH or self.FIELD_H
     local sx, sy  = state.ship.x, state.ship.y
 
-    -- Geschwindikeitsmultiplikator für diese Wave
-    local speedMul = def.speedMul * state.waveSpeedMul
-
-    local count = 0
-
     if state.gameMode == "levels" then
-        local levelNum = math.min(state.level, 30)
-        local ld = self.LEVEL_DEFS[levelNum] or self.LEVEL_DEFS[30]
-
-        for _ = 1, ld.big    do local mx,my = SafeSpawnPos(W,H,sx,sy,120); self:_SpawnMeteorAt("BIG",    mx,my,speedMul,state) end
-        for _ = 1, ld.medium do local mx,my = SafeSpawnPos(W,H,sx,sy,100); self:_SpawnMeteorAt("MEDIUM", mx,my,speedMul,state) end
-        for _ = 1, ld.small  do local mx,my = SafeSpawnPos(W,H,sx,sy,80);  self:_SpawnMeteorAt("SMALL",  mx,my,speedMul,state) end
-
-        local hunterLevel = def.hunterLevel or 5
-        if state.level >= hunterLevel then
-            for _ = 1, ld.hunters do
-                local hx, hy = SafeSpawnPos(W, H, sx, sy, 150)
-                self:_SpawnHunter(hx, hy, def, state)
-            end
-        end
+        self:StartMission(state, retry)
     else
         -- Endless-Modus: pro Wave +1 BIG, alle 5 Wellen zusätzlicher Bonus
         local baseCount = (def.startMeteors or 4) + (state.wave - 1)
         local bonusCount = math.floor((state.wave - 1) / 5)  -- +1 pro 5 Wellen
-        local totalCount = baseCount + bonusCount
-        for _ = 1, totalCount do
+        for _ = 1, baseCount + bonusCount do
             local mx, my = SafeSpawnPos(W, H, sx, sy, 120)
-            self:_SpawnMeteorAt("BIG", mx, my, speedMul, state)
-            count = count + 1
+            local kind
+            if state.wave >= self.ENDLESS_ROCK_WAVE then
+                local roll = math.random()
+                kind = roll < 0.25 and "ice" or roll < 0.40 and "fel" or nil
+            end
+            self:_SpawnMeteorAt("BIG", mx, my, def.speedMul * state.waveSpeedMul, state, kind)
         end
 
         -- Fel Hunter ab definierter Wave
@@ -456,7 +436,12 @@ function Logic:SpawnWave(state)
             numHunters = math.min(numHunters, 4)
             for _ = 1, numHunters do
                 local hx, hy = SafeSpawnPos(W, H, sx, sy, 150)
-                self:_SpawnHunter(hx, hy, def, state)
+                local kind
+                if state.wave >= self.ENDLESS_FOE_WAVE then
+                    local roll = math.random()
+                    kind = roll < 0.2 and "mine" or roll < 0.4 and "shield" or nil
+                end
+                self:_SpawnHunter(hx, hy, def, state, kind)
             end
         end
     end
@@ -464,9 +449,10 @@ function Logic:SpawnWave(state)
     state.allClear = false
     state.wavePause = false
 end
+Logic.ENDLESS_ROCK_WAVE, Logic.ENDLESS_FOE_WAVE = 6, 8
 
 -- Meteor spawnen (interner Helper)
-function Logic:_SpawnMeteorAt(size, x, y, speedMul, state)
+function Logic:_SpawnMeteorAt(size, x, y, speedMul, state, kind)
     local def  = self.METEOR_DEFS[size]
     local spd  = RandBetween(def.speedMin, def.speedMax) * (speedMul or 1.0)
     local ang  = math.random() * math.pi * 2
@@ -478,17 +464,18 @@ function Logic:_SpawnMeteorAt(size, x, y, speedMul, state)
         radius     = def.radius,
         wrapRadius = def.wrapRadius,
         size     = size,
+        kind     = kind,
         points   = def.points,
         rotAngle = math.random() * math.pi * 2,
         rotSpeed = RandBetween(0.5, 2.5) * (math.random(2) == 1 and 1 or -1),
-        texType  = math.random(3),   -- 1/2/3 → meteo01/02/03
+        texType  = math.random(3),   -- wählt eine der beiden Formen des Gesteins
     }
     table.insert(state.meteors, m)
+    return m
 end
 
 -- Meteor splitten
 function Logic:_SplitMeteor(meteor, state)
-    local speedMul = state.diffDef.speedMul * state.waveSpeedMul
     local currSpeed = math.sqrt(meteor.vx^2 + meteor.vy^2)
     local currAngle = math.atan2(meteor.vy, meteor.vx)
 
@@ -498,11 +485,13 @@ function Logic:_SplitMeteor(meteor, state)
     end
     if not nextSize then return end
 
-    for i = 1, 2 do
+    local ice    = meteor.kind == "ice"
+    local shards = ice and nextSize == "SMALL"
+    for i = 1, shards and 3 or 2 do
         local offset = RandBetween(self.SPLIT_ANGLE_OFFSET_MIN, self.SPLIT_ANGLE_OFFSET_MAX)
-        local sign   = (i == 1) and 1 or -1
+        local sign   = (i == 1) and 1 or (i == 2) and -1 or 0
         local ang    = currAngle + offset * sign
-        local spd    = currSpeed * RandBetween(self.SPLIT_SPEED_MIN, self.SPLIT_SPEED_MAX)
+        local spd    = currSpeed * RandBetween(self.SPLIT_SPEED_MIN, self.SPLIT_SPEED_MAX) * (ice and self.ICE_SPEED or 1)
         local def    = self.METEOR_DEFS[nextSize]
         local m = {
             x        = meteor.x,
@@ -512,7 +501,8 @@ function Logic:_SplitMeteor(meteor, state)
             radius     = def.radius,
             wrapRadius = def.wrapRadius,
             size     = nextSize,
-            points   = def.points,
+            kind     = meteor.kind,
+            points   = shards and self.ICE_SHARD_POINTS or def.points,
             rotAngle = math.random() * math.pi * 2,
             rotSpeed = RandBetween(0.5, 2.5) * (math.random(2) == 1 and 1 or -1),
             texType  = meteor.texType or math.random(3),  -- erbt Typ vom Eltern-Meteor
@@ -521,22 +511,54 @@ function Logic:_SplitMeteor(meteor, state)
     end
 end
 
--- Fel Hunter spawnen
-function Logic:_SpawnHunter(x, y, def, state)
-    local spd = RandBetween(self.HUNTER_SPEED_MIN, self.HUNTER_SPEED_MAX)
-    local ang = math.random() * math.pi * 2
-    local h = {
-        x          = x,
-        y          = y,
-        vx         = math.cos(ang) * spd * 0.5,
-        vy         = math.sin(ang) * spd * 0.5,
-        radius     = self.HUNTER_RADIUS,
-        shootTimer = RandBetween(2.0, def.hunterShootRate or 4.0),
-        points     = self.HUNTER_POINTS,
-        maxSpeed   = spd,
-        thrusting  = false,
-    }
-    table.insert(state.hunters, h)
+-- ── Felsen treffen ────────────────────────────────────────────
+--- how: "shot" | "blast" (Explosion) | "bomb" (kein Split, keine Drops) | "ram" (prallt auf Kristall/Konvoi: keine Punkte).
+function Logic:_HitMeteor(state, m, how, actions)
+    if m.dead then return end
+    -- Teufelsgestein glüht erst auf; ein zweiter Treffer ändert daran nichts.
+    if (how == "shot" or how == "blast") and m.kind == "fel" and m.size ~= "SMALL" then
+        if not m.fuse then
+            m.fuse = self.FEL_FUSE
+            table.insert(actions, { type="fel_lit", meteor=m })
+        end
+        return
+    end
+    self:_BreakMeteor(state, m, how, actions)
+end
+
+function Logic:_BreakMeteor(state, m, how, actions)
+    m.dead = true
+    if m.core then self:_DropShard(state, m) end
+    if how ~= "ram" then self:AddScore(state, self:MeteorPoints(state,m)) end
+    table.insert(actions, { type="meteor_destroyed", meteor=m, bomb=how == "bomb" or nil })
+    if how ~= "ram" then table.insert(actions, { type="stat_meteor" }) end
+    if how == "bomb" or how == "ram" then return end
+    if m.size ~= "SMALL" then
+        self:_SplitMeteor(m, state)
+        self:_MaybeDropPowerUp(m.x, m.y, self:DropRate(state), state)
+    end
+end
+
+--- Explosion von Teufelsgestein: trifft Felsen, Gegner, Boss, Minen und das Schiff, nie Kristall oder Konvoi.
+function Logic:_Blast(state, src, radius, actions)
+    table.insert(actions, { type="blast", x=src.x, y=src.y, radius=radius })
+    local rocks, foes = {}, {}
+    for i, m in ipairs(state.meteors) do rocks[i] = m end
+    for i, h in ipairs(state.hunters) do foes[i] = h end
+    local function near(o) return not o.dead and self.Dist2(o, src) <= (radius + o.radius)^2 end
+    for _, m in ipairs(rocks) do if m ~= src and near(m) then self:_HitMeteor(state, m, "blast", actions) end end
+    for _, h in ipairs(foes) do if near(h) then self:_HitFoe(state, h, 2, "blast", actions) end end
+    for _, mine in ipairs(state.mines) do if near(mine) then mine.dead = true end end
+    if state.boss and near(state.boss) then self:_HitBoss(state, 3, actions) end
+    if near(state.ship) then self:_HurtShip(state, actions) end
+end
+
+--- Tödlicher Treffer, wenn das Schiff verwundbar ist. true = getroffen.
+function Logic:_HurtShip(state, actions)
+    local ship = state.ship
+    if state.gameOver or not ship.alive or ship.invTimer > 0 or (state.shieldTimer or 0) > 0 then return false end
+    self:_TriggerDeath(state, actions)
+    return true
 end
 
 -- ── Power-Up Drop ─────────────────────────────────────────────
@@ -558,7 +580,7 @@ function Logic:_ApplyPowerUp(puType, state, actions)
     if puType == "SHIELD" then
         -- Stacking: Timer addieren, max. doppelte Laufzeit
         local current = state.shieldTimer or 0
-        state.shieldTimer = math.min(current + self.SHIELD_DURATION, self.SHIELD_DURATION * 2)
+        state.shieldTimer = math.min(current + self:ShieldTime(state), self:ShieldTime(state) * 2)
     elseif puType == "RAPID" then
         local current = state.rapidTimer or 0
         state.rapidTimer = math.min(current + self.RAPID_DURATION, self.RAPID_DURATION * 2)
@@ -570,35 +592,18 @@ function Logic:_ApplyPowerUp(puType, state, actions)
         state.runUsedBomb = true
         state.usedBomb = true   -- Achievement-Tracking AOD_NAARU
         local bx, by = state.ship.x, state.ship.y
-        local R2 = self.BOMB_RADIUS^2
-        local toRemove = {}
-        for i, m in ipairs(state.meteors) do
-            local dx = m.x - bx; local dy = m.y - by
-            if dx*dx + dy*dy <= R2 then
-                toRemove[i] = true
-                state.score = state.score + self:MeteorPoints(state,m)
-                table.insert(actions, { type="meteor_destroyed", meteor=m, bomb=true })
-                table.insert(actions, { type="stat_meteor" })
-            end
+        local R2 = self:BombRadius(state)^2
+        local here = { x=bx, y=by }
+        for _, m in ipairs(state.meteors) do
+            if self.Dist2(m, here) <= R2 then self:_HitMeteor(state, m, "bomb", actions) end
         end
-        for i = #state.meteors, 1, -1 do
-            if toRemove[i] then table.remove(state.meteors, i) end
+        for _, h in ipairs(state.hunters) do
+            if self.Dist2(h, here) <= R2 then self:_HitFoe(state, h, 99, "bomb", actions) end
         end
-        -- Hunter ebenfalls
-        local toRemoveH = {}
-        for i, h in ipairs(state.hunters) do
-            local dx = h.x - bx; local dy = h.y - by
-            if dx*dx + dy*dy <= R2 then
-                toRemoveH[i] = true
-                state.score = state.score + math.floor(self.HUNTER_POINTS * state.scoreFac)
-                table.insert(actions, { type="hunter_destroyed", hunter=h, bomb=true })
-                table.insert(actions, { type="stat_hunter" })
-            end
-        end
-        for i = #state.hunters, 1, -1 do
-            if toRemoveH[i] then table.remove(state.hunters, i) end
-        end
-        table.insert(actions, { type="bomb_explode", x=bx, y=by })
+        for _, mine in ipairs(state.mines) do if self.Dist2(mine, here) <= R2 then mine.dead = true end end
+        if state.boss and self.Dist2(state.boss, here) <= R2 then self:_HitBoss(state, 5, actions) end
+        self.Sweep(state.meteors); self.Sweep(state.hunters); self.Sweep(state.mines)
+        table.insert(actions, { type="bomb_explode", x=bx, y=by, radius=math.sqrt(R2) })
     elseif puType == "LIFE" then
         if state.lives < self.MAX_LIVES then
             state.lives = state.lives + 1
@@ -613,6 +618,7 @@ end
 -- ── Respawn ───────────────────────────────────────────────────
 function Logic:_TriggerDeath(state, actions)
     state.lives = state.lives - 1
+    if state.mission and state.mission.deaths then state.mission.deaths = state.mission.deaths + 1 end
     table.insert(actions, { type="ship_died", livesLeft=state.lives })
 
     if state.lives <= 0 then
@@ -644,8 +650,7 @@ function Logic:_Step(state, dt)
             if ship.respawnTimer <= 0 then
                 -- Respawn. Timer exakt 0: sonst bleibt ein Rundungsrest < 0 und Restore lehnt den Save ab.
                 ship.respawnTimer = 0
-                ship.x        = W / 2
-                ship.y        = H / 2
+                ship.x, ship.y = self:RespawnPos(state)
                 ship.vx       = 0
                 ship.vy       = 0
                 ship.angle    = 0
@@ -694,28 +699,34 @@ function Logic:_Step(state, dt)
         if state.shootTimer > 0 then
             state.shootTimer = state.shootTimer - dt
         end
-        local cooldown   = (state.rapidTimer and state.rapidTimer > 0) and self.RAPID_COOLDOWN or self.SHOOT_COOLDOWN
+        local cooldown   = (state.rapidTimer and state.rapidTimer > 0) and self.RAPID_COOLDOWN or self:ShotPause(state)
         local hasSpread  = state.spreadTimer and state.spreadTimer > 0
-        local volley     = hasSpread and 3 or 1
+        local twin       = self:Upgrade(state, "TWIN") > 0
+        local volley     = (hasSpread and 3 or 1) + (twin and 1 or 0)
+        local life, cap  = self:ShotLife(state)
 
-        if state.keyFire and state.shootTimer <= 0 and (#state.bullets + volley) <= self.MAX_BULLETS then
-            local angles = hasSpread
-                and { ship.angle - math.rad(20), ship.angle, ship.angle + math.rad(20) }
-                or  { ship.angle }
+        if state.keyFire and state.shootTimer <= 0 and (#state.bullets + volley) <= cap then
+            local shots = { { ship.angle, twin and -5 or 0 } }
+            if twin then shots[2] = { ship.angle, 5 } end
+            if hasSpread then
+                table.insert(shots, 1, { ship.angle - math.rad(20), 0 })
+                shots[#shots+1] = { ship.angle + math.rad(20), 0 }
+            end
 
-            for _, ang in ipairs(angles) do
+            for _, shot in ipairs(shots) do
+                local ang, side = shot[1], shot[2]
                 local dirX = math.cos(ang - math.pi/2)
                 local dirY = math.sin(ang - math.pi/2)
                 local nose = self.SHIP_RADIUS
                 local b = {
-                    x          = ship.x + dirX * nose,
-                    y          = ship.y + dirY * nose,
+                    x          = ship.x + dirX * nose - dirY * side,
+                    y          = ship.y + dirY * nose + dirX * side,
                     vx         = dirX * self.BULLET_SPEED + ship.vx * 0.3,
                     vy         = dirY * self.BULLET_SPEED + ship.vy * 0.3,
                     angle      = ang,   -- fest beim Abschuss; folgt nicht dem Schiff
                     radius     = self.BULLET_RADIUS,
                     wrapRadius = self.BULLET_WRAP_RADIUS,
-                    lifetime   = self.BULLET_LIFETIME,
+                    lifetime   = life,
                 }
                 table.insert(state.bullets, b)
             end
@@ -744,53 +755,20 @@ function Logic:_Step(state, dt)
         Move(m,dt,W,H)
         m.rotAngle = m.rotAngle + m.rotSpeed * dt
     end
-
-    -- ── Fel Hunter bewegen & schießen ────────────────────────
-    do
-        local toRemoveH = {}
-        for i, h in ipairs(state.hunters) do
-            -- Weiches Tracking
-            if ship.alive then
-                local dx   = ship.x - h.x
-                local dy   = ship.y - h.y
-                local dist = math.sqrt(dx*dx + dy*dy)
-                if dist > 1 then
-                    h.vx = h.vx + (dx/dist) * self.HUNTER_ACCEL * dt
-                    h.vy = h.vy + (dy/dist) * self.HUNTER_ACCEL * dt
-                    h.thrusting = true
-                else
-                    h.thrusting = false
-                end
-            else
-                h.thrusting = false
-            end
-            -- Geschwindigkeit deckeln
-            local spd = math.sqrt(h.vx^2 + h.vy^2)
-            if spd > (h.maxSpeed or self.MAX_HUNTER_SPEED) then
-                h.vx = h.vx / spd * (h.maxSpeed or self.MAX_HUNTER_SPEED)
-                h.vy = h.vy / spd * (h.maxSpeed or self.MAX_HUNTER_SPEED)
-            end
-            Move(h,dt,W,H)
-
-            -- Schuss-Cooldown
-            h.shootTimer = h.shootTimer - dt
-            if h.shootTimer <= 0 and ship.alive then
-                local shootRate = state.diffDef.hunterShootRate or 4.0
-                h.shootTimer = h.shootTimer+RandBetween(shootRate * 0.7, shootRate * 1.3)
-                local ang = AngleTo(h.x, h.y, ship.x, ship.y)
-                table.insert(state.hunterBullets, {
-                    x        = h.x,
-                    y        = h.y,
-                    vx       = math.cos(ang) * self.HUNTER_BULLET_SPEED,
-                    vy       = math.sin(ang) * self.HUNTER_BULLET_SPEED,
-                    angle    = ang + math.pi / 2,
-                    radius   = self.HUNTER_BULLET_RADIUS,
-                    lifetime = self.HUNTER_BULLET_LIFETIME,
-                })
-                table.insert(actions, { type="hunter_shoot" })
+    for i = 1, #state.meteors do
+        local m = state.meteors[i]
+        if m.fuse and not m.dead then
+            m.fuse = m.fuse - dt
+            if m.fuse <= 0 then
+                -- Erst die Explosion, dann der Bruch: Die eigenen Stücke bleiben verschont.
+                self:_Blast(state, m, self.FEL_RADIUS, actions)
+                self:_BreakMeteor(state, m, "blast", actions)
             end
         end
     end
+
+    -- ── Gegner, Minen, Boss (Foes.lua) ────────────────────────
+    self:_UpdateFoes(state, dt, actions, W, H)
 
     -- ── Hunter-Projektile bewegen ────────────────────────────
     do
@@ -816,6 +794,8 @@ function Logic:_Step(state, dt)
             if toRemove[i] then table.remove(state.powerDrops, i) end
         end
     end
+
+    self:_PullDrops(state, dt)
 
     -- ── Power-Up Timer dekrementieren ────────────────────────
     do
@@ -844,103 +824,43 @@ function Logic:_Step(state, dt)
 
     -- ── Kollisionserkennung ───────────────────────────────────
 
-    -- 1. Spieler-Projektile ↔ Meteore
-    do
-        local removeBullets = {}
-        local removeMeteors = {}
-        for bi, b in ipairs(state.bullets) do
-            for mi, m in ipairs(state.meteors) do
-                if not removeMeteors[mi] and CircleHit(b, m) then
-                    removeBullets[bi] = true
-                    removeMeteors[mi] = true
-                    local waveBonus = (state.gameMode == "endless") and (1 + (state.wave-1)*0.05) or 1.0
-                    state.score = state.score + self:MeteorPoints(state,m)
-                    table.insert(actions, { type="meteor_destroyed", meteor=m })
-                    -- Statistik
-                    table.insert(actions, { type="stat_meteor" })
-                    -- Split oder destroy
-                    if m.size ~= "SMALL" then
-                        self:_SplitMeteor(m, state)
-                    end
-                    -- Power-Up Drop
-                    local dropRate = state.diffDef.puDropRate or 0.20
-                    if m.size == "BIG" or m.size == "MEDIUM" then
-                        self:_MaybeDropPowerUp(m.x, m.y, dropRate, state)
-                    end
-                    break
-                end
-            end
-        end
-        for i = #state.meteors, 1, -1 do
-            if removeMeteors[i] then table.remove(state.meteors, i) end
-        end
-        for i = #state.bullets, 1, -1 do
-            if removeBullets[i] then table.remove(state.bullets, i) end
-        end
-    end
-
-    -- 2. Spieler-Projektile ↔ Fel Hunter
-    do
-        local removeBullets = {}
-        local removeHunters = {}
-        for bi, b in ipairs(state.bullets) do
-            for hi, h in ipairs(state.hunters) do
-                if not removeHunters[hi] and CircleHit(b, h) then
-                    removeBullets[bi] = true
-                    removeHunters[hi] = true
-                    state.score = state.score + math.floor(h.points * state.scoreFac)
-                    table.insert(actions, { type="hunter_destroyed", hunter=h })
-                    table.insert(actions, { type="stat_hunter" })
-                    -- Power-Up Drop (50%)
-                    self:_MaybeDropPowerUp(h.x, h.y, 0.50, state)
-                    break
-                end
-            end
-        end
-        for i = #state.hunters, 1, -1 do
-            if removeHunters[i] then table.remove(state.hunters, i) end
-        end
-        for i = #state.bullets, 1, -1 do
-            if removeBullets[i] then table.remove(state.bullets, i) end
-        end
-    end
-
-    -- 3. Meteore ↔ Schiff (wenn verwundbar und lebendig)
-    if ship.alive and ship.invTimer <= 0 and not (state.shieldTimer and state.shieldTimer > 0) then
+    -- 1. Spieler-Projektile ↔ Felsen
+    local pierce = self:Upgrade(state, "PIERCE") > 0
+    for _, b in ipairs(state.bullets) do
         for _, m in ipairs(state.meteors) do
-            if CircleHit(ship, m) then
-                self:_TriggerDeath(state, actions)
-                break
+            if not m.dead and not m.fuse and CircleHit(b, m) then
+                self:_HitMeteor(state, m, "shot", actions)
+                if not (pierce and m.size == "SMALL") then b.dead = true; break end
             end
         end
     end
+    self.Sweep(state.meteors); self.Sweep(state.bullets)
 
-    -- 4. Fel Hunter ↔ Schiff
-    if ship.alive and ship.invTimer <= 0 and not (state.shieldTimer and state.shieldTimer > 0) and not state.gameOver then
-        for _, h in ipairs(state.hunters) do
-            if CircleHit(ship, h) then
-                self:_TriggerDeath(state, actions)
-                break
+    -- 2. Spieler-Projektile ↔ Gegner, Minen, Boss
+    self:_ShootFoes(state, actions)
+    self.Sweep(state.hunters); self.Sweep(state.mines); self.Sweep(state.bullets)
+
+    -- 3. Felsen, Gegner und Boss ↔ Schiff (wenn verwundbar und lebendig)
+    if ship.alive and ship.invTimer <= 0 and not (state.shieldTimer and state.shieldTimer > 0) then
+        local hit = self:_BossTouches(state, ship)
+        for _, list in ipairs({ state.meteors, state.hunters }) do
+            for _, o in ipairs(list) do
+                if hit then break end
+                hit = CircleHit(ship, o)
             end
         end
+        if hit then self:_HurtShip(state, actions) end
     end
 
-    -- 5. Hunter-Projektile ↔ Schiff
+    -- 4. Hunter-Projektile ↔ Schiff
     if ship.alive and not (state.shieldTimer and state.shieldTimer > 0) and not state.gameOver then
-        local toRemove = {}
-        for i, b in ipairs(state.hunterBullets) do
+        for _, b in ipairs(state.hunterBullets) do
             if CircleHit(ship, b) then
-                toRemove[i] = true
-                if ship.invTimer <= 0 then
-                    self:_TriggerDeath(state, actions)
-                    table.insert(actions, { type="stat_bullet_intercepted" })
-                    break
-                end
+                b.dead = true
+                if self:_HurtShip(state, actions) then break end
             end
         end
-        for i = #state.hunterBullets, 1, -1 do
-            if toRemove[i] then table.remove(state.hunterBullets, i) end
-        end
+        self.Sweep(state.hunterBullets)
     end
 
     if state.gameOver then return actions end
@@ -951,7 +871,7 @@ function Logic:_Step(state, dt)
         for i, p in ipairs(state.powerDrops) do
             local fake = { x=ship.x, y=ship.y, radius=self.SHIP_RADIUS }
             local pu   = { x=p.x,    y=p.y,    radius=self.PU_COLLECT_RADIUS }
-            if CircleHit(fake, pu) then
+            if not state.gameOver and CircleHit(fake, pu) then
                 toRemove[i] = true
                 self:_ApplyPowerUp(p.puType, state, actions)
                 table.insert(actions, { type="powerup_collected", puType=p.puType })
@@ -963,7 +883,11 @@ function Logic:_Step(state, dt)
     end
 
     -- ── AllClear-Prüfung ─────────────────────────────────────
-    if not state.gameOver and #state.meteors == 0 and #state.hunters == 0 then
+    local done
+    if state.gameMode == "levels" then done = self:_UpdateMission(state, dt, actions)
+    else done = #state.meteors == 0 and #state.hunters == 0 end
+    if state.gameOver then return actions end
+    if done then
         if not state.allClear then
             state.allClear = true
             state.stagesCleared=(state.stagesCleared or 0)+1

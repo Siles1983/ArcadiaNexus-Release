@@ -8,7 +8,7 @@
         Prüfsumme = Adler-32 über payload. Schützt vor Kopierfehlern, nicht vor Manipulation.
 
     Umfang (E-X1, wie 7.2): Profil (Level, XP, Zähler, Titel), Achievements, Bestenlisten, Login-Serie,
-    Challenge-Summen, Verlauf, Tavern Gold (Stand/Gesamtsumme). Nie: Spielstände, Belege, aktive Challenges,
+    Challenge-Summen, Verlauf, Tavern Gold (Stand/Gesamtsumme), Sammlungen. Nie: Spielstände, Belege, aktive Challenges,
     Match-Buchungen, Einstellungen (E-X2).
 
     Import (7.3): Text prüfen → in eine leere Arbeitskopie lesen → jeden Bereich gegen seinen Vertrag prüfen
@@ -27,7 +27,7 @@ local MAX_DEPTH = 12
 local MAX_NODES = 300000
 local MAX_NUMBER = 1e12
 
-PT.AREAS = { "profile", "achievements", "leaderboard", "streak", "challenges", "history", "tavernGold" }
+PT.AREAS = { "profile", "achievements", "leaderboard", "streak", "challenges", "history", "tavernGold", "collection" }
 
 -- ── Serialisierer ────────────────────────────────────────────
 
@@ -199,6 +199,10 @@ function PT:Collect(profileId)
     data.history = type(h) == "table" and { entries = h.entries } or nil
     local tg = snap.tavernGold
     data.tavernGold = type(tg) == "table" and { balance = Num(tg.balance), lifetime = Num(tg.lifetime) } or nil
+    -- Ältere Versionen übergehen den Bereich; ohne Trophäen bleibt der Text wie bisher.
+    local col = snap.collection
+    data.collection = type(col) == "table" and type(col.unlocked) == "table" and next(col.unlocked) ~= nil
+        and { unlocked = col.unlocked, revealed = col.revealed } or nil
     return data
 end
 
@@ -387,10 +391,26 @@ local function CheckGold(g, skipped)
     return { balance = balance, lifetime = lifetime, lastFirstGameDay = 0 }
 end
 
+--- Sammlungen: nur bekannte Trophäen; enthüllt sein kann nur, was verdient ist.
+local function CheckCollection(c, skipped)
+    if c == nil then return nil end
+    if type(c) ~= "table" or (c.unlocked ~= nil and type(c.unlocked) ~= "table")
+        or (c.revealed ~= nil and type(c.revealed) ~= "table") then return false end
+    local CM = ArcadiaNexus.CollectionManager
+    local out = { unlocked = {}, revealed = {} }
+    for id, ts in pairs(c.unlocked or {}) do
+        if CM and CM:GetTrophy(id) and NonNeg(ts) then out.unlocked[id] = ts else Count(1, skipped) end
+    end
+    for id, on in pairs(c.revealed or {}) do
+        if on == true and out.unlocked[id] then out.revealed[id] = true end
+    end
+    return out
+end
+
 local CHECKS = {
     { "profile", CheckProfile }, { "achievements", CheckAchievements }, { "leaderboard", CheckLeaderboard },
     { "streak", CheckStreak }, { "challenges", CheckChallenges }, { "history", CheckHistory },
-    { "tavernGold", CheckGold },
+    { "tavernGold", CheckGold }, { "collection", CheckCollection },
 }
 
 --- Prüft alle Bereiche in eine neue Arbeitskopie. Rückgabe: areas, summary | nil, "area", bereich.

@@ -50,6 +50,11 @@ function E:_NeutralizeInput()
     self._blocked=self._blocked or {}
     for key,down in pairs(self._held or {}) do if down then self._blocked[key]=true end end
 end
+--- Der Renderer schaltet die Tastatur ab: Loslassen kommt nicht mehr an, darum gehaltene und gesperrte Tasten vergessen.
+function E:ForgetKeys()
+    A.BB_Logic:Neutralize(self.gameState)
+    self._held,self._blocked={},{}
+end
 function E:_Book(gs)
     if gs.devPlaytest or self._booking then return end
     local result=gs.runResult or (gs.runClosed and "LOSS") or "STATS"

@@ -38,7 +38,13 @@ function S:LoadSlot(slot) self:EnsureSlots(); self:TrimSlots(); return DB().slot
 function S:SaveSlot(slot,save)
     if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>S.MAX_SLOTS then return false end
     local db=DB(); db.slots=db.slots or {}; db.slots[slot]=save
-    save.timestamp=time and time() or 0; return true -- Datum im Slot-Menü (Audit 1.3.0, N-034)
+    save.timestamp=time and time() or 0; return true -- Zeitpunkt des Speicherns
+end
+--- Nach der Pleite ist der Tisch zu Ende: Der Spielstand ist frei, das Ergebnis schon gebucht (PLAN_REMASTER_9, A2).
+function S:FreeSlot(slot,runId) ArcadiaNexus.LocalResults:FreeSlot(DB(),"slots",slot,runId) end
+--- Pleite Tische aus 1.3.0 aufräumen.
+function S:CleanSlots()
+    ArcadiaNexus.LocalResults:FreeFinished("HIGHERORLOWER",DB(),"slots",function(save) return save.phase=="GAMEOVER" end)
 end
 function S:DeleteSlot(slot)
     local E=A.HOL_Engine; if E.gameState and E.activeSlot==slot then return false end

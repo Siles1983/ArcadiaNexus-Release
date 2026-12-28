@@ -46,6 +46,7 @@ local ACCEPTED_SCHEMA = { [10] = true, [11] = true }
 P.PROFILE_KEYS = {
     "profile", "achievements", "leaderboard", "challenges", "streak", "tavernGold",
     "gameSettings", "localResults", "favorites", "hiddenGames", "history", "recentGames",
+    "lastPlayed", "collection", "mail",
 }
 P.MAX_PROFILES = 10
 P.DEFAULT_PROFILE = "default"
@@ -85,12 +86,15 @@ local DB_DEFAULTS = {
     favorites    = {},
     hiddenGames  = {},
     recentGames  = {},    -- zuletzt gespielte Spiele, neuestes zuerst (RecentGamesStore, max. 12)
+    lastPlayed   = {},    -- [gameId] = Serverzeit des letzten Spielstarts (LastPlayedStore)
     gameLists    = {},    -- gespeicherte Listen ausgeblendeter Spiele (GameListStore, max. 20)
     history      = {},    -- Verlauf Erfolge/Gold/Daily/Weekly (HistoryStore, max. 300 Einträge)
     achievements = {
         unlocked = {},
         progress = {},
     },
+    collection   = { unlocked = {}, revealed = {} }, -- Sammlungen (CollectionStore), Trophäen-ID → Zeit bzw. true
+    mail         = {},    -- Arcadia-Postfach (MailStore, max. 30 Briefe); Einstellungen accountweit in settings.mail
     streak       = { current = 0, best = 0, lastLogin = 0 },
     challenges   = { daily = {}, weekly = {}, history = { completedTotal = 0, goldEarned = 0 } },
     tavernGold   = { balance = 0, lifetime = 0, lastFirstGameDay = 0 },

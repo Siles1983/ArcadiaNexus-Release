@@ -31,7 +31,6 @@ ArcadiaNexus.RegisterLocale("HIGHERORLOWER","deDE",{
     result_deck_empty = "Deck leer – Runde abgerechnet",
     result_retry = "Die Abrechnung ist gespeichert. Erneut versuchen oder pausieren.",
     ace_high = "Ass: höchste Karte (14)",
-    slot_invalid = "Ungültiger Spielstand",
     box_theme = "Theme",
     box_sounds = "Sound",
     box_guide = "Anleitung",
@@ -57,7 +56,7 @@ ArcadiaNexus.RegisterLocale("HIGHERORLOWER","deDE",{
     guide_6 = "Falsch: Der Einsatz ist verloren. Am Deckende wird automatisch ausgezahlt; ohne Treffer wird der Einsatz zurückgezahlt.",
     guide_7 = "Nettogewinn = Einsatz × Serienfaktor: 0,3 / 0,8 / 1,5 / 2,4 / 3,5 / 5 / 7 / 10 / 14 / 20 für Serie 1–10, danach weiterhin × 20. Die Einsatzrückzahlung kommt hinzu. Bei einer 7, 8 oder 9 lohnt sich Aussteigen, bei einer sehr hohen oder niedrigen Karte Weiterspielen.",
     guide_8 = "Ein Spielstand erhält Kapital, Deck, Serie und Abrechnung. Beenden und Tabwechsel pausieren; neue Runde bleibt in derselben Partie. Bankrott zeigt Restkapital unter 25 Chips.",
-    guide_9 = "Pfeiltasten: Höher/Niedriger. Leertaste: Ziehen oder Auszahlen. Ergebnisse und Spielstand über die Dialogauswahl.",
+    guide_9 = "Pfeiltasten: Höher/Niedriger. Leertaste: Ziehen oder Auszahlen. Ergebnisse über die Dialogauswahl.",
 })
 ArcadiaNexus.RegisterLocale("HIGHERORLOWER","enUS",{
     lbl_capital = "Capital",
@@ -90,7 +89,6 @@ ArcadiaNexus.RegisterLocale("HIGHERORLOWER","enUS",{
     result_deck_empty = "Deck empty – round settled",
     result_retry = "Settlement is saved. Retry or pause.",
     ace_high = "Ace: highest card (14)",
-    slot_invalid = "Invalid save",
     box_theme = "Theme",
     box_sounds = "Sound",
     box_guide = "Guide",
@@ -116,5 +114,5 @@ ArcadiaNexus.RegisterLocale("HIGHERORLOWER","enUS",{
     guide_6 = "Wrong: the stake is lost. The deck ending automatically pays out; with no correct guess the stake is refunded.",
     guide_7 = "Net profit = stake × streak factor: 0.3 / 0.8 / 1.5 / 2.4 / 3.5 / 5 / 7 / 10 / 14 / 20 for streaks 1–10, capped at × 20 thereafter. The stake is returned in addition. On a 7, 8 or 9 cashing out pays off; on a very high or low card, keep going.",
     guide_8 = "One save preserves capital, deck, streak and settlement. Exit and tab changes pause; New Round stays at the same table. Bankruptcy shows the actual balance below 25 chips.",
-    guide_9 = "Arrow keys: Higher/Lower. Space: Deal or Cash out. Results and the save use dialog navigation.",
+    guide_9 = "Arrow keys: Higher/Lower. Space: Deal or Cash out. Results use dialog navigation.",
 })

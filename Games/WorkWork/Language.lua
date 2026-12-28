@@ -38,7 +38,7 @@ ArcadiaNexus.RegisterLocale("WORKWORK", "deDE", {
     goal_rank        = "Ruf: %s",
     goal_star        = "Ruf: Stern %d",
     goal_missing     = "noch %s",
-    rep_star         = "%s ★%d",
+    rep_star         = "%s |TInterface\\AddOns\\ArcadiaNexus\\Shared\\Lives\\an_star:14:14|t %d",
 
     tab_stations     = "Stationen",
     tab_tools        = "Werkzeuge",
@@ -81,7 +81,7 @@ ArcadiaNexus.RegisterLocale("WORKWORK", "deDE", {
     rank_3           = "Respektvoll",
     rank_4           = "Ehrfürchtig",
     rank_up          = "Knirschzahn & Söhne: %s!",
-    star_up          = "Ruf-Stern ★%d!",
+    star_up          = "Ruf-Stern |TInterface\\AddOns\\ArcadiaNexus\\Shared\\Lives\\an_star:14:14|t %d!",
     milestone        = "%s Stufe %d: Ertrag ×2!",
 
     tool_hammer1     = "Schwerer Schmiedehammer",
@@ -219,7 +219,7 @@ ArcadiaNexus.RegisterLocale("WORKWORK", "enUS", {
     goal_rank        = "Renown: %s",
     goal_star        = "Renown: star %d",
     goal_missing     = "%s to go",
-    rep_star         = "%s ★%d",
+    rep_star         = "%s |TInterface\\AddOns\\ArcadiaNexus\\Shared\\Lives\\an_star:14:14|t %d",
 
     tab_stations     = "Stations",
     tab_tools        = "Tools",
@@ -262,7 +262,7 @@ ArcadiaNexus.RegisterLocale("WORKWORK", "enUS", {
     rank_3           = "Revered",
     rank_4           = "Exalted",
     rank_up          = "Gnashtooth & Sons: %s!",
-    star_up          = "Renown star ★%d!",
+    star_up          = "Renown star |TInterface\\AddOns\\ArcadiaNexus\\Shared\\Lives\\an_star:14:14|t %d!",
     milestone        = "%s level %d: income ×2!",
 
     tool_hammer1     = "Heavy Smithing Hammer",

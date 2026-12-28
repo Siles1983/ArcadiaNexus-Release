@@ -968,6 +968,7 @@ function R:ShowSlotMenu()
     if not self._slotMenu then
         local S=ArcadiaNexus.SLP_Settings; local loc=ArcadiaNexus.GetLocaleTable("MOSAICOFAZEROTH")
         self._slotMenu=ArcadiaNexus.UI.CreateSaveSlotMenu({parent=self._canvas,maxSlots=3,L=loc,
+            prepare=function() S:CleanSlots() end,
             loadSlot=function(slot)
                 local raw=S:LoadSlot(slot); if not raw then return nil end
                 if type(raw)~="table" then return {invalid=true} end

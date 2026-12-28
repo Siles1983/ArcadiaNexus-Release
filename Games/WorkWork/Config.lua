@@ -1,6 +1,6 @@
 local ArcadiaNexus = _G.ArcadiaNexus
 -- ArcadiaNexus – Games/WorkWork/Config.lua
--- Renderer-CFG von „Arbeit, Arbeit!“ (Asset-Vertrag WW-AV 1.0 §3, 02 §6/§7), erreichbar als WW_Renderer.CFG.
+-- Renderer-CFG von „Arbeit, Arbeit!“ (Aufteilung 09_KONZEPT_Raumbilder.md §3–§5, sonst 02 §6/§7), erreichbar als WW_Renderer.CFG.
 -- Einheiten: Anzeigepunkte mit Ursprung oben links (wie im Asset-Vertrag), y nach unten. Szenenwerte sind relativ zur
 -- Szene (oben links bei scene_x/scene_y), Ladenwerte relativ zum Auftragsbrett.
 
@@ -11,29 +11,35 @@ local ASSETS = "Interface\\AddOns\\ArcadiaNexus\\Games\\WorkWork\\assets\\"
 
 R.CFG = {
     design_w = 760, design_h = 500, design_ofs_y = 0,
-    -- Außenrahmen WW-20: 784 × 524 mittig, Band 24 px (ragt 12 px über die Fläche)
+    -- Rahmen: 784 × 524 mittig (ragt 12 px über die Fläche), überall deckend außer den zwei Öffnungen (x0, y0, x1, y1).
+    -- Zwischen ihnen steht der Pfosten über der Fuge von Szene und Brett; über ihnen liegt die gemalte Kopfzeile.
     frame_w = 784, frame_h = 524,
+    open_scene = { 14, 58, 500, 486 }, open_board = { 514, 58, 746, 486 },
     -- HUD-Leiste (03 §3.1)
     hud_x = 12, hud_y = 12, hud_w = 736, hud_h = 44,
-    -- Szene (WW-03…05, Runtime 984 × 864 = 2×)
+    -- Szene (Raumbild 984 × 864 = 2×)
     scene_x = 12, scene_y = 56, scene_w = 492, scene_h = 432,
     -- Auftragsbrett (WW-21, Runtime 476 × 864 = 2×)
     board_x = 510, board_y = 56, board_w = 238, board_h = 432,
 
-    -- Stationen: Fußpunkt (Mitte der Unterkante) in Szenenkoordinaten, Kasten 112 × 112 (03 §3.2).
+    -- Stationen: Fußpunkt (Mitte der Unterkante) in Szenenkoordinaten, Kasten 112 × 112. Drei stehen hinten vor der
+    -- Wand (Wandfuß y 196), drei gestaffelt davor; bau_vorschau.py prüft, dass sich nichts verdeckt.
     -- Das Bild hat den Fuß bei y 248 von 256 → im Kasten 3,5 px über der Unterkante.
     station_size = 112, station_foot_pad = 3.5,
-    stations = { { 66, 210 }, { 56, 428 }, { 290, 210 }, { 178, 210 }, { 430, 428 }, { 402, 210 } },
+    stations = { { 62, 210 }, { 56, 396 }, { 426, 318 }, { 174, 210 }, { 430, 424 }, { 410, 210 } },
     station_files = { "forge", "grind", "bench", "smelt", "rack", "steam" },
     -- Peon WW-18: 4 Zellen 256 × 256, Anzeige 128 × 128, Fuß (172, 400); Hammerkopf der Schlagzelle (234, 100) → Anzeige
     peon_size = 128, peon_foot = { 172, 400 }, peon_foot_pad = 4, peon_cells = 4,
     strike_point = { 226, 322 },
-    -- Kurier WW-19: 2 Zellen, Anzeige 112 × 112, Fuß (434, 312)
-    courier_size = 112, courier_foot = { 434, 312 }, courier_foot_pad = 3.5, courier_cells = 2,
+    -- Tür in der Rückwand: 2 Zellen (zu, auf), Kasten 104 × 104, Unterkante bei y 200
+    door_size = 104, door_foot = { 290, 200 }, door_cells = 2,
+    -- Kurier WW-19: 2 Zellen, Anzeige 112 × 112; geht von der Tür (Fuß, Größe) zum Warteplatz
+    courier_size = 112, courier_foot = { 310, 286 }, courier_foot_pad = 3.5, courier_cells = 2,
+    courier_door = { 290, 199 }, courier_door_scale = 0.86, courier_bob = 3, courier_steps = 3,
     -- Klickfläche des Ambosses (im Raumbild), Kiste, Esse-Glut
     anvil_rect = { 186, 300, 306, 395 },
     crate_point = { 318, 405 },
-    forge_glow = { 66, 150 }, forge_glow_size = 70,
+    forge_glow = { 62, 150 }, forge_glow_size = 70,
     -- Laden (im Brett)
     shop_title_y = 14, shop_tabs_y = 34, shop_tab_w = 104, shop_tab_h = 22,
     shop_amount_y = 60, shop_amount_w = 44, shop_amount_h = 18,
@@ -43,6 +49,7 @@ R.CFG = {
     -- Zeiten (Sekunden)
     t_strike_raise = 0.06, t_strike_hit = 0.12, t_cheer = 0.9, t_spark = 0.35, t_float = 0.8, t_piece = 0.6,
     t_coin = 0.55, t_banner = 2.2, t_toast = 3.0, t_flash = 0.45, t_speech = 2.4,
+    t_door = 0.25, t_walk = 0.7, t_door_close = 0.25, t_door_reduced = 0.6,
     float_rise = 30, float_merge = 0.25, float_max_rate = 6,
     -- Grenzen der Pools (02 §7)
     max_sparks = 24, max_sparks_reduced = 6, max_floats = 10, max_pieces = 6, max_coins = 12, max_coins_reduced = 3,
@@ -61,10 +68,11 @@ R.CFG = {
     media = {
         logo_de = ASSETS .. "ww_logo_de",
         logo_en = ASSETS .. "ww_logo_en",
-        bg      = { ASSETS .. "ww_bg_1", ASSETS .. "ww_bg_2", ASSETS .. "ww_bg_3" },
+        bg      = { ASSETS .. "ww_room_1", ASSETS .. "ww_room_2", ASSETS .. "ww_room_3" },
+        door    = { ASSETS .. "ww_door_1", ASSETS .. "ww_door_2", ASSETS .. "ww_door_3" },
         peon    = ASSETS .. "ww_peon",
         courier = ASSETS .. "ww_courier",
-        frame   = ASSETS .. "ww_frame",
+        frame   = ASSETS .. "ww_window",
         board   = ASSETS .. "ww_board",
         spark   = "Interface\\Cooldown\\star4",
         white   = "Interface\\Buttons\\WHITE8X8",

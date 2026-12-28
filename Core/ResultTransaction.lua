@@ -98,6 +98,9 @@ function RT:Buffer(event, ...)
         elseif event == "CHALLENGE_COMPLETE" and AM._CheckById then
             AM:_CheckById("GLOBAL_DAILY_STREAK")
             AM:_CheckById("GLOBAL_WEEKLY_STREAK")
+            AM:_CheckById("GLOBAL_CHALLENGES")
+        elseif event == "GOLD_UPDATED" and AM._CheckById then
+            AM:_CheckById("GLOBAL_TAVERNGOLD")
         elseif event == "STREAK_UPDATED" and AM._CheckById then
             AM:_CheckById("GLOBAL_LOGIN_STREAK")
         end

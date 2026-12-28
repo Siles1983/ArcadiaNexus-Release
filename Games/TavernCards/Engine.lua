@@ -334,8 +334,10 @@ function E:CanContinueSave(gs)
     end
     return true
 end
+--- Eine beendete Partie wird nicht mehr gespeichert, ihr Slot ist frei (PLAN_REMASTER_9, A1).
 function E:_Save()
-    if self.mode=="hotseat" and self.gameState then ArcadiaNexus.TC_Settings:SaveGame(self.gameState) end
+    local gs=self.gameState
+    if self.mode=="hotseat" and gs and gs.phase~="RESULT_PENDING" and gs.phase~="FINISHED" then ArcadiaNexus.TC_Settings:SaveGame(self.gameState) end
 end
 function E:StartGame(config)
     config=config or {}; local mode=config.mode or "new"
@@ -350,6 +352,12 @@ function E:StartGame(config)
     if self.gameState then return false end
     local S,Logic=ArcadiaNexus.TC_Settings,ArcadiaNexus.TC_Logic
     local slot=config.slot or S:GetActiveSlot(); if type(slot)~="number" or slot~=math.floor(slot) or slot<1 or slot>3 then return false end
+    S:CleanSlots()
+    -- Ein offenes Ergebnis wird vor dem Überschreiben gebucht oder als offen gesichert.
+    local old=S:LoadSlot(slot)
+    if mode=="new" and config.overwrite and self:CanContinueSave(old) and old.phase=="RESULT_PENDING" then
+        self:StartGame({slot=slot,mode="continue"}); self:SaveAndPause()
+    end
     local gs
     if mode=="continue" then
         local saved=S:LoadSlot(slot); if not self:CanContinueSave(saved) then return false end
@@ -505,7 +513,7 @@ function E:RetryResult()
     local gs=self.gameState; if not gs or gs.phase~="RESULT_PENDING" then return false end
     local data={gameId="TAVERNCARDS",difficulty="solo_"..gs.difficulty,score=0,result=gs.result,runId=gs.runId,
         stats=ArcadiaNexus.TC_Logic:PersonalStats(gs,1),roundsPlayed=gs.roundsPlayed,gameMode=gs.gameMode,skipHighscores=true}
-    ArcadiaNexus.Engine:Emit("GAME_RESULT",data)
+    ArcadiaNexus.TC_Settings:BookFinished(self.activeSlot,data)
     if not data.processed then self:_Save(); local R=ArcadiaNexus.TC_Renderer; if R and R.ShowResultPending then R:ShowResultPending() end; return false end
     self._lastResult=data; gs.phase="FINISHED"; gs._gameOverFired=true; self:_SetState("FINISHED"); self:_Save()
     PlaySoundKey(gs.result=="WIN" and "win" or "lose")

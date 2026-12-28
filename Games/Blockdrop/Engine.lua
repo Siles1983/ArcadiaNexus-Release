@@ -6,7 +6,8 @@ local E=A.BLD_Engine
 local GAME_ID="BLOCKDROP"
 local loop=A.GameLoop.Create("ArcadiaNexus_BLD_LoopFrame")
 local SND_PATH="Interface\\AddOns\\ArcadiaNexus\\Games\\Blockdrop\\assets\\sounds\\"
-local sounds={move="move_piece.ogg",rotate="rotate_piece.ogg",line="line_clear.ogg",blockdrop="4_lines_clear.ogg",levelup="level_up.ogg"}
+-- Eigene Klänge aus _tools/gen_bld_sounds.py: Ereignis → Datei; der Schalter heißt snd_<Ereignis>.
+local sounds={move="bld_move.ogg",rotate="bld_rotate.ogg",land="bld_land.ogg",line="bld_line.ogg",blockdrop="bld_blockdrop.ogg",levelup="bld_levelup.ogg"}
 local function Sound(key)
     if A.BLD_Settings:Get("snd_"..key) then PlaySoundFile(SND_PATH..sounds[key],"Master") end
 end
@@ -15,7 +16,11 @@ local function Call(method,...)
 end
 function E:Init() end
 -- Tastatur-Frame gehört dem Renderer (PLAN_ARCHITEKTUR_PAKET9 Schritt 3, G-53); die Engine schaltet ihn nur.
-function E:EnableKeys(on) Call("EnableKeys", on) end
+-- Ohne Tastatur kommt kein Loslassen an: gehaltene und gesperrte Tasten vergessen, sonst wirkt der nächste erste Druck nicht.
+function E:EnableKeys(on)
+    if not on then self._held,self._blocked={},{} end
+    Call("EnableKeys", on)
+end
 function E:_setupKeyFrame() Call("SetupKeyFrame") end
 function E:_startTick() loop:Start(function(dt) E:_Tick(dt) end,{stateCheck=function() return E.state=="PLAYING" end}) end
 function E:_stopTick() loop:Stop() end
@@ -162,7 +167,7 @@ function E:_Land(expected,hard)
     -- Spawn/top-out is fixed and booked before effects, sounds and callbacks.
     local gen=self._generation
     if self._board~=b then return true end
-    if cleared>0 then Sound(cleared==4 and "blockdrop" or "line") end
+    Sound(cleared==4 and "blockdrop" or cleared>0 and "line" or "land")      -- eine Landung, ein Klang
     if b.level~=oldLevel then Sound("levelup"); A.Engine:Emit("BLD_LEVEL_UP",{level=b.level}) end
     if self._board~=b or self._generation~=gen then return true end
     Call("FullRedraw",b)

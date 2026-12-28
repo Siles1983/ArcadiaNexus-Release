@@ -71,7 +71,7 @@ ArcadiaNexus.RegisterAchievements({
 
     {
         id = "AJ_STARS", gameId = "AZEROTHJEWELS", category = "DENKSPIELE",
-        title_de = "Sternensammler", title_en = "Star Collector",
+        title_de = "Funkelnde Sterne", title_en = "Sparkling Stars",
         desc_de  = "Sammle Sterne in den Leveln.", desc_en = "Collect stars across levels.",
         icon     = "Interface\\Icons\\INV_Misc_Gem_Pearl_04",
         condition = function(data, db)
@@ -103,7 +103,7 @@ ArcadiaNexus.RegisterAchievements({
 
     {
         id = "AJ_COMBO", gameId = "AZEROTHJEWELS", category = "DENKSPIELE",
-        title_de = "Kettenreaktion", title_en = "Chain Reaction",
+        title_de = "Juwelenregen", title_en = "Jewel Rain",
         desc_de  = "Erreiche Kombo x5 in einem Level.", desc_en = "Reach combo x5 in a level.",
         icon     = "Interface\\Icons\\Spell_Nature_ChainLightning",
         condition = function(data, db)

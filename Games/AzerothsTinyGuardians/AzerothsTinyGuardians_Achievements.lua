@@ -74,12 +74,19 @@ local function uniqueStallTypes(db)
     return n
 end
 
+--- Höchste Bindung unter allen Tieren, auch im Stall und im Ruhestand.
+local function bestBond(db)
+    local best = 0
+    for _, p in ipairs(iterPets(db)) do best = math.max(best, tonumber(p.bond) or 0) end
+    return best
+end
+
 local function hasBalancedAdult(db)
     local gs = getGS(db)
     if not gs then return 0 end
     if gs.stats and gs.stats.balancedAdult then return 1 end
     -- Ersatzweg nur für erwachsene bzw. in Ruhestand gegangene Tiere: ein Baby hat mit Zählern 0 auch BALANCED
-    -- (Logic:_RecalcPersonality), der Erfolg kam sonst schon bei der ersten Adoption (PLAN_AUDIT_2026-11-22, G-20).
+    -- (1.3.0), der Erfolg kam sonst schon bei der ersten Adoption (PLAN_AUDIT_2026-11-22, G-20).
     for _, p in ipairs(iterPets(db)) do
         local adult = p.stage == "ADULT" or p.status == "retired" or (not p.status and p.retiredAt)
         if adult and p.traits then
@@ -100,7 +107,7 @@ ArcadiaNexus.RegisterAchievements({
         category = "IDLE",
         title_de = "Erste Adoption",
         title_en = "First Adoption",
-        desc_de  = "Adoptiere dein erstes Haustier.",
+        desc_de  = "Adoptiere dein erstes Tier.",
         desc_en  = "Adopt your first pet.",
         icon     = 656556, -- INV_Pet_BabyMurlocs_Blue
         condition = function(data, db)
@@ -109,7 +116,7 @@ ArcadiaNexus.RegisterAchievements({
         end,
         tiers = {
             { id = "ATG_FIRST_ADOPT_BRONZE", tierName = "Bronze", target = 1, xp = 15,
-              desc_de = "Erstes Pet adoptiert.", desc_en = "Adopted first pet." },
+              desc_de = "Erstes Tier adoptiert.", desc_en = "Adopted first pet." },
         },
     },
 
@@ -120,8 +127,8 @@ ArcadiaNexus.RegisterAchievements({
         category = "IDLE",
         title_de = "Erwachsen geworden",
         title_en = "All Grown Up",
-        desc_de  = "Ziehe dein erstes Pet bis ADULT auf.",
-        desc_en  = "Raise your first pet to ADULT.",
+        desc_de  = "Ziehe dein erstes Tier auf, bis es erwachsen ist.",
+        desc_en  = "Raise your first pet to adulthood.",
         icon     = "Interface\\Icons\\Achievement_Character_Nightelf_Female",
         condition = function(data, db)
             if data.gameId ~= GAME_ID then return 0 end
@@ -129,7 +136,7 @@ ArcadiaNexus.RegisterAchievements({
         end,
         tiers = {
             { id = "ATG_FIRST_ADULT_BRONZE", tierName = "Bronze", target = 1, xp = 20,
-              desc_de = "Erstes Pet erreicht ADULT.", desc_en = "First pet reached ADULT." },
+              desc_de = "Erstes Tier ist erwachsen.", desc_en = "First pet has grown up." },
         },
     },
 
@@ -140,8 +147,8 @@ ArcadiaNexus.RegisterAchievements({
         category = "IDLE",
         title_de = "In den Stall",
         title_en = "To the Barn",
-        desc_de  = "Schicke dein erstes Pet in den Stall.",
-        desc_en  = "Retire your first pet to the stall.",
+        desc_de  = "Schicke dein erstes Tier in den Ruhestand.",
+        desc_en  = "Retire your first pet.",
         icon     = "Interface\\Icons\\INV_Misc_Ticket_Tarot_Stack_01",
         condition = function(data, db)
             if data.gameId ~= GAME_ID then return 0 end
@@ -149,7 +156,7 @@ ArcadiaNexus.RegisterAchievements({
         end,
         tiers = {
             { id = "ATG_FIRST_RETIRE_BRONZE", tierName = "Bronze", target = 1, xp = 25,
-              desc_de = "Erstes Pet im Stall.", desc_en = "First pet in the stall." },
+              desc_de = "Erstes Tier im Ruhestand.", desc_en = "First pet retired." },
         },
     },
 
@@ -160,8 +167,8 @@ ArcadiaNexus.RegisterAchievements({
         category = "IDLE",
         title_de = "Sammler",
         title_en = "Collector",
-        desc_de  = "Habe alle 6 Pet-Arten mindestens einmal im Stall.",
-        desc_en  = "Have all 6 pet types in the stall at least once.",
+        desc_de  = "Besitze alle 6 Tierarten gleichzeitig.",
+        desc_en  = "Own all 6 kinds of pets at the same time.",
         icon     = "Interface\\Icons\\INV_Misc_Pet_01",
         condition = function(data, db)
             if data.gameId ~= GAME_ID then return 0 end
@@ -169,7 +176,7 @@ ArcadiaNexus.RegisterAchievements({
         end,
         tiers = {
             { id = "ATG_COLLECTOR_6_BRONZE", tierName = "Bronze", target = 6, xp = 50,
-              desc_de = "Alle 6 Arten im Stall.", desc_en = "All 6 types in the stall." },
+              desc_de = "Alle 6 Tierarten.", desc_en = "All 6 kinds of pets." },
         },
     },
 
@@ -180,8 +187,8 @@ ArcadiaNexus.RegisterAchievements({
         category = "IDLE",
         title_de = "Ausgewogen",
         title_en = "Balanced Soul",
-        desc_de  = "Ziehe ein Pet mit dem Trait BALANCED als ADULT auf.",
-        desc_en  = "Raise a pet with the BALANCED trait to ADULT.",
+        desc_de  = "Ziehe ein erwachsenes Tier mit ausgeglichenem Wesen auf.",
+        desc_en  = "Raise an adult pet with a balanced nature.",
         icon     = "Interface\\Icons\\Ability_Druid_BalanceofPower",
         condition = function(data, db)
             if data.gameId ~= GAME_ID then return 0 end
@@ -189,7 +196,7 @@ ArcadiaNexus.RegisterAchievements({
         end,
         tiers = {
             { id = "ATG_BALANCED_BRONZE", tierName = "Bronze", target = 1, xp = 30,
-              desc_de = "BALANCED-Pet als ADULT.", desc_en = "BALANCED pet as ADULT." },
+              desc_de = "Ausgeglichenes, erwachsenes Tier.", desc_en = "Balanced adult pet." },
         },
     },
 
@@ -200,8 +207,8 @@ ArcadiaNexus.RegisterAchievements({
         category = "IDLE",
         title_de = "Tierhalter",
         title_en = "Keeper",
-        desc_de  = "Habe 10 Pets im Stall.",
-        desc_en  = "Have 10 pets in the stall.",
+        desc_de  = "Besitze 10 Tiere.",
+        desc_en  = "Own 10 pets.",
         icon     = "Interface\\Icons\\INV_Misc_Basket_01",
         condition = function(data, db)
             if data.gameId ~= GAME_ID then return 0 end
@@ -209,7 +216,31 @@ ArcadiaNexus.RegisterAchievements({
         end,
         tiers = {
             { id = "ATG_STALL_10_BRONZE", tierName = "Bronze", target = 10, xp = 60,
-              desc_de = "10 Pets im Stall.", desc_en = "10 pets in the stall." },
+              desc_de = "10 Tiere.", desc_en = "10 pets." },
+        },
+    },
+
+    {
+        id       = "ATG_BOND",
+        gameId   = GAME_ID,
+        onProgress = true,
+        category = "IDLE",
+        title_de = "Beste Freunde",
+        title_en = "Best Friends",
+        desc_de  = "Pflege die Bindung zu einem Tier.",
+        desc_en  = "Build a bond with one pet.",
+        icon     = "Interface\\Icons\\INV_ValentinesCard02",
+        condition = function(data, db)
+            if data.gameId ~= GAME_ID then return 0 end
+            return bestBond(db)
+        end,
+        tiers = {
+            { id = "ATG_BOND_BRONZE", tierName = "Bronze", target = 7, xp = 20,
+              desc_de = "7 Pflegetage mit einem Tier.", desc_en = "7 care days with one pet." },
+            { id = "ATG_BOND_SILBER", tierName = "Silber", target = 14, xp = 40,
+              desc_de = "14 Pflegetage mit einem Tier.", desc_en = "14 care days with one pet." },
+            { id = "ATG_BOND_GOLD", tierName = "Gold", target = 30, xp = 70,
+              desc_de = "30 Pflegetage mit einem Tier!", desc_en = "30 care days with one pet!" },
         },
     },
 })
