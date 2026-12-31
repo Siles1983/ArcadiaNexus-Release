@@ -22,8 +22,16 @@ local function BuildSI7SettingsPanel(parent)
         locale    = L,
         layout    = "noTheme",
         sound = {
-            single      = true,
             masterLabel = L.sound_enabled,
+            columns     = 2,
+            items = {
+                { key = "soundOnClue",  label = L.sound_clue },
+                { key = "soundOnPass",  label = L.sound_pass },
+                { key = "soundOnRight", label = L.sound_right },
+                { key = "soundOnWrong", label = L.sound_wrong },
+                { key = "soundOnWin",   label = L.sound_win },
+                { key = "soundOnLose",  label = L.sound_lose },
+            },
         },
         guideFirst = false,
         guide = { minHeight=guideHeight, sections={section} },

@@ -34,6 +34,11 @@ local function Build(parent)
                 if settings:IsConfigLocked() then cb:Disable() else cb:Enable() end
             end
             GS.RegisterRefresh(content,refresh); refresh()
+        end},{title=L.box_visuals,height=76,build=function(content,_,settings)
+            local cb=A.UI.CreateCheckbox(content,L.lbl_reduced_motion,0,0)
+            cb:SetChecked(settings:Get("reducedMotion")==true)
+            cb:SetScript("OnClick",function(self) settings:Set("reducedMotion",self:GetChecked()==true) end)
+            GS.TrackCheckbox(content,cb,settings,"reducedMotion")
         end}},
     })
     if parent.HookScript and GS.RefreshPanel then parent:HookScript("OnShow",function() GS.RefreshPanel(parent) end) end

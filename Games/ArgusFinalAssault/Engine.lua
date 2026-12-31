@@ -276,6 +276,7 @@ function E:StartGame(config)
                     devOpts = config.devTest and config.devOpts or nil }
     self.activeSlot = self.config.slot
     self.campaignId = save and save.campaignId or nil
+    self.hasty = save ~= nil and config.hasty == true       -- Besprechung sofort weggedrückt (Erfolg AFA_TEA)
     local dv = self.config.devOpts or (config.devScenario and config.devScenario.catalogs)
     local cats = dv and { Paths = dv.paths, Patterns = dv.patterns, Bullets = dv.bullets, Enemies = dv.enemies,
                           Bosses = dv.bosses } or nil
@@ -293,13 +294,14 @@ function E:StartGame(config)
     self.devTouched = (config.devScenario ~= nil or config.devTest == true or (save and save.dev == true)) or nil
     -- Ein Levelversuch = ein runId (§10.3); nur aus einem Slot und ohne Dev-Eingriff.
     self.runId = (save and not self.devTouched) and A.LocalResults:NewRun(GAME_ID) or nil
+    if self.runId then Settings():MarkTried(self.config.slot, self.sim.level.index, self.runId) end
     self.booking = nil
     self.lastResult = nil
     self.source = "key"
     self:NeutralizeInput()
     self:_ResetPerf()
     if A.AFA_Sound then
-        A.AFA_Sound:Reset()
+        A.AFA_Sound:Reset(self.sim)
         A.AFA_Sound:StartChapterMusic(self.sim.level.chapter or 1)
     end
     self.state = "PLAYING"
@@ -317,6 +319,7 @@ function E:_Summary()
     local s, p = st.score, st.player
     return { result = st.result, score = s.score, kills = s.kills, grazes = s.grazes, hits = p.hitsTaken,
              time = st.time, difficulty = self.config.difficulty, level = self.config.level,
+             reserveKills = s.reserveKills, reserveScore = s.reserveScore,
              lost = self.stepper.lost, slowdown = self.stepper:SlowdownRatio(), devTouched = self.devTouched,
              slot = self.activeSlot, campaignId = self.campaignId, lbEligible = self:_LbEligible() }
 end
@@ -334,7 +337,8 @@ function E:_BuildResult()
     local win = st.result == "win"
     local missionOk = win and st.missionOk == true
     local result = win and "WIN" or "LOSS"
-    local criteria = Pg.Criteria(A.AFA_Data, level, cfg.difficulty, result, s.score, missionOk)
+    -- Punkte aus Nachschub zählen nicht für den Stern (Remaster, Schritt 1)
+    local criteria = Pg.Criteria(A.AFA_Data, level, cfg.difficulty, result, s.score - s.reserveScore, missionOk)
     return {
         gameId = GAME_ID, runId = self.runId, ruleVersion = 1, result = result, difficulty = cfg.difficulty,
         score = s.score, slot = self.activeSlot, campaignId = self.campaignId, level = level.index,
@@ -346,7 +350,10 @@ function E:_BuildResult()
             bossKill = (win and (level.bosses or 0) > 0) and 1 or 0,   -- Bosslevel gewonnen = Boss besiegt
             noMatrix = (win and st.stats.matrixUses == 0) and 1 or 0,  -- gewonnen ohne Matrix-Fähigkeit (4.6)
             argunitDrops = s.drops, stars = Pg.CountCriteria(criteria), levelIndex = level.index,
+            reserveScore = s.reserveScore, reserveKills = s.reserveKills,
+            hasty = (not win and self.hasty) and 1 or 0,               -- Besprechung weggedrückt und verloren (E2)
         },
+        variants = A.AFA_Progression.LoadoutVariants(cfg.loadout),     -- Waffenvarianten an Bord (E2)
     }, criteria
 end
 
@@ -429,7 +436,7 @@ function E:_Events()
     for h = from, head do
         local code, a, b, x, y, s = A.AFA_Sim.ReadEvent(st, h)
         if code then
-            if Snd then Snd:OnEvent(code, a, b, st) end
+            if Snd then Snd:OnEvent(code, a, b, st, s) end
             if R and R.OnSimEvent then R:OnSimEvent(code, a, b, x, y, s) end
         end
     end
@@ -467,13 +474,9 @@ function E:_Tick(dt)
     end
     local t1 = measure and Clock() or 0
     self.alpha = alpha
-    local Snd = A.AFA_Sound
-    if Snd then
-        if fired and not st.result then Snd:Play("shoot") end      -- eigener Schuss (Priorität 4, gedrosselt)
-        Snd:SyncMusic()
-    end
     self:_Events()
     if self.sim ~= st then return end              -- Rückruf hat das Spiel beendet
+    if A.AFA_Sound then A.AFA_Sound:Frame(st, fired) end
     local R = Renderer()
     if R and R.Draw then R:Draw(st, st.result and 1 or alpha) end
     if measure then Record(self.perf, t1 - t0, Clock() - t1, steps, st.bullets.n) end

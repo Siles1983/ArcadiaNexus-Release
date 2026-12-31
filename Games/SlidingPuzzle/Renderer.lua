@@ -474,14 +474,14 @@ function R:StartIntroSequence(cols,img,history,done)
     self:CancelPresentation()
     local goal=ArcadiaNexus.SLP_Logic:GoalBoard(cols)
     self:_PaintBoard(goal); self:ShowPreview(self._imagePath)
-    local elapsed,index,splitSound=0,1,false
+    local elapsed,index,loosened=0,1,false
     local run,rev=ArcadiaNexus.SLP_Engine._runId,ArcadiaNexus.SLP_Engine._revision
     presentation:Start(function(dt)
         local E=ArcadiaNexus.SLP_Engine
         if E._runId~=run or E._revision~=rev or E.state~="INTRO" then R:CancelPresentation(); return end
         elapsed=elapsed+dt
         if elapsed<1 then return end
-        if not splitSound then E:PlayEffect("soundOnMove",SOUNDKIT and SOUNDKIT.UI_ACHIEVEMENT_TOAST_SPARK); splitSound=true end
+        if not loosened then E:PlayLoosen(); loosened=true end
         if elapsed<1.4 then R._previewFrame:SetAlpha(1-(elapsed-1)/.4); return end
         R:_HidePreview()
         local target=math.min(#history,math.floor((elapsed-1.4)/.75*#history)+1)
@@ -775,7 +775,7 @@ end
 function R:CancelSlide() self:_EndSlide(true) end
 
 function R:CancelPresentation()
-    presentation:Stop(); self:_EndSlide(false); self:_ClearDust(); self:_HidePreview(); self:_HideReveal()
+    presentation:Stop(); ArcadiaNexus.SLP_Engine:StopLoosen(); self:_EndSlide(false); self:_ClearDust(); self:_HidePreview(); self:_HideReveal()
     if self._referenceFrame then self._referenceFrame:Hide() end
 end
 

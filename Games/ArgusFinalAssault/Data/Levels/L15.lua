@@ -13,7 +13,7 @@ Data.Levels = Data.Levels or {}
 
 Data.Levels.L15 = {
     schemaVersion = 1, id = "L15", chapter = 4, index = 15, scroll = 30, duration = 120, complete = { kind = "time" },
-    mission = { kind = "maxHits", count = 2 }, starRatio = 0.7,
+    mission = { kind = "maxHits", count = 2 }, starRatio = 0.7, reserve = false, waveHold = false,
     notes = [[
 Argus – Final Assault – Level 15 „Überlebenskorridor“ (Phase 8.3)
 

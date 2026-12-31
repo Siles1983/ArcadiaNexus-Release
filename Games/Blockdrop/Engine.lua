@@ -5,12 +5,18 @@ A.BLD_Engine={state="IDLE",_board=nil,_sessionId=nil,_generation=0}
 local E=A.BLD_Engine
 local GAME_ID="BLOCKDROP"
 local loop=A.GameLoop.Create("ArcadiaNexus_BLD_LoopFrame")
-local SND_PATH="Interface\\AddOns\\ArcadiaNexus\\Games\\Blockdrop\\assets\\sounds\\"
--- Eigene Klänge aus _tools/gen_bld_sounds.py: Ereignis → Datei; der Schalter heißt snd_<Ereignis>.
-local sounds={move="bld_move.ogg",rotate="bld_rotate.ogg",land="bld_land.ogg",line="bld_line.ogg",blockdrop="bld_blockdrop.ogg",levelup="bld_levelup.ogg"}
-local function Sound(key)
-    if A.BLD_Settings:Get("snd_"..key) then PlaySoundFile(SND_PATH..sounds[key],"Master") end
-end
+-- Eigene Klänge aus _tools/gen_bld_sounds.py, das Spielende aus dem gemeinsamen Satz.
+local RESULT_GAP=.35     -- s zwischen der letzten Landung und dem Spielende
+local sounds=A.UI.Sounds.New({
+    dir="Games\\Blockdrop\\assets\\sounds\\", master="soundEnabled", settings=function() return A.BLD_Settings end,
+    cues={
+        move={file="bld_move",switch="snd_move"}, rotate={file="bld_rotate",switch="snd_rotate"},
+        land={file="bld_land",switch="snd_land"}, line={file="bld_line",switch="snd_line"},
+        blockdrop={file="bld_blockdrop",switch="snd_blockdrop"}, levelup={file="bld_levelup",switch="snd_levelup"},
+        over={shared="lose",switch="snd_gameover"},
+    },
+})
+local function Sound(key) sounds:Play(key) end
 local function Call(method,...)
     local R=A.BLD_Renderer; if R and R[method] then R[method](R,...) end
 end
@@ -121,7 +127,7 @@ function E:StartGame(config)
     else b=L:NewBoard(); b.nextPiece=L:NewPiece(b) end
     self:RetryPending()
     if b.runId and A.LocalResults:GetReceipt(b.runId) then Call("ShowInvalidSave"); return false end
-    self:_Save(); self:_stopTick(); self:_NeutralizeInput(); self._generation=self._generation+1
+    self:_Save(); self:_stopTick(); sounds:Cancel(); self:_NeutralizeInput(); self._generation=self._generation+1
     local previous=self._sessionId
     self._sessionId=A.Lifecycle:RestartGame(GAME_ID,self._sessionId)
     if not self._sessionId then self._sessionId=previous; return false end
@@ -145,7 +151,7 @@ function E:TogglePause()
     self:EnableKeys(true)
 end
 function E:SaveAndPause()
-    self:_Save(); self:_stopTick(); self:_NeutralizeInput(); self:EnableKeys(false)
+    self:_Save(); self:_stopTick(); sounds:Cancel(); self:_NeutralizeInput(); self:EnableKeys(false)
     if self._sessionId then A.Lifecycle:PauseGame(GAME_ID,self._sessionId); A.Lifecycle:EndGame(GAME_ID,self._sessionId); self._sessionId=nil end
     self.state="IDLE"; self._board=nil; self._generation=self._generation+1
 end
@@ -169,6 +175,7 @@ function E:_Land(expected,hard)
     if self._board~=b then return true end
     Sound(cleared==4 and "blockdrop" or cleared>0 and "line" or "land")      -- eine Landung, ein Klang
     if b.level~=oldLevel then Sound("levelup"); A.Engine:Emit("BLD_LEVEL_UP",{level=b.level}) end
+    if self.state=="GAMEOVER" and self._board==b then sounds:Follow("over",RESULT_GAP) end
     if self._board~=b or self._generation~=gen then return true end
     Call("FullRedraw",b)
     if self._board~=b or self._generation~=gen then return true end

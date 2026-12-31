@@ -4,16 +4,19 @@
 
     Dritte Ansicht des Profils neben „Übersicht | Verlauf“ (docs/GDD/Arcadia Postfach/, §3 und §4; Vorschau in vorschau/).
     Regeln und Speicher liegen in Core/MailManager.lua, hier wird nur gezeigt und bedient.
-        - links die Liste, neueste zuerst, 7 Zeilen je Seite (festes Skelett): Porträt, Name, Betreff, Datum, roter Punkt
-          für ungelesen, Stern für angeheftet
+        - links die Liste, neueste zuerst, 7 Zeilen je Seite (festes Skelett), jede im Holzrahmen des Briefpapiers: Porträt,
+          Name, Betreff, Datum, roter Punkt für ungelesen, Stern zum Anheften (dunkel = nicht angeheftet) und Papierkorb
+        - Löschen fragt immer nach; Rechtsklick auf eine Zeile öffnet ein Menü mit Anheften und Löschen
         - rechts der Brief auf Pergament: Briefkopf, Text, Unterschrift, Antwortstempel oder deren Abdruck; darunter
           „Spiel starten“, „Anheften“, „Absender stummschalten“
         - ein Klick auf eine Zeile öffnet den Brief und liest ihn; beim Öffnen der Ansicht liegt der neueste Brief offen
-    Sichtbar nur, solange MailManager.available gilt (bis zur Freigabe: Probelauf mit /anpost). Zahl der ungelesenen
+    Sichtbar nur, solange MailManager.available gilt (für alle seit 1.3.2). Zahl der ungelesenen
     Briefe am Profil-Reiter und am Umschalter.
-    Gamepad: Quelle „mail“ bei UI.GamepadInput, solange die Ansicht zu sehen ist.
+    Gamepad: Quelle „mail“ bei UI.GamepadInput, solange die Ansicht zu sehen ist. Stern und Papierkorb sind keine Ziele, der
+    Fokus springt von Zeile zu Zeile; Viereck öffnet dort das Menü.
 
-    Abhängigkeiten: Stats_UI.lua, Stats_History.lua (Umschalter), HubSettings_Kit.lua, Core/MailManager.lua
+    Abhängigkeiten: Stats_UI.lua, Stats_History.lua (Umschalter), HubSettings_Kit.lua, HubSettings_Core.lua (Rückfrage), UI/Core/Menu.lua,
+        Core/MailManager.lua
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -26,7 +29,10 @@ local ASSET     = "Interface\\AddOns\\ArcadiaNexus\\UI\\Assets\\Mail\\"
 local MASK_TEX  = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local WHITE     = "Interface\\Buttons\\WHITE8X8"
 local ROWS      = 7
-local ROW_H     = 56
+local ROW_W     = 244
+local ROW_H     = 54      -- an_mail_row.tga ist auf 244 × 54 gemalt (vorschau/bau_listenrahmen.py)
+local ROW_STEP  = 58      -- mit Lücke
+local ROW_RIM   = 6       -- Breite des Rahmens
 local LIST_W    = 256
 local GAP       = 8
 local SWITCH_W  = 84
@@ -80,41 +86,117 @@ end
 -- LISTE
 -- ============================================================
 
+local function TogglePin(entry)
+    if entry and not MM:SetPinned(entry, not entry.pin) then print("|cffffd100Arcadia Nexus:|r " .. L("mail_pin_full")) end
+end
+
+--- Nach dem Löschen des offenen Briefs: der nächste schon gelesene (erst ältere, dann neuere). Ungelesene öffnet nur ein Klick.
+local function ReadNeighbour(entry)
+    local list, at = MM:List(), nil
+    for i, e in ipairs(list) do if e == entry then at = i end end
+    if not at then return nil end
+    for i = at + 1, #list do if list[i].read then return list[i] end end
+    for i = at - 1, 1, -1 do if list[i].read then return list[i] end end
+    return nil
+end
+
+local function AskDelete(entry)
+    if not entry then return end
+    Stats._deleteAsked = true
+    local body = L("mail_delete_body"):format((MM:GetTexts(entry)), MM:GetSenderName(MM:GetLetter(entry.id).sender))
+    if entry.pin then body = body .. "\n" .. L("mail_delete_pinned") end
+    ArcadiaNexus.HubSettings:_ShowConfirm(L("mail_delete_title"), body, function()
+        Stats._deleteAsked = nil
+        if M.entry == entry then M.entry = ReadNeighbour(entry) end
+        MM:Delete(entry)
+    end)
+end
+
+local function OpenRowMenu(row)
+    local entry = row.entry
+    if not entry then return end
+    UI.HideFrameTooltip()
+    UI.Menu.OpenContext(row, {
+        { title = (MM:GetTexts(entry)) },
+        { text = L(entry.pin and "mail_unpin" or "mail_pin"), onClick = function() TogglePin(entry) end },
+        { text = L("mail_delete"), onClick = function() AskDelete(entry) end },
+    })
+end
+
+--- Kleines Symbol rechts unten in der Zeile, gedämpft bis die Maus darüber ist (wie der Stern der Spieleliste).
+local function CreateRowIcon(row, x, titleKey, textKey, hoverColor, onClick)
+    local btn = CreateFrame("Button", nil, row)
+    btn:SetSize(18, 18)
+    btn:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", x, ROW_RIM + 2)
+    btn:SetFrameLevel(row:GetFrameLevel() + 3)
+    btn.rowIcon = true
+    btn.tex = btn:CreateTexture(nil, "ARTWORK")
+    btn.tex:SetSize(13, 13)
+    btn.tex:SetPoint("CENTER", btn, "CENTER", 0, 0)
+    function btn:Paint(over)
+        local c = over and hoverColor
+        if c then self.tex:SetVertexColor(c[1], c[2], c[3], 1)
+        elseif self.lit then self.tex:SetVertexColor(1, 1, 1, 1)
+        else self.tex:SetVertexColor(0.60, 0.60, 0.60, 0.75) end
+    end
+    btn:SetScript("OnEnter", function(self)
+        row:LockHighlight()
+        self:Paint(not self.lit)
+        UI.ShowFrameTooltip(self, L(self.lit and "mail_unpin" or titleKey), L(textKey))
+    end)
+    btn:SetScript("OnLeave", function(self)
+        row:UnlockHighlight()
+        self:Paint(false)
+        UI.HideFrameTooltip()
+    end)
+    btn:SetScript("OnClick", function() onClick(row.entry) end)
+    return btn
+end
+
 local function CreateRow(parent)
     local row = CreateFrame("Button", nil, parent)
-    row:SetSize(LIST_W - 16, ROW_H)
-    local active = row:CreateTexture(nil, "BACKGROUND")
-    active:SetAllPoints(row)
-    active:SetColorTexture(0.72, 0.52, 0.18, 0.40)
-    row.active = active
-    local hover = row:CreateTexture(nil, "HIGHLIGHT")
-    hover:SetAllPoints(row)
-    hover:SetColorTexture(1, 1, 1, 0.08)
+    row:SetSize(ROW_W, ROW_H)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row.frame = row:CreateTexture(nil, "BACKGROUND", nil, 0)
+    row.frame:SetAllPoints(row)
+    row.frame:SetTexture(ASSET .. "an_mail_row")
+    local function Fill(layer, r, g, b, a)
+        local t = row:CreateTexture(nil, layer, nil, 1)
+        t:SetPoint("TOPLEFT", row, "TOPLEFT", ROW_RIM, -ROW_RIM)
+        t:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -ROW_RIM, ROW_RIM)
+        t:SetColorTexture(r, g, b, a)
+        return t
+    end
+    row.active = Fill("BACKGROUND", 0.72, 0.52, 0.18, 0.40)
+    Fill("HIGHLIGHT", 1, 1, 1, 0.08)
 
-    row.avatar = UI.CreateMailAvatar(row, 44)
-    row.avatar:SetPoint("LEFT", row, "LEFT", 6, 0)
+    row.avatar = UI.CreateMailAvatar(row, 38)
+    row.avatar:SetPoint("LEFT", row, "LEFT", 9, 0)
     row.dot = Disc(row.avatar, "OVERLAY", 12, 0.80, 0.12, 0.08)
     row.dot:ClearAllPoints()
     row.dot:SetPoint("CENTER", row.avatar, "TOPRIGHT", -5, -5)
 
     row.date = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    row.date:SetPoint("TOPRIGHT", row, "TOPRIGHT", -6, -11)
+    row.date:SetPoint("TOPRIGHT", row, "TOPRIGHT", -11, -12)
     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    row.name:SetPoint("TOPLEFT", row.avatar, "TOPRIGHT", 8, -6)
+    row.name:SetPoint("TOPLEFT", row.avatar, "TOPRIGHT", 7, -4)
     row.name:SetPoint("RIGHT", row.date, "LEFT", -4, 0)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
     row.subject = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    row.subject:SetPoint("BOTTOMLEFT", row.avatar, "BOTTOMRIGHT", 8, 7)
-    row.subject:SetPoint("RIGHT", row, "RIGHT", -24, 0)
+    row.subject:SetPoint("BOTTOMLEFT", row.avatar, "BOTTOMRIGHT", 7, 4)
+    row.subject:SetPoint("RIGHT", row, "RIGHT", -46, 0)
     row.subject:SetJustifyH("LEFT")
     row.subject:SetWordWrap(false)
-    row.pin = row:CreateTexture(nil, "OVERLAY")
-    row.pin:SetSize(14, 14)
-    row.pin:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -6, 11)
-    row.pin:SetAtlas("auctionhouse-icon-favorite", false)
+    row.trash = CreateRowIcon(row, -ROW_RIM - 2, "mail_delete", "mail_delete_tt", { 1, 0.35, 0.25 }, AskDelete)
+    row.trash.tex:SetTexture(ASSET .. "an_mail_trash")
+    row.pin = CreateRowIcon(row, -ROW_RIM - 20, "mail_pin", "mail_pin_tt", { 1, 0.82, 0 }, TogglePin)
+    row.pin.tex:SetAtlas("auctionhouse-icon-favorite", false)
 
-    row:SetScript("OnClick", function(self) if self.entry then Stats:_OpenLetter(self.entry) end end)
+    row:SetScript("OnClick", function(self, button)
+        if button == "RightButton" then OpenRowMenu(self)
+        elseif self.entry then Stats:_OpenLetter(self.entry) end
+    end)
     row:SetScript("OnEnter", function(self)
         if self.entry then UI.ShowFrameTooltip(self, self.name:GetText(), (MM:GetTexts(self.entry))) end
     end)
@@ -124,6 +206,7 @@ end
 
 local function BuildList(view, height)
     local box = UI.CreateBox(view, nil, 0, 0, LIST_W, height)
+    Stats:_ThemedBorder(box)
     local title = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", box, "TOPLEFT", 12, -14)
     title:SetText(L("mail_list"))
@@ -134,7 +217,7 @@ local function BuildList(view, height)
     M.rows = {}
     for i = 1, ROWS do
         local row = CreateRow(box)
-        row:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -(38 + (i - 1) * ROW_H))
+        row:SetPoint("TOPLEFT", box, "TOPLEFT", (LIST_W - ROW_W) / 2, -(38 + (i - 1) * ROW_STEP))
         M.rows[i] = row
     end
     M.empty = box:CreateFontString(nil, "OVERLAY", "GameFontDisable")
@@ -226,6 +309,7 @@ end
 
 local function BuildLetter(view, width, height)
     local box = UI.CreateBox(view, nil, LIST_W + GAP, 0, width, height)
+    Stats:_ThemedBorder(box)
     local paper = CreateFrame("Frame", nil, box)
     paper:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -10)
     paper:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -10, 44)
@@ -282,9 +366,7 @@ local function BuildLetter(view, width, height)
         if letter and letter.play then UI.OpenGame(letter.play) end
     end)
     M.pinBtn = Kit.Button(box, "mail_pin", nil, 100, nil, "mail_pin_tt")
-    M.pinBtn:SetScript("OnClick", function()
-        if not MM:SetPinned(M.entry, not M.entry.pin) then print("|cffffd100Arcadia Nexus:|r " .. L("mail_pin_full")) end
-    end)
+    M.pinBtn:SetScript("OnClick", function() TogglePin(M.entry) end)
     M.muteBtn = Kit.Button(box, "mail_mute", nil, 180, nil, "mail_mute_tt")
     M.muteBtn:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -10, 12)
     M.muteBtn:SetScript("OnClick", function()
@@ -363,8 +445,12 @@ function Stats:_RefreshMail()
             row.name:SetTextColor(1, 0.82, 0, entry.read and 0.65 or 1)
             row.subject:SetTextColor(1, 1, 1, entry.read and 0.65 or 1)
             row.dot:SetShown(not entry.read)
-            row.pin:SetShown(entry.pin == true)
+            row.pin.lit = entry.pin == true
+            row.pin:Paint(false)
+            row.trash:Paint(false)
             row.active:SetShown(entry == M.entry)
+            local tone = entry == M.entry and 1 or 0.78
+            row.frame:SetVertexColor(tone, tone, tone, 1)
         end
     end
     M.empty:SetText(#list == 0 and L(MM:IsEnabled() and "mail_empty" or "mail_off") or "")
@@ -392,7 +478,11 @@ end
 -- AUFBAU
 -- ============================================================
 
-M.PAD_DECL = { focus = { preferred = function() return M.rows[1]:IsShown() and M.rows[1] or nil end } }
+M.PAD_DECL = { focus = {
+    preferred = function() return M.rows[1]:IsShown() and M.rows[1] or nil end,
+    back = function() Stats:SetView("overview") end,
+    exclude = function(f) return f.rowIcon == true end, -- sonst läge der Stern zwischen zwei Zeilen im Weg
+} }
 
 --- Umschalter: Postfach rechts, die beiden anderen rücken nach links. Ohne Postfach bleibt alles wie vorher.
 local function UpdateSwitch()
@@ -400,7 +490,7 @@ local function UpdateSwitch()
     M.viewBtn:SetShown(visible)
     Stats._viewHistoryBtn:ClearAllPoints()
     if visible then Stats._viewHistoryBtn:SetPoint("RIGHT", M.viewBtn, "LEFT", -4, 0)
-    else Stats._viewHistoryBtn:SetPoint("TOPRIGHT", hero, "TOPRIGHT", -114, -14) end
+    else Stats._viewHistoryBtn:SetPoint("TOPRIGHT", hero, "TOPRIGHT", Stats.SWITCH_X, -14) end
     Stats:_SetHeroTextWidth(visible and SWITCH_W + 4 or 0)
     local unread = visible and MM:CountUnread() or 0
     M.badge:SetLabel(tostring(unread))
@@ -412,19 +502,18 @@ end
 function Stats:_BuildMailView(p)
     local hero, grid = self._hero, self._grid
     M.viewBtn = Kit.Button(hero, "stats_view_mail", nil, SWITCH_W, nil, "stats_view_mail_tt")
-    M.viewBtn:SetPoint("TOPRIGHT", hero, "TOPRIGHT", -114, -14)
+    M.viewBtn:SetPoint("TOPRIGHT", hero, "TOPRIGHT", self.SWITCH_X, -14)
     M.viewBtn:SetScript("OnClick", function() Stats:SetView("mail") end)
     self._viewMailBtn, self._tourBoxes[6] = M.viewBtn, M.viewBtn
     M.badge = UI.CreatePlaque(M.viewBtn)
     M.badge:SetPoint("CENTER", M.viewBtn, "TOPRIGHT", -6, -1)
 
     local view = CreateFrame("Frame", nil, p)
-    view:SetAllPoints(grid)
+    self:_PlaceView(view)
     view:Hide()
     BuildList(view, grid:GetHeight())
-    BuildLetter(view, grid:GetWidth() - LIST_W - GAP, grid:GetHeight())
-    view:SetScript("OnShow", function() UI.GamepadInput:SetLibrarySource("mail", view, M.PAD_DECL) end)
-    view:SetScript("OnHide", function() UI.GamepadInput:SetLibrarySource("mail", nil) end)
+    BuildLetter(view, self.VIEW_W - LIST_W - GAP, grid:GetHeight())
+    self:_BindPad("mail", view, M.PAD_DECL)
     self._mailView = view
     UpdateSwitch()
 end

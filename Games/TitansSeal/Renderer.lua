@@ -795,6 +795,7 @@ function R:_RunWin(board, state, data)
     local tracks, cues = {}, {}
     local plates = { S.plateL, S.plateR }
     local opts = { kind = "win", busy = true, isValid = self:_ResultCheck(data, "WON"), cues = cues,
+        onEnd = function() Engine():StopSpin() end,
         onDone = function()
             S:SetGateOpen(true)
             for _, t in ipairs(plates) do t:SetAlpha(1) end
@@ -803,7 +804,7 @@ function R:_RunWin(board, state, data)
     for _, e in ipairs(S.eyes) do e:SetAlpha(0); e:Show() end
     if not self:_Animated() then
         local f = C.reduced_fade
-        cues[1] = { 0, function() Engine():PlayCue("Win") end, true }
+        cues[1] = { 0, function() Engine():PlayCue("open") end, true }
         tracks[1] = { 0, f, function(p)
             for _, t in ipairs(plates) do t:SetAlpha(1 - p) end
             S.core:SetAlpha(1 - p)
@@ -822,7 +823,7 @@ function R:_RunWin(board, state, data)
     local plan = SQ.SpinPlan()
     local spinDur = plan.up + plan.hold + plan.settle
     -- S1–S3: Ring und Fassungen drehen; Endwinkel ganze Umdrehungen → Landung auf den Ausgangsplätzen.
-    cues[#cues + 1] = { t0, function() Engine():PlayCue("Spin") end }
+    cues[#cues + 1] = { t0, function() Engine():PlayCue("spin") end }
     tracks[#tracks + 1] = { t0, spinDur, function(p)
         local a = SQ.SpinAngle(plan, p * spinDur)
         if p >= 1 and C.spin_land_full_turn then a = 0 end
@@ -855,7 +856,7 @@ function R:_RunWin(board, state, data)
     end }
     -- S5: Platten gleiten unter der Kreismaske hinaus, Kammer-Glanz ein, „Tor öffnet“.
     local t5 = t4 + C.core_flash
-    cues[#cues + 1] = { t5, function() Engine():PlayCue("Win") end, true }
+    cues[#cues + 1] = { t5, function() Engine():PlayCue("open") end, true }
     tracks[#tracks + 1] = { t5, C.plate_time, function(p)
         S:SetPlateSlide(C.plate_slide * SQ.EaseInOutCubic(p))
         S.innerGlow:SetAlpha(p)
@@ -1054,7 +1055,7 @@ function R:OnGameEnded(won, state, data)
     end
     if won then
         Scene():SetGateOpen(true)
-        if not (data and data.localReplay) then Engine():PlayCue("Win") end
+        if not (data and data.localReplay) then Engine():PlayCue("open") end
     else
         self.revealed = true
     end

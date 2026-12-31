@@ -10,6 +10,8 @@ The released version can be installed via CurseForge. For manual installation, c
 
 `World of Warcraft/_retail_/Interface/AddOns/`
 
+For WoW Forever, use `_forever_` instead of `_retail_`. The same package works for both.
+
 ## Reporting issues
 
 Bug reports and suggestions are welcome via this project's GitHub Issues. Please describe the problem, the game version you are using, and the steps required to reproduce it.

@@ -10,6 +10,8 @@ local ArcadiaNexus = _G.ArcadiaNexus
         Ohne Hüllentreffer = round(Level × noHitBonusPerLevel × f), Mission = round(missionBonus × f),
         Boss = round(max(0, bossBonusMax − bossBonusPerHit × Treffer) × f) – unabhängig vom Ausbau.
     Drops: ganzzahlig je Abschuss; dropEvery n → ein Drop je n Abschüsse dieses Typs (Zähler je Typ).
+    Nachschub (Remaster, Reserve.lua): Abschüsse zählen nur in reserveKills, Punkte in reserveScore (gedeckelt mit
+                  ReserveCap, in score enthalten); Streifer seiner Projektile (Abschnitt RESERVE_SEG) zählen nicht.
     MaxScore liefert die Obergrenze aus den Daten (Validator, später validate im Ergebnisvertrag).
 ]]
 
@@ -19,8 +21,10 @@ ArcadiaNexus.AFA_Scoring = Sc
 local floor = math.floor
 local function Round(x) return floor(x + 0.5) end
 Sc.Round = Round
+Sc.RESERVE_SEG = -1
 
-function Sc.New(rules, f, segBudgets)
+--- reserveCap: Obergrenze der Punkte aus Nachschub (Standard 0).
+function Sc.New(rules, f, segBudgets, reserveCap)
     return {
         rules = rules, f = f,
         score = 0, killScore = 0, grazeScore = 0, bonusScore = 0,
@@ -28,6 +32,7 @@ function Sc.New(rules, f, segBudgets)
         grazes = 0, grazesScored = 0,
         drops = 0, dropCount = {}, typeKills = {},
         segBudget = segBudgets or {}, segGraze = {}, segCharge = {},
+        reserveScore = 0, reserveKills = 0, reserveCap = reserveCap or 0,
         grazeValue = Round(rules.grazePoints * f.points),
     }
 end
@@ -35,6 +40,13 @@ end
 --- Abschuss. Rückgabe: Punkte.
 --- Ortsobjekte (9.2, E-9-3: site) zählen nicht als Abschuss und nicht je Typ, bringen aber Punkte und Drops.
 function Sc.Kill(s, e)
+    if e.reserve then
+        local pts = math.min(e.points, s.reserveCap - s.reserveScore)
+        s.reserveKills = s.reserveKills + 1
+        s.reserveScore = s.reserveScore + pts
+        s.score = s.score + pts
+        return pts
+    end
     if not e.site then s.kills = s.kills + 1 end
     if not e.reward then return 0 end
     if not e.site then
@@ -61,6 +73,7 @@ end
 
 --- Streifer im Abschnitt seg. Rückgabe: Punkte, Matrixladung (Anteil einer Ladung, vor Ausbaufaktor).
 function Sc.Graze(s, seg)
+    if seg == Sc.RESERVE_SEG then return 0, 0 end
     s.grazes = s.grazes + 1
     local used = s.segGraze[seg] or 0
     local budget = s.segBudget[seg] or 0
@@ -131,6 +144,13 @@ function Sc.LevelMaxScore(data, level, diff)
     end
     return Sc.MaxScore(R, f, level.index or 1, pts, Sc.LevelGrazeBudget(data, level, diff), level.bosses or 0,
                        level.mission ~= nil)
+end
+
+--- Obergrenze der Punkte aus Nachschub je Versuch (zusätzlich zur Höchstpunktzahl).
+function Sc.ReserveCap(data, level, diff)
+    local D = data.Reserve
+    if not D or level.reserve == false or not (level.chapter and D.chapters[level.chapter]) then return 0 end
+    return floor(Sc.LevelMaxScore(data, level, diff) * D.scoreShare)
 end
 
 --- Summe der Streifer-Budgets aller Abschnitte (Wellen und Bossphasen) eines Levels.

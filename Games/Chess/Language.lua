@@ -90,10 +90,13 @@ ArcadiaNexus.RegisterLocale("CHESS", "deDE", {
 
     -- Settings-Panel: Sound
     sound_enabled        = "Sounds aktiviert",
+    sound_move           = "Zug",
     sound_capture_enemy  = "Gegner-Figur schlagen",
     sound_capture_own    = "Spieler-Figur schlagen",
+    sound_check          = "Schach",
     sound_win            = "Spiel gewonnen",
     sound_loss           = "Spiel verloren",
+    sound_draw           = "Unentschieden",
 
     -- Settings-Panel: Anleitung
     guide_1 = "Du führst das helle Heer (unten). Der Feldherr führt das dunkle Heer (oben).",
@@ -186,10 +189,13 @@ ArcadiaNexus.RegisterLocale("CHESS", "enUS", {
 
     -- Sound
     sound_enabled        = "Sounds enabled",
+    sound_move           = "Move",
     sound_capture_enemy  = "Capture enemy piece",
     sound_capture_own    = "Your piece captured",
+    sound_check          = "Check",
     sound_win            = "Game won",
     sound_loss           = "Game lost",
+    sound_draw           = "Draw",
 
     -- Guide
     guide_1 = "You lead the light army (bottom). The general leads the dark army (top).",

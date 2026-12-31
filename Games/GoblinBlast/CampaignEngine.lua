@@ -34,7 +34,7 @@ end
 function E:_BeginCampaign(slot, board, paused)
     local S = ArcadiaNexus.GB_Settings
     self:RetryPending()
-    self:_SaveProgress(); self:_StopLoop(); self:_Neutralize(); self._campaignGuard:Cancel()
+    self:_SaveProgress(); self:_StopLoop(); self:_Neutralize(); self._campaignGuard:Cancel(); self._sounds:Cancel()
     self._generation = self._generation + 1
     local previous = self._sessionId
     self._sessionId = ArcadiaNexus.Lifecycle:RestartGame(GAME_ID, self._sessionId)
@@ -97,7 +97,7 @@ function E:EndBriefing()
     end
     local board = self.board
     Call("OnBriefingEnd", board)
-    if self.board == board and self.state == "PLAYING" then self:_StartLoop(); self._PlaySound("start") end
+    if self.board == board and self.state == "PLAYING" then self:_StartLoop(); self._sounds:Play("start") end
     return true
 end
 
@@ -128,7 +128,7 @@ function E:_FinishCampaign(result)
     elseif not saved and GH_LogError then GH_LogError("GoblinBlast", "Kampagnenergebnis nicht gesichert") end
     b.resultData = data
     if self.board ~= b or self._generation ~= gen then return end
-    self._PlaySound(result == "WIN" and "level_won" or "lost")
+    self:_PlayResult(result == "WIN" and "win" or "lost")
     self._campaignGuard:Cancel()
     self._campaignGuard:After(RESULT_DELAY, function()
         if E.board == b and E._generation == gen and E.state == "GAMEOVER" then Call("ShowCampaignResult", b) end

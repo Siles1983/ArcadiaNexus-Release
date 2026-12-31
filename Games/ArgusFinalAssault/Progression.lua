@@ -260,6 +260,15 @@ function Pg.PerfectChapters(R, save)
     return n
 end
 
+--- Namen der Waffenvarianten, die ein Loadout (Settings.BuildLoadout) an Bord hat (Erfolg AFA_ARSENAL).
+function Pg.LoadoutVariants(loadout)
+    local out = {}
+    for _, id in ipairs(loadout and loadout.slots or {}) do
+        out[#out + 1] = loadout.variants and loadout.variants[id]
+    end
+    return out
+end
+
 --- Alle Schiffssysteme auf Höchststufe (GDD §12 AFA_FULL_UPGRADE, 8 380 Argunit).
 function Pg.FullyUpgraded(data, save)
     for _, id in ipairs(data.Upgrades.order) do

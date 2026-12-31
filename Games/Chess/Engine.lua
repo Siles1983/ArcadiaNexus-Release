@@ -21,31 +21,20 @@ E._mpLegal = nil
 local _timerGuard = ArcadiaNexus.TimerGuard.New()
 E._timerGuard = _timerGuard
 
-local SOUNDS = {
-    move         = 774,
-    captureEnemy = 1115,
-    captureOwn   = 8959,
-    check        = 847,
-    win          = 888,
-    loss         = 847,
-    draw         = 8959,  -- jedes Remis gegen die KI, wie in Tic Tac Toe und Arcadia Rows
-}
-
-local SOUND_KEYS = {
-    captureEnemy = "soundOnCaptureEnemy",
-    captureOwn   = "soundOnCaptureOwn",
-    win          = "soundOnWin",
-    loss         = "soundOnLoss",
-}
-
-local function PlayGameSound(event)
-    local S = ArcadiaNexus.Chess_Settings
-    if not S or not S:Get("soundEnabled") then return end
-    local settingKey = SOUND_KEYS[event]
-    if settingKey and not S:Get(settingKey) then return end
-    local id = SOUNDS[event]
-    if id then PlaySound(id, "SFX") end
-end
+-- Der letzte Zug bleibt still, dafür klingt das Ergebnis: im Match wie gegen die KI.
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\Chess\\assets\\sounds\\",
+    settings = function() return ArcadiaNexus.Chess_Settings end,
+    cues = {
+        move         = { shared = "place",      switch = "soundOnMove" },
+        captureEnemy = { file = "che_capture",  switch = "soundOnCaptureEnemy" },
+        captureOwn   = { file = "che_lost",     switch = "soundOnCaptureOwn" },
+        check        = { shared = "notice",     switch = "soundOnCheck" },
+        win          = { shared = "win",        switch = "soundOnWin" },
+        loss         = { shared = "lose",       switch = "soundOnLoss" },
+        draw         = { shared = "draw",       switch = "soundOnDraw" },
+    },
+})
 
 -- Rückgaben von MoveSelected und DoAIMove, die die Partie unentschieden beenden
 local DRAWN = { stalemate = true, material = true, repetition = true, fifty = true }
@@ -90,17 +79,17 @@ function E:_MatchMoveSound()
     if mc <= (self._mpSoundMc or 0) then return end
     local took = captured > (self._mpSoundCaptured or 0)
     self._mpSoundMc, self._mpSoundCaptured = mc, captured
-    if Logic().IsFinished(pub) then return end  -- Ende: Sieg/Niederlage-Ton in OnMatchResult
+    if Logic().IsFinished(pub) then return end  -- Ende: Ergebnisklang in OnMatchResult
     local st = Logic().BoardStateFromPublic(pub, node.seat or 1)
     local lm = st.lastMove
     local piece = lm and st.board[lm.toR] and st.board[lm.toR][lm.toC]
     if not piece then return end
     if piece.color == MyColor() then
-        PlayGameSound(took and "captureEnemy" or "move")
+        sounds:Play(took and "captureEnemy" or "move")
     elseif st.inCheck then
-        PlayGameSound("check")
+        sounds:Play("check")
     else
-        PlayGameSound(took and "captureOwn" or "move")
+        sounds:Play(took and "captureOwn" or "move")
     end
 end
 
@@ -158,7 +147,7 @@ function E:OnMatchResult(node, resultId)
     ArcadiaNexus.Engine:Emit("GAME_RESULT", payload)
     if payload.matchBooked ~= true then return false end
     self._resultEmitted = true
-    if result == "WIN" then PlayGameSound("win") elseif result == "LOSS" then PlayGameSound("loss") end
+    sounds:Play(result == "WIN" and "win" or result == "LOSS" and "loss" or "draw")
     self:MaybeShowResult(board)
     return true
 end
@@ -393,13 +382,13 @@ function E:HandleCellClick(r, c)
         local newState = game:GetBoardState()
 
         if result == "moved" or result == "captured" or result == "check" then
-            PlayGameSound(result == "captured" and "captureEnemy" or "move")
+            sounds:Play(result == "captured" and "captureEnemy" or "move")
             self:_SaveProgress()
             ArcadiaNexus.Engine:Emit("CHE_MOVE_MADE", newState, result)
             self:ScheduleAIMove()
 
         elseif result == "checkmate" or DRAWN[result] then
-            PlayGameSound(result == "checkmate" and "win" or "draw")
+            sounds:Play(result == "checkmate" and "win" or "draw")
             ArcadiaNexus.Engine:Emit("CHE_MOVE_MADE", newState, result)
             ArcadiaNexus.Engine:Emit("CHE_GAME_OVER", newState)
             self:_Finish(result == "checkmate" and "WIN" or "DRAW")
@@ -442,7 +431,7 @@ function E:ScheduleAIMove()
         local newState = self.activeGame:GetBoardState()
 
         if result == "checkmate" or DRAWN[result] then
-            PlayGameSound(result == "checkmate" and "loss" or "draw")
+            sounds:Play(result == "checkmate" and "loss" or "draw")
             ArcadiaNexus.Engine:Emit("CHE_AI_MOVE", newState, result)
             ArcadiaNexus.Engine:Emit("CHE_GAME_OVER", newState)
             self:_Finish(result == "checkmate" and "LOSS" or "DRAW")
@@ -450,13 +439,13 @@ function E:ScheduleAIMove()
         end
         self:_SaveProgress()
         if result == "check" then
-            PlayGameSound("check")
+            sounds:Play("check")
             ArcadiaNexus.Engine:Emit("CHE_AI_MOVE", newState, result)
         elseif result == "captured" then
-            PlayGameSound("captureOwn")
+            sounds:Play("captureOwn")
             ArcadiaNexus.Engine:Emit("CHE_AI_MOVE", newState, result)
         else
-            PlayGameSound("move")
+            sounds:Play("move")
             ArcadiaNexus.Engine:Emit("CHE_AI_MOVE", newState, result)
         end
     end)

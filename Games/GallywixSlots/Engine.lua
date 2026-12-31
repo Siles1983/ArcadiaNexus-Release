@@ -14,40 +14,51 @@ local function Lg() return A.GWS_Logic end
 local function S() return A.GWS_Settings end
 local function LogError(msg) if GH_LogError then GH_LogError("GallywixSlots", msg) end end
 
--- Töne (Kandidaten; Auswahl ingame in Schritt 5, 02 §8.6). 0 = stumm. Hebel, Schlag und Ausfall spielt die Engine beim
--- Befehl, alles Übrige der Renderer zur Darstellung (Walzen, Münzen, Jackpot, Bonus).
+-- Klänge des WoW-Clients, in Retail und WoW Forever bestätigt: Sie bleiben (Siles, 2026-12-30). Schlag und Ausfall spielt die
+-- Engine beim Befehl, alles Übrige der Renderer zur Darstellung (Walzen, Münzen, Jackpot, Bonus).
 local function Kit(name, fallback) return (SOUNDKIT and SOUNDKIT[name]) or fallback end
 E.SOUNDS = {
-    Lever     = Kit("UI_BLACKJACK_DEAL", 0),
     ReelLoop  = Kit("UI_BONUS_LOOT_ROLL_LOOP", 31580),
     ReelStop  = Kit("IG_BACKPACK_COIN_SELECT", 864),
     Strike    = Kit("IG_ABILITY_ICON_DROP", 838),
     Bust      = Kit("UI_GARRISON_MISSION_COMPLETE_MISSION_FAIL_STINGER", 43503),
     Win       = Kit("LOOT_WINDOW_COIN_SOUND", 120),
     BigWin    = Kit("UI_SCENARIO_STAGE_END", 31757),
-    Jackpot   = Kit("UI_LEGENDARY_LOOT_TOAST", 0),
+    Jackpot   = Kit("UI_LEGENDARY_LOOT_TOAST", 63971),
     Bonus     = Kit("UI_BONUS_EVENT_SYSTEM_VIGNETTES", 45142),
     Explosion = Kit("UI_GARRISON_MISSION_COMPLETE_ENCOUNTER_FAIL", 43501),
     Vault     = Kit("IG_BACKPACK_COIN_SELECT", 864),
-    Clock     = Kit("ALARM_CLOCK_WARNING_3", 0),
+    Clock     = Kit("ALARM_CLOCK_WARNING_3", 12889),
     Bankrupt  = Kit("IG_QUEST_CANCEL", 879),
-    Invalid   = 847,
 }
 -- Einzelschalter je Tongruppe (GDD §14, Schritt 5); Hauptschalter soundEnabled gilt immer zusätzlich.
 E.SOUND_GROUP = {
-    Lever = "soundReels", ReelLoop = "soundReels", ReelStop = "soundReels",
+    ReelLoop = "soundReels", ReelStop = "soundReels",
     Strike = "soundStrike", Bust = "soundStrike", Explosion = "soundStrike",
     Win = "soundWin", BigWin = "soundWin", Jackpot = "soundWin",
     Bonus = "soundBonus", Vault = "soundBonus", Clock = "soundBonus", Bankrupt = "soundBonus",
 }
 
---- Ton abspielen; Rückgabe: Handle (für StopCue) bzw. true, false wenn stumm.
+-- Eigene Klänge für das, was bisher stumm war: Hebel, Einsatz, Ergebnis der Partie.
+E.own = A.UI.Sounds.New({
+    dir = "Games\\GallywixSlots\\assets\\sounds\\", settings = S,
+    cues = {
+        Lever = { file = "gws_lever", switch = "soundLever" },
+        Bet   = { shared = "chip",    switch = "soundBet" },
+        WIN   = { shared = "win",     switch = "soundResult" },
+        LOSS  = { shared = "lose",    switch = "soundResult" },
+        DRAW  = { shared = "draw",    switch = "soundResult" },
+    },
+})
+
+--- Ton des Clients abspielen; Rückgabe: Handle (für StopCue) bzw. true, false wenn stumm.
 function E:PlayCue(key)
     local id = E.SOUNDS[key]
-    if not id or id == 0 or not S():Get("soundEnabled") then return false end
+    if not id or not S():Get("soundEnabled") then return false end
     local group = E.SOUND_GROUP[key]
     if group and not S():Get(group) then return false end
     local _, handle = PlaySound(id, "SFX")
+    self.own:Touch()
     return handle or true
 end
 
@@ -110,6 +121,7 @@ end
 --- "session" | "save").
 function E:StartGame(config)
     if self:IsOpen() then return false, "running" end
+    self.own:Cancel()
     if self._layoutEditing then return false, "layout" end    -- Layout-Editor des Dev-Addons ist offen (02 §10)
     config = type(config) == "table" and config or {}
     local n = config.slot or 1
@@ -260,7 +272,9 @@ local function NewSeed() return math.random(1, A.GWS_Rng.MOD - 1) end
 
 --- Einsatz wählen (nur ohne laufende Partie).
 function E:SetBet(bet)
-    return self:_Cmd("bet", function(slot) return Lg().SetBet(slot, bet) end)
+    local ok = self:_Cmd("bet", function(slot) return Lg().SetBet(slot, bet) end)
+    if ok then self.own:Play("Bet") end
+    return ok
 end
 
 --- Hebel: erste Runde beginnt die Partie (E-GS18), sonst nächste bezahlte Runde. Bei einer Niete in der Vorschau
@@ -288,7 +302,7 @@ function E:Pull()
             return true
         end)
     end
-    if ok then self:PlayCue("Lever") end
+    if ok then self.own:Play("Lever") end
     return ok
 end
 
@@ -431,6 +445,7 @@ function E:SaveAndPause()
     local ok = self:_Snapshot()
     if not ok then return false end
     self:_EndSession(self.slot.partie ~= nil)
+    self.own:Cancel()
     self.slot, self.activeSlot, self._pendingData, self._lastResult, self._busy = nil, nil, nil, nil, false
     self._devGrid, self._devStrike = nil, nil
     self.state = "IDLE"

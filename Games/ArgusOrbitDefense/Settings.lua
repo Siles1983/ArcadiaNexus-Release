@@ -14,16 +14,17 @@ S.Defaults = {
     difficulty          = "normal",
     gameMode            = "endless",
     soundEnabled        = true,
-    soundOnShoot        = true,    -- aod_shot.ogg
-    soundOnExplode      = true,    -- aod_explosion.ogg (Meteore, Hunter, Schiff)
-    soundOnPowerUpBomb  = true,    -- aod_bomb.ogg
-    soundOnPowerUpLife  = true,    -- aod_powerup.ogg
-    soundOnPowerUpShield= true,    -- aod_shield.ogg
-    soundOnEngine       = true,    -- aod_engine.ogg (Spieler + Hunter)
-    soundOnLifeLost     = true,    -- aod_explosion.ogg
-    soundOnWaveClear    = true,    -- WoW-Fallback
-    soundOnWin          = true,    -- WoW-Fallback
-    soundOnLose         = true,    -- WoW-Fallback
+    soundOnShoot        = true,    -- auch Schnellfeuer und Streuschuss
+    soundOnExplode      = true,    -- Gestein, Gegner, Minen, Bosse
+    soundOnWarn         = true,    -- Boss-Warnung
+    soundOnPowerUpBomb  = true,
+    soundOnPowerUpLife  = true,
+    soundOnPowerUpShield= true,
+    soundOnEngine       = true,    -- Spieler und Gegner
+    soundOnLifeLost     = true,
+    soundOnWaveClear    = true,
+    soundOnWin          = true,
+    soundOnLose         = true,
     screenFlash         = true,
     shipParallax        = true,    -- Sterne folgen leicht der Schiffposition
 }
@@ -32,7 +33,14 @@ local DB_KEY = "ARGUSORBDEFENSE"
 local P = ArcadiaNexus.Persistence
 
 local function GetDB()
-    return P:GetGameSettings(DB_KEY)
+    local db = P:GetGameSettings(DB_KEY)
+    -- Bis 1.3.1 galt „Explosion“ auch für die Boss-Warnung. Wer das abgeschaltet hatte, behält es dort einmalig aus;
+    -- danach sind beide Schalter unabhängig.
+    if not db.explodeSoundsSplit then
+        if db.soundOnExplode == false and db.soundOnWarn == nil then db.soundOnWarn = false end
+        db.explodeSoundsSplit = true
+    end
+    return db
 end
 
 function S:Get(key)

@@ -17,8 +17,11 @@ local ArcadiaNexus = _G.ArcadiaNexus
         shake          boolean   Bildschirmwackeln, Standard an
         pauseOnCombat  boolean                            [E O-15] Standard an
         sound          boolean, soundAmount "all" | "important"   [E O-19]
+        soundShots, soundBlasts, soundShip, soundWarnings, soundRadio
+                       boolean   Klanggruppen (Remaster, 07_KLANGKONZEPT.md §5), Standard an
         music          boolean   Hintergrund- und Bossmusik (E-10-7), Standard an
         skipBriefings  boolean   Briefings bei Wiederholung überspringen, Standard an
+        exarchRemarks  boolean   Bemerkungen des Exarchen im Level (Remaster), Standard an; Warnungen bleiben immer
         cursorOffset   boolean   Schiff 24 WE über dem Zeiger (PR-04, Zusatz zum Vertrag), Standard aus
     Die Schlüssel aus Phase 1b (difficulty, soundEnabled, soundLevel, cursorOffset an der Wurzel) werden nicht
     übernommen, sondern beim ersten Zugriff entfernt (keine Migration, E-P4-3).
@@ -47,8 +50,14 @@ local DEFAULTS = {
     pauseOnCombat = true,
     sound         = true,
     soundAmount   = "all",
+    soundShots    = true,
+    soundBlasts   = true,
+    soundShip     = true,
+    soundWarnings = true,
+    soundRadio    = true,
     music         = true,
     skipBriefings = true,
+    exarchRemarks = true,
     cursorOffset  = false,
 }
 local CHOICES = {
@@ -205,6 +214,9 @@ function S:SaveProblem(save)
         if not Int(save.stats[k], 0) then return "stats" end
     end
     if type(save.appliedRuns) ~= "table" or type(save.appliedOrder) ~= "table" then return "appliedRuns" end
+    if save.tried ~= nil and not ValidLevelMap(save.tried, function(v) return type(v) == "string" end) then
+        return "tried"
+    end
     if save.dev ~= nil and save.dev ~= true then return "dev" end
     return nil
 end
@@ -270,6 +282,16 @@ function S:CreateSlot(slot, difficulty)
     if not save or not self:SaveSlot(slot, save) then return nil end
     if ArcadiaNexus.LocalResults then ArcadiaNexus.LocalResults:Prune() end
     return save
+end
+
+--- Allerersten Anflug eines Levels merken (Erfolg AFA_BRIEFED): tried[Level] = runId, wird nie überschrieben. Das Feld
+--- fehlt in Spielständen von vor 1.3.2; dort schon gespielte Level bekommen keinen Eintrag.
+function S:MarkTried(slot, level, runId)
+    local save = self:LoadSlot(slot)
+    if not self:ValidateSave(save) or save.levels[level] or (save.tried and save.tried[level]) then return false end
+    save.tried = save.tried or {}
+    save.tried[level] = runId
+    return true
 end
 
 --- Doppelbuchungsschutz im Slot: runId merken (höchstens APPLIED_MAX, älteste fallen weg).

@@ -29,51 +29,51 @@ E._wasThrusting      = false
 E._hunterWasThrusting = {}
 E._engineSoundOn     = false
 
--- ── Sound-Pfade (eigene OGG) ───────────────────────────────────
-local SND_PATH      = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArgusOrbitDefense\\Assets\\sounds\\"
-local SND_SHOOT     = SND_PATH .. "aod_shot.ogg"
-local SND_DESTROY   = SND_PATH .. "aod_explosion.ogg"
-local SND_PU_BOMB   = SND_PATH .. "aod_bomb.ogg"
-local SND_POWERUP   = SND_PATH .. "aod_powerup.ogg"   -- Leben, Schnellfeuer, Streuschuss, geborgene Kristalle
-local SND_PU_SHIELD = SND_PATH .. "aod_shield.ogg"
-local SND_ENGINE    = SND_PATH .. "aod_engine.ogg"
-local ENGINE_LENGTH, ENGINE_OVERLAP, ENGINE_FADE = 2.0, 0.12, 150   -- s, s, ms; Länge und Blende wie in _tools/gen_aod_sounds.py
+-- ── Klänge ────────────────────────────────────────────────────
+-- Eigene aus _tools/gen_aod_sounds.py, Welle, Sieg und Niederlage aus dem gemeinsamen Satz.
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\ArgusOrbitDefense\\Assets\\sounds\\",
+    settings = function() return ArcadiaNexus.AOD_Settings end,
+    cues = {
+        shot      = { file = "aod_shot",      switch = "soundOnShoot" },
+        weapon    = { file = "aod_powerup",   switch = "soundOnShoot" },         -- Schnellfeuer, Streuschuss: hängen am Schuss
+        explosion = { file = "aod_explosion", switch = "soundOnExplode" },
+        lifeLost  = { file = "aod_explosion", switch = "soundOnLifeLost" },      -- auch: Auftrag gescheitert
+        warn      = { file = "aod_warn",      switch = "soundOnWarn" },
+        bomb      = { file = "aod_bomb",      switch = "soundOnPowerUpBomb" },
+        life      = { file = "aod_powerup",   switch = "soundOnPowerUpLife" },   -- auch: geborgene Kristalle
+        shield    = { file = "aod_shield",    switch = "soundOnPowerUpShield" },
+        engine    = { file = "aod_engine",    switch = "soundOnEngine" },
+        wave      = { shared = "reward",      switch = "soundOnWaveClear" },
+        win       = { shared = "win",         switch = "soundOnWin" },
+        lose      = { shared = "lose",        switch = "soundOnLose" },
+    },
+})
+local POWERUP_SOUNDS = { BOMB = "bomb", LIFE = "life", SHIELD = "shield" }
 
--- WoW-Fallback-IDs für Win/Lose/WaveClear (keine Custom-Assets)
-local SND_WAVECLEAR = 11685  -- UI_ACHIEVEMENT_TOAST_GLOW
-local SND_WIN       = 8959   -- UI_ACHIEVEMENT_TOAST_SPARK
-local SND_LOSE      = 847    -- IG_QUEST_ABANDON
-local SND_WARN      = 8959   -- RAID_WARNING
-
-local function PlayAODSound(key, soundPath)
-    local Settings = ArcadiaNexus.AOD_Settings
-    if Settings and Settings:Get("soundEnabled") and Settings:Get(key) then
-        if type(soundPath) == "number" then
-            PlaySound(soundPath, "Master")
-        else
-            local _, handle = PlaySoundFile(soundPath, "Master")
-            return handle
-        end
-    end
+-- Das Ergebnis klingt kurz nach der letzten Explosion, nicht gleichzeitig. Eigener Wächter: EngineStop leert _soundGuard.
+local RESULT_DELAY = 0.35
+local _resultGuard = ArcadiaNexus.TimerGuard.New()
+local function PlayResult(name)
+    _resultGuard:Cancel()
+    _resultGuard:After(RESULT_DELAY, function() sounds:Play(name) end)
 end
 
 -- ── Triebwerk ─────────────────────────────────────────────────
 -- Ein langes Stück, das sich mit weicher Blende wiederholt und beim Loslassen ausklingt.
-local function EnginePlay()
-    E._engineHandle = PlayAODSound("soundOnEngine", SND_ENGINE)
-end
+local ENGINE_LENGTH, ENGINE_OVERLAP, ENGINE_FADE = 2.0, 0.12, 150   -- s, s, ms; Länge und Blende wie in _tools/gen_aod_sounds.py
 
 local function EngineStop()
     _soundGuard:Cancel()
-    if E._engineHandle and StopSound then StopSound(E._engineHandle, ENGINE_FADE) end
-    E._engineHandle, E._engineSoundOn = nil, false
+    sounds:Stop("engine", ENGINE_FADE)
+    E._engineSoundOn = false
 end
 
 local function EngineStart()
     E._engineSoundOn = true
-    EnginePlay()
+    sounds:Play("engine")
     _soundGuard:EveryTicker(ENGINE_LENGTH - ENGINE_OVERLAP, function()
-        if E.state == "PLAYING" then EnginePlay() else EngineStop() end
+        if E.state == "PLAYING" then sounds:Play("engine") else EngineStop() end
     end)
 end
 
@@ -192,15 +192,15 @@ function E:_Tick(dt)
     for _, act in ipairs(actions) do
         if self.gameState~=gs or self._sessionId~=sid then return end
         if act.type == "shoot" then
-            PlayAODSound("soundOnShoot", SND_SHOOT)
+            sounds:Play("shot")
             Renderer:OnShoot(gs)
 
         elseif act.type == "meteor_destroyed" then
-            PlayAODSound("soundOnExplode", SND_DESTROY)
+            sounds:Play("explosion")
             Renderer:OnMeteorDestroyed(act.meteor, act.bomb)
 
         elseif act.type == "hunter_destroyed" then
-            PlayAODSound("soundOnExplode", SND_DESTROY)
+            sounds:Play("explosion")
             Renderer:OnHunterDestroyed(act.hunter, act.bomb)
 
         elseif act.type == "bomb_explode" then
@@ -211,17 +211,7 @@ function E:_Tick(dt)
             Renderer:OnBombExplode(act.x, act.y, act.radius)
 
         elseif act.type == "powerup_collected" then
-            -- Typ-spezifischer Sound
-            if act.puType == "BOMB" then
-                PlayAODSound("soundOnPowerUpBomb",   SND_PU_BOMB)
-            elseif act.puType == "LIFE" then
-                PlayAODSound("soundOnPowerUpLife",   SND_POWERUP)
-            elseif act.puType == "SHIELD" then
-                PlayAODSound("soundOnPowerUpShield", SND_PU_SHIELD)
-            else
-                -- Schnellfeuer und Streuschuss haben keinen eigenen Schalter, sie hängen am Schuss.
-                PlayAODSound("soundOnShoot", SND_POWERUP)
-            end
+            sounds:Play(POWERUP_SOUNDS[act.puType] or "weapon")
             Renderer:OnPowerUpCollected(act.puType, gs)
 
         elseif act.type == "powerup_activated" then
@@ -231,7 +221,7 @@ function E:_Tick(dt)
             Renderer:OnPowerUpExpired(act.puType, gs)
 
         elseif act.type == "ship_died" then
-            PlayAODSound("soundOnLifeLost", SND_DESTROY)
+            sounds:Play("lifeLost")
             local Settings = ArcadiaNexus.AOD_Settings
             if Settings and Settings:Get("screenFlash") then
                 Renderer:FlashScreen(1, 0.1, 0.1, 0.3)
@@ -242,25 +232,25 @@ function E:_Tick(dt)
             Renderer:OnShipRespawned(gs)
 
         elseif act.type == "blast" then
-            PlayAODSound("soundOnExplode", SND_DESTROY)
+            sounds:Play("explosion")
             Renderer:OnBlast(act.x, act.y, act.radius)
 
         elseif act.type == "boss_warn" then
-            PlayAODSound("soundOnExplode", SND_WARN)
+            sounds:Play("warn")
 
         elseif act.type == "foe_hit" or act.type == "boss_hit" or act.type == "blocked" then
             Renderer:OnSpark(act.type, act.x, act.y)
 
         elseif act.type == "shard" then
-            PlayAODSound("soundOnPowerUpLife", SND_POWERUP)
+            sounds:Play("life")
             Renderer:OnSpark(act.type, act.x, act.y)
 
         elseif act.type == "mine_destroyed" or act.type == "target_hurt" or act.type == "convoy_lost" or act.type == "boss_destroyed" then
-            PlayAODSound("soundOnExplode", SND_DESTROY)
+            sounds:Play("explosion")
             Renderer:OnSpark(act.type, act.x, act.y)
 
         elseif act.type == "mission_failed" then
-            PlayAODSound("soundOnLifeLost", SND_DESTROY)
+            sounds:Play("lifeLost")
             if ArcadiaNexus.AOD_Settings:Get("screenFlash") then Renderer:FlashScreen(1, 0.1, 0.1, 0.3) end
             Renderer:OnMissionFailed(act.kind, gs)
 
@@ -354,7 +344,7 @@ function E:StartGame(difficulty,gameMode,resumeSaved)
     if self.gameState and self.state~="IDLE" and self.state~="GAMEOVER" then S:SaveProgress(self.gameState,self.activeSlot,self.state) end
     local sid=ArcadiaNexus.Lifecycle:ClaimRestart("ARGUSORBDEFENSE",self._sessionId)
     if not sid then return false end
-    self:_StopLoop(); self:_NeutralizeInput()
+    self:_StopLoop(); self:_NeutralizeInput(); _resultGuard:Cancel()
     self._sessionId=sid
     self.activeSlot=slot; S:SetActiveSlot(slot)
     if not saved or not saved.version then
@@ -371,6 +361,7 @@ end
 
 -- ── StopGame ─────────────────────────────────────────────────
 function E:StopGame()
+    _resultGuard:Cancel()
     if self.gameState and self.state~="IDLE" and self.state~="GAMEOVER" then self:SaveAndPause() end
     if E._sessionId then
         ArcadiaNexus.Lifecycle:EndGame("ARGUSORBDEFENSE", E._sessionId)
@@ -408,6 +399,7 @@ end
 
 -- ── SaveAndPause (OnHide-Handler) ────────────────────────────
 function E:SaveAndPause()
+    _resultGuard:Cancel()
     if E._sessionId then
         ArcadiaNexus.Lifecycle:PauseGame("ARGUSORBDEFENSE", E._sessionId)
     end
@@ -440,7 +432,7 @@ function E:_HandleWaveClear()
     local Renderer = ArcadiaNexus.AOD_Renderer
     if not gs then return end
 
-    PlayAODSound("soundOnWaveClear", SND_WAVECLEAR)
+    PlayResult("wave")
     local flash = Settings and Settings:Get("screenFlash")
     if flash and Renderer then
         Renderer:FlashScreen(0.4, 0.6, 1, 0.25)  -- blauer Flash
@@ -489,7 +481,7 @@ function E:_HandleWin()
     local Renderer = ArcadiaNexus.AOD_Renderer
     if not gs then return end
 
-    PlayAODSound("soundOnWin", SND_WIN)
+    PlayResult("win")
     if Renderer then Renderer:ShowVictory(gs) end
 end
 
@@ -502,7 +494,7 @@ function E:_HandleGameOver()
     local Renderer = ArcadiaNexus.AOD_Renderer
     if not gs then return end
 
-    PlayAODSound("soundOnLose", SND_LOSE)
+    PlayResult("lose")
     if Renderer then Renderer:ShowGameOver(gs) end
 end
 

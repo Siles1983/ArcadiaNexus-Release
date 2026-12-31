@@ -91,7 +91,7 @@ function R:ShowMap(slot, focus)
     self._mapSlot = slot
     self:_HideMenus()
     A.AFA_Input:SetActive(false)
-    if self._hud then self._hud:Hide() end      -- Karte deckt das Canvas; Seitenspalten nicht durchscheinen lassen
+    self:_ShowWindow(false)                     -- Karte ist breiter und niedriger als das Fenster
     self.state = "MAP"
     self:_EnsureMap():Show(focus or save.campaign.currentLevel)
     self:_RefreshButtons()

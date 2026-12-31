@@ -6,13 +6,14 @@ A.LOA_Engine=E
 local L=A.LOA_Logic
 local guard=A.TimerGuard.New(); E._timerGuard=guard
 local function DB() return A.Persistence:GetGameSettings("LOA") end
--- event: roll oder das Ergebnis aus L:ApplyMove. 856 ist derselbe Setzklang wie in Tic Tac Toe und Arcadia Rows.
-local function Sound(event)
-    local S=A.LOA_Settings
-    local key=({roll="soundOnRoll",moved="soundOnMove",entered="soundOnMove",captured="soundOnCapture",finished="soundOnHome",win="soundOnWin"})[event]
-    local ids={roll=774,moved=856,entered=856,captured=847,finished=888,win=888}
-    if key and S:Get("soundEnabled") and S:Get(key) and PlaySound then pcall(PlaySound,ids[event],"SFX") end
-end
+-- Namen: roll oder das Ergebnis aus L:ApplyMove. Der Wurf hat einen eigenen Klang (_tools/gen_loa_sounds.py), Schlag für
+-- Schlag passend zur Rolldauer in Dice.lua; alles andere kommt aus dem gemeinsamen Satz.
+local sounds=A.UI.Sounds.New({dir="Games\\LudoOfAzeroth\\assets\\sounds\\",settings=function() return A.LOA_Settings end,cues={
+    roll={file="loa_roll",switch="soundOnRoll"},
+    moved={shared="place",switch="soundOnMove"},entered={shared="place",switch="soundOnMove"},
+    captured={shared="capture",switch="soundOnCapture"},finished={shared="notice",switch="soundOnHome"},
+    win={shared="win",switch="soundOnWin"},
+}})
 local function Present(method,...)
     local R=A.LOA_Renderer
     if R and R[method] then
@@ -68,7 +69,7 @@ function E:_Resolve(g,p)
         if g.phase=="roll" then Present("OnRollAgain",g) end
         self:_Drive(g)
     elseif p.kind=="MOVE" then
-        if g.motion and g.motion.result=="captured" then Sound("captured") end
+        if g.motion and g.motion.result=="captured" then sounds:Play("captured") end
         g.phase="TURN_PENDING"; self:_Arm(g,"TURN",.15)
         Present("OnMovementComplete",g)
     elseif p.kind=="TURN" then
@@ -133,7 +134,7 @@ function E:DoRoll(g)
     local val=L:RollDice(g); local outcome=g.phase
     g.phase,g.action="ROLLING",g.action+1
     self:_Arm(g,"ROLL",2,outcome)
-    Sound("roll"); Present("OnDiceRolled",g,val); Emit("LOA_DICE_ROLLED",g,val)
+    sounds:Play("roll"); Present("OnDiceRolled",g,val); Emit("LOA_DICE_ROLLED",g,val)
     return true
 end
 function E:HandlePieceClick(index)
@@ -165,7 +166,7 @@ function E:DoMove(g,index)
     end
     if self.activeGame~=g then return true end
     -- Schlagen klingt erst bei der Ankunft; gewinnt die KI, bleibt es beim gewöhnlichen Zugklang
-    if result=="win" and g.winner~=g.humanID then Sound("moved") elseif result~="captured" then Sound(result) end
+    if result=="win" and g.winner~=g.humanID then sounds:Play("moved") elseif result~="captured" then sounds:Play(result) end
     Present("OnPieceMoved",g,g.current,index,result); Emit("LOA_PIECE_MOVED",g,g.current,index,result)
     if self.activeGame~=g then return true end
     if result=="win" then Present("OnGameWon",g,g.winner); Emit("LOA_GAME_WON",g,g.winner) end
@@ -192,7 +193,7 @@ function E:SaveAndPause()
 end
 function E:StopGame(skipSave)
     if not skipSave then self:SaveGame() end
-    guard:Cancel()
+    guard:Cancel(); sounds:Stop("roll",100)      -- der Wurf klingt zwei Sekunden lang
     local sid=self._sessionId; self._sessionId=nil
     self._running,self.state=false,"IDLE"
     self.activeGame=nil

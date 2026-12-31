@@ -86,6 +86,22 @@ ArcadiaNexus.RegisterMailSender({
     boxes = { cheer = { 256, 256, 92, 78, 200, 186 } },
     sign_de = "Flitz, Kurier von Knirschzahn & Söhne", sign_en = "Flitz, courier of Gnashtooth & Sons",
     idleDays = 21, stepDays = 14,
+    -- Verkündet die Updates im Fenster „Was gibt's Neues?“ (Siles, 2026-12-30)
+    announcer = {
+        avatars = { "cheer", "idle" }, box = { 256, 256, 64, 72, 208, 252 },
+        lines_de = {
+            "Eilpost! Frisch aus der Druckerei, die Tinte ist noch feucht.",
+            "Ich bin den ganzen Weg gerannt. Lies schnell, ich muss gleich weiter!",
+            "Neues aus Arcadia! Die Zustellung ist kostenlos. Trinkgeld wäre nett.",
+            "Einmal Neuigkeiten, bitte sehr! Eine Unterschrift brauche ich nicht.",
+        },
+        lines_en = {
+            "Express mail! Fresh off the press, the ink is still wet.",
+            "I ran all the way here. Read quickly, I have to dash!",
+            "News from Arcadia! Delivery is free. A tip would be nice.",
+            "One batch of news, here you go! No signature required.",
+        },
+    },
     letters = {
         {
             id = "FLZ_M_WELCOME", kind = "welcome", avatar = "cheer",

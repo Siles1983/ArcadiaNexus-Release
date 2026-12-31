@@ -531,6 +531,9 @@ function HubSettings:_RefreshAll()
         local showToast = CS and CS.GetFlag("showToast", true)
         self._toastShowCB:SetChecked(showToast)
     end
+    for flag, cb in pairs(self._soundCBs or {}) do
+        cb:SetChecked(ArcadiaNexus.ClientSettingsStore.GetFlag(flag, true))
+    end
     -- Drag-Lock CB
     if self._lockCB then
         local CS = ArcadiaNexus.ClientSettingsStore
@@ -606,6 +609,13 @@ function HubSettings:_ShowConfirm(title, body, onConfirm)
         local cancelBtn = UI.CreatePanelButton(d, L("btn_cancel"), 140)
         cancelBtn:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -14, 12)
         cancelBtn:SetScript("OnClick", function() d:Hide() end)
+
+        -- Gamepad: Solange die Frage offen ist, gehört der Rahmen ihr; er steht zuerst auf „Abbrechen“.
+        d._padStart = cancelBtn
+        d._padBack = function() d:Hide() end
+        d:SetScript("OnShow", function() UI.PushInputOverlay(d) end)
+        d:SetScript("OnHide", function() UI.PopInputOverlay(d) end)
+        d:Hide()
 
         self._confirmDialog = d
     end

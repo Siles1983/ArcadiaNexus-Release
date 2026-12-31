@@ -39,6 +39,7 @@ local function BuildAlchemistsSortSettingsPanel(parent)
             rowSpacing  = 28,
             items = {
                 { key = "soundOnPour",    label = L.sound_pour    },
+                { key = "soundOnCork",    label = L.sound_cork    },
                 { key = "soundOnWin",     label = L.sound_win     },
                 { key = "soundOnInvalid", label = L.sound_invalid },
             },

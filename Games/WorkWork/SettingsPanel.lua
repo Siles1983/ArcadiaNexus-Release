@@ -1,6 +1,6 @@
 local ArcadiaNexus = _G.ArcadiaNexus
 -- ArcadiaNexus – Games/WorkWork/SettingsPanel.lua
--- Settings-Panel von „Arbeit, Arbeit!“ (01 §6): Sound (Hauptschalter + 4 Ereignisse) | Darstellung (reduzierte
+-- Settings-Panel von „Arbeit, Arbeit!“ (01 §6): Sound (Hauptschalter + 6 Ereignisse) | Darstellung (reduzierte
 -- Bewegung, Funken, schwebende Zahlen, Sprechblasen), Vorschau der sechs Stationen, Anleitung.
 
 local GS = ArcadiaNexus.GameSettings
@@ -32,9 +32,11 @@ local function BuildWorkWorkSettingsPanel(parent)
             rowSpacing  = 26,
             items = {
                 { key = "soundStrike",    label = L.opt_strike },
+                { key = "soundPiece",     label = L.opt_piece },
                 { key = "soundBuy",       label = L.opt_buy },
                 { key = "soundMilestone", label = L.opt_milestone },
                 { key = "soundCourier",   label = L.opt_courier },
+                { key = "soundDoor",      label = L.opt_door },
             },
         },
         visuals = {

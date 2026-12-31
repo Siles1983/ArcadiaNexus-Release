@@ -131,13 +131,6 @@ CFG.colors = {
     figure  = { 0.70, 0.85, 1.00 },
 }
 
--- Platzhalter-Sounds (eingebaute SoundKits), ersetzbar.
-CFG.sounds = {
-    drop    = 856,
-    blocked = 847,
-    solved  = 888,
-}
-
 -- Gemalte Bilder (docs/GDD/Starweaver/bau_effekte.py).
 local MEDIA = "Interface\\AddOns\\ArcadiaNexus\\Games\\Starweaver\\assets\\"
 CFG.media = {

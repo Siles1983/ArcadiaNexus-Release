@@ -17,6 +17,17 @@ local _timerGuard = A.TimerGuard.New()
 E._timerGuard = _timerGuard
 
 local function S() return A.SW_Settings end
+-- Eigener Klang aus _tools/gen_sw_sounds.py, der Rest aus dem gemeinsamen Satz. Der lösende Zug bleibt still, zu hören
+-- ist nur „gelöst“.
+local sounds = A.UI.Sounds.New({
+    dir      = "Games\\Starweaver\\assets\\sounds\\",
+    settings = S,
+    cues = {
+        drop    = { file = { "sw_drop1", "sw_drop2", "sw_drop3" }, switch = "soundOnDrop" },
+        blocked = { shared = "invalid", switch = "soundOnBlocked" },
+        solved  = { shared = "win",     switch = "soundOnSolved" },
+    },
+})
 local function R() return A.SW_Renderer end
 local function Logic() return A.SW_Logic end
 local function CFG() return A.SW_Config end
@@ -351,8 +362,9 @@ function E:EndDrag(x, y)
         end
         if solved then self:_Solve(run) else self:_Persist() end
     end
-    S():PlaySound(solved and CFG().sounds.solved or (result == "blocked" and CFG().sounds.blocked)
-        or (result == "moved" and CFG().sounds.drop) or nil)
+    if solved then sounds:Play("solved")
+    elseif result == "blocked" then sounds:Play("blocked")
+    elseif result == "moved" then sounds:Play("drop") end
     local r = R()
     if r and r.OnDropped then r:OnDropped(d.v, result, solved) end
     return result, solved
@@ -390,7 +402,7 @@ function E:DevSolve()
     run.pos = Logic().CopyPositions(run.target)
     run.devTouched, run.solved, self.state = true, true, "SOLVED"
     self:_Solve(run)
-    S():PlaySound(CFG().sounds.solved)
+    sounds:Play("solved")
     local r = R()
     if r and r.OnDevSolved then r:OnDevSolved(run) end
     return true

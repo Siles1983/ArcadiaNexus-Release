@@ -3,7 +3,7 @@ local ArcadiaNexus = _G.ArcadiaNexus
     Argus – Final Assault – Settings-Panel (Phase 4.7)
     Games/ArgusFinalAssault/SettingsPanel.lua
 
-    GDD §14, Umsetzungsvertrag §10.1: Klang (Soundeffekte, Soundmenge, Musik E-10-7), Steuerung (Schussauslösung, Hitbox, Zeiger-
+    GDD §14, Umsetzungsvertrag §10.1: Klang (Soundeffekte mit fünf Gruppen, Soundmenge, Musik E-10-7), Steuerung (Schussauslösung, Hitbox, Zeiger-
     Versatz), Darstellung (Effektstufe, automatische Absenkung, Bildschirmwackeln),
     Ablauf (bei Kampfbeginn pausieren, Briefings bei Wiederholung überspringen) und Spielanleitung.
     Schreibt nur über AFA_Settings:Set; „Zurücksetzen“ über AFA_Settings:Reset (GS.HandleReset frischt alles auf).
@@ -43,11 +43,20 @@ local function BuildArgusSettingsPanel(parent)
         settings = S,
         locale   = L,
         layout   = "noTheme",
-        sound    = { single = true, masterKey = "sound", masterLabel = L.opt_sound },
+        sound    = {
+            masterKey = "sound", masterLabel = L.opt_sound, columns = 2,
+            items = {
+                { key = "soundShots",    label = L.snd_shots },
+                { key = "soundBlasts",   label = L.snd_blasts },
+                { key = "soundShip",     label = L.snd_ship },
+                { key = "soundWarnings", label = L.snd_warnings },
+                { key = "soundRadio",    label = L.snd_radio },
+            },
+        },
         guide    = {
             sections = {
                 GS.GuideSection(nil, L, { "guide_goal", "guide_move", "guide_fire", "guide_matrix", "guide_stars",
-                    "guide_hangar", "guide_pause" }),
+                    "guide_reserve", "guide_hangar", "guide_exarch", "guide_pause" }),
             },
         },
         extraBoxes = {
@@ -72,7 +81,7 @@ local function BuildArgusSettingsPanel(parent)
                 end,
             },
             {
-                title = L.box_flow, height = 128 + ROW,
+                title = L.box_flow, height = 128 + 2 * ROW,
                 build = function(content, w, settings)
                     Choice(parent, content, settings, L, "soundAmount", L.opt_sound_amount,
                         { { "all", "snd_all" }, { "important", "snd_important" } },
@@ -80,6 +89,7 @@ local function BuildArgusSettingsPanel(parent)
                     Check(parent, content, settings, "pauseOnCombat", L.opt_combat_pause, 44)
                     Check(parent, content, settings, "skipBriefings", L.opt_skip_briefings, 44 + ROW)
                     Check(parent, content, settings, "music", L.opt_music, 44 + 2 * ROW)
+                    Check(parent, content, settings, "exarchRemarks", L.opt_exarch, 44 + 3 * ROW)
                 end,
             },
         },

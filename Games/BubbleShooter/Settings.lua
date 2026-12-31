@@ -19,7 +19,9 @@ S.Defaults = {
     mode             = "endless",
     theme            = "energies",
     soundEnabled     = true,
+    soundOnStart     = true,
     soundOnShoot     = true,
+    soundOnBounce    = true,
     soundOnPop       = true,
     soundOnDrop      = true,
     soundOnPower     = true,
@@ -33,7 +35,18 @@ S.Defaults = {
 local P = ArcadiaNexus.Persistence
 
 local function GetDB()
-    return P:GetGameSettings(S.DB_KEY)
+    local db = P:GetGameSettings(S.DB_KEY)
+    -- Bis 1.3.1 galt „Schuss“ auch für Spielstart und Abprallen. Wer ihn abgeschaltet hatte, behält beides einmalig aus;
+    -- danach sind die Schalter unabhängig.
+    if not db.shootSoundsSplit then
+        if db.soundOnShoot == false then
+            for _, key in ipairs({ "soundOnStart", "soundOnBounce" }) do
+                if db[key] == nil then db[key] = false end
+            end
+        end
+        db.shootSoundsSplit = true
+    end
+    return db
 end
 
 function S:Get(key)

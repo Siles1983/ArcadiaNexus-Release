@@ -95,11 +95,18 @@ end
 --- Ansicht des Profil-Reiters: "overview" (2×2-Raster), "history" oder "mail" (Stats_Mail.lua). Nur im Speicher.
 function Stats:SetView(view)
     if not self._historyView then return end
+    if self._customize then self:_EndCustomize() end -- „Anpassen“ gilt nur der Übersicht (Stats_Customize.lua)
     local history = view == "history"
     local mail = view == "mail" and self._mailView ~= nil and UI.MailVisible()
     -- „Verlauf löschen?“ gilt nur dieser Ansicht und schließt mit ihr (Audit 1.3.0, N-025)
     if not history and self._clearAsked then
         self._clearAsked = nil
+        local dialog = HubSettings._confirmDialog
+        if dialog then dialog:Hide() end
+    end
+    -- ebenso „Brief löschen?“ im Postfach (Stats_Mail.lua)
+    if not mail and self._deleteAsked then
+        self._deleteAsked = nil
         local dialog = HubSettings._confirmDialog
         if dialog then dialog:Hide() end
     end
@@ -114,6 +121,7 @@ function Stats:SetView(view)
     end
     MarkSwitch(self._viewOverviewBtn, self._view == "overview")
     MarkSwitch(self._viewHistoryBtn, history)
+    if self._customize then self:_EndCustomize() end -- noch einmal: Der Knopf „Anpassen“ folgt der neuen Ansicht
 end
 
 --- Wird von Stats:BuildPanel gerufen, wenn Kopf und Raster stehen.
@@ -122,7 +130,7 @@ function Stats:_BuildHistoryView(p)
 
     -- Rechts im Kopf, links neben Gold und Login-Serie
     local historyBtn = Kit.Button(hero, "stats_view_history", "Verlauf", SWITCH_W, nil, "stats_view_history_tt")
-    historyBtn:SetPoint("TOPRIGHT", hero, "TOPRIGHT", -114, -14)
+    historyBtn:SetPoint("TOPRIGHT", hero, "TOPRIGHT", self.SWITCH_X, -14)
     historyBtn:SetScript("OnClick", function() Stats:SetView("history") end)
     local overviewBtn = Kit.Button(hero, "stats_view_overview", "Übersicht", SWITCH_W, nil, "stats_view_overview_tt")
     overviewBtn:SetPoint("RIGHT", historyBtn, "LEFT", -4, 0)
@@ -132,11 +140,13 @@ function Stats:_BuildHistoryView(p)
     self._tourBoxes[5] = historyBtn
 
     local view = CreateFrame("Frame", nil, p)
-    view:SetAllPoints(grid)
+    self:_PlaceView(view)
     self._historyView = view
-    local box, content = UI.CreateBox(view, L("hubsettings_history_section") or "Verlauf", 0, 0, grid:GetWidth(), grid:GetHeight())
+    local box, content = UI.CreateBox(view, L("hubsettings_history_section") or "Verlauf", 0, 0, self.VIEW_W, grid:GetHeight())
     UI.CenterBoxTitle(box)
+    self:_ThemedBorder(box)
     self:_BuildHistoryContent(content)
+    self:_BindPad("history", view, { focus = { back = function() Stats:SetView("overview") end } })
 
     self:SetView("overview")
     p:HookScript("OnHide", function() Stats:SetView("overview") end)

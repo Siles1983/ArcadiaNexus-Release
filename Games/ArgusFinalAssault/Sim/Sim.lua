@@ -10,7 +10,7 @@ local ArcadiaNexus = _G.ArcadiaNexus
     Schrittfolge (fest, Reihenfolge ist Teil des Determinismus):
         1 Spieler: Zustände (i-frames, Schild, Abklingzeiten), Bewegung
         2 Matrix (Flanke: Lichtwelle, Naaru-Strahl oder Bastion), 3 Spielerwaffen (Bolzen, Lichtkanonen-Zustand)
-        4 Zeitachse (Spawns, Hindernisse, Flags), 5 Gegner (Bewegung, Angriffe → Emitter), 6 Emitter (Salven)
+        4 Nachschub und Warteschleife (Reserve.lua), Zeitachse (Spawns, Hindernisse, Flags), 5 Gegner (Bewegung, Angriffe → Emitter), 6 Emitter (Salven)
         7 Gegnerprojektile, 8 Spielerprojektile (zielsuchende vorher gelenkt), 8b Hindernisse bewegen,
         8c Projektile beider Seiten ↔ Hindernisse (Deckung, 4K.1),
         9 Spielerprojektile ↔ Gegner (Raster), danach Strahlen (Naaru, Lichtkanone),
@@ -32,6 +32,7 @@ local Mv = ArcadiaNexus.AFA_Movement
 local En = ArcadiaNexus.AFA_Enemies
 local Pl = ArcadiaNexus.AFA_Player
 local Wv = ArcadiaNexus.AFA_Waves
+local Rv = ArcadiaNexus.AFA_Reserve
 local Sc = ArcadiaNexus.AFA_Scoring
 local Col = ArcadiaNexus.AFA_Collision
 local Pu = ArcadiaNexus.AFA_PowerUps
@@ -59,6 +60,7 @@ Sim.EV = { SPAWN = 1, KILL = 2, ESCAPE = 3, HIT = 4, GRAZE = 5, MATRIX = 6, BANN
            TELEPORT = 29,                                   -- 7.4: a = 1 Marke (Ort = Ziel) / 2 Ausblenden / 0 angekommen
            SITE = 30,                                       -- 9.2: Hangartor a = 1 öffnet / 0 schließt, Ort = Tor
            REVIVE = 31,                                     -- 9.3: a = 1 gefallen (Fenster) / 2 Marke / 0 zurück, Ort = Gegner
+           RESERVE = 33,                                    -- Remaster: Nachschub startet, a = Nummer in der Pause, b = Stufe
            LASER = 32 }                                     -- 10 (E-10-7): Laser feuert (nach der Vorwarnung), Ort = Mündung
 -- EV.MATRIX: a = entfernte Projektile, b = Fähigkeit (Index in Upgrades.abilityOrder)
 -- EV.KILL: a = Punkte, b = 1 Belohnung + 2 Bosskomponente. Ort (x, y, s) für die Darstellung (3.5): KILL/EXPIRE/
@@ -115,6 +117,7 @@ function Sim.New(comp, levelId, opts)
         grid = Col.NewGrid(R.fieldW, R.fieldH, 60, 24),
         player = Pl.New(data, comp.diff, opts.loadout),
         waves = Wv.New(cw), cw = cw,
+        reserve = Rv.New(level, data, opts.seed),
         evRing = {}, evPos = {}, evHead = 0,
         stats = { spawned = 0, fairSkips = 0, refusedBullets = 0, refusedEmitters = 0, refusedPlayerBullets = 0,
                   refusedEnemies = 0, collisionChecks = 0, peakBullets = 0, peakEnemies = 0, matrixUses = 0,
@@ -139,7 +142,7 @@ function Sim.New(comp, levelId, opts)
         ghost = opts.ghost and true or false,
     }
     for i = 1, Sim.EVENT_RING * 3 do st.evRing[i], st.evPos[i] = 0, 0 end
-    st.score = Sc.New(R, comp.f, cw.segBudgets)
+    st.score = Sc.New(R, comp.f, cw.segBudgets, Sc.ReserveCap(data, level, comp.diff))
     st.pu = Pu.New(data, level, st.seed)
     st.abilityIdx = {}
     for i, id in ipairs(data.Upgrades.abilityOrder) do st.abilityIdx[id] = i end
@@ -177,7 +180,7 @@ function Sim.New(comp, levelId, opts)
         local mate = e.revive and Sim.Mate(st, e)
         e.alive = false
         En.Unlink(e)
-        Wv.EnemyGone(st.waves, e.wave)
+        if e.reserve then Rv.Gone(st.reserve, e.reserve, killed) else Wv.EnemyGone(st.waves, e.wave) end
         st.enemies:Release(e)
         -- Wiederbelebung (9.3): fällt oder geht der Partner, ist der Liegende endgültig besiegt (schon gewertet).
         -- Entfernt wird er erst in Sim.UpdateRevive, nicht mitten in einer Schleife über den Gegnerpool.
@@ -208,7 +211,8 @@ function Sim.New(comp, levelId, opts)
         removeEnemy(e, true)
     end
     st.onEscape = function(e)
-        if not e.invulnerable then st.score.escapes = st.score.escapes + 1 end    -- Emitter ziehen ab (8.3)
+        -- Emitter (8.3) und Nachschub zählen nicht als Flucht
+        if not e.invulnerable and not e.reserve then st.score.escapes = st.score.escapes + 1 end
         Emit(st, EV.ESCAPE, 0, 0)
         removeEnemy(e)
     end
@@ -290,6 +294,12 @@ function Sim.New(comp, levelId, opts)
         return z
     end
     st.pbCb = { onKill = st.onKill }
+    st.spawnReserve = function(s, offx, offy, mirror, group)
+        local e = En.Spawn(st.enemies, data, comp.progs, comp.paths, s.enemy, s.path, {
+            mirror = mirror, ox = offx, oy = offy, seg = Sc.RESERVE_SEG, reward = false, diff = comp.f, reserve = group })
+        if e then Emit(st, EV.SPAWN, 0, 0) else st.stats.refusedEnemies = st.stats.refusedEnemies + 1 end
+        return e
+    end
     st.waveApi = {
         -- reward: false ab der (repeat.reward + 1)-ten Portalgruppe (E-6-6). Portalgruppen starten am Wirker:
         -- Pfadanfang wird auf dessen aktuelle Position verschoben (Spiegelung berücksichtigt).
@@ -590,7 +600,7 @@ function Sim.Step(st, input)
     st.patCtx.tx, st.patCtx.ty = tx, ty
     st.enCtx.tx, st.enCtx.ty = tx, ty
     -- 4 Zeitachse
-    Wv.Step(st.waves, dt, st.waveApi)
+    Wv.Step(st.waves, Rv.Step(st.reserve, st, dt) and 0 or dt, st.waveApi)
     -- 4b Bodentempo (8.2): Rampe, zurückgelegter Boden, Bodenziele und mitziehende Hindernisse
     local sr = st.scrollRamp
     if sr then
@@ -830,6 +840,8 @@ function Sim.Checksum(st)
     local bs = st.boss
     if bs then h = Mix(h, bs.x); h = Mix(h, bs.y); h = Mix(h, bs.phase); h = Mix(h, bs.pt) end
     h = Mix(h, st.bossesDown)
+    local rv = st.reserve
+    h = Mix(h, rv.launched); h = Mix(h, rv.beaten); h = Mix(h, rv.qn); h = Mix(h, rv.heldTotal)
     h = Mix(h, st.scroll); h = Mix(h, st.scrollDist)
     local zs = st.zones
     h = Mix(h, zs.n)

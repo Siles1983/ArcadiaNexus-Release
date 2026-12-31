@@ -353,7 +353,7 @@ function Fx:Draw(pools, st, alpha, k)
             if kind == EXP_S or kind == EXP_L then
                 local a, ex = kind == EXP_S and es or el, kind == EXP_S and F.explosionS or F.explosionL
                 local f = min(ex.frames, floor(age * ex.fps) + 1)
-                Put(pf, a, a.cells["f" .. f], e.x, e.y, e.size, k, 1, 1, 1, 1, e.rot, "ADD")
+                Put(pf, a, a.cells["f" .. f], e.x, e.y, e.size, k, 1, 1, 1, 1, e.rot, "BLEND")  -- gemalt, mit dunkler Kontur
                 if L.glow and age < F.glow.time then
                     Put(pu, glow, nil, e.x, e.y, e.size * F.glow.scale, k, gc[1], gc[2], gc[3],
                         F.glow.alpha * (1 - age / F.glow.time), nil, "ADD")

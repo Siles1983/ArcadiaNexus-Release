@@ -10,10 +10,21 @@ function E:DialogOpen()
     return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
 end
 
-local function Sound(result)
-    local S = A.TDG_Settings
-    if S:Get("soundEnabled") and result == "LOSS" and S:Get("soundOnLoss") then PlaySound(847, "SFX") end
-end
+-- Eigene Klänge aus _tools/gen_tdg_sounds.py, Ziel und Niederlage aus dem gemeinsamen Satz. Je Zug klingt nur einer von
+-- beiden; der Mindestabstand greift bei „Bewegung reduzieren“, dort gibt es keine Sperre zwischen zwei Zügen.
+local sounds = A.UI.Sounds.New({
+    dir      = "Games\\2048\\assets\\sounds\\",
+    settings = function() return A.TDG_Settings end,
+    cues = {
+        slide = { file = "tdg_slide", switch = "soundOnSlide", gap = 0.1 },
+        merge = { file = { "tdg_merge1", "tdg_merge2", "tdg_merge3" }, switch = "soundOnMerge", gap = 0.1 },
+        goal  = { shared = "win",  switch = "soundOnGoal" },
+        loss  = { shared = "lose", switch = "soundOnLoss" },
+    },
+})
+-- Erst der letzte Zug, dann das Ergebnis; Verlassen bricht es ab (jede neue Partie geht über SaveAndPause).
+local RESULT_DELAY = 0.35
+local soundGuard = A.TimerGuard.New()
 
 --- Eine beendete Runde wird nicht mehr gespeichert, ihr Slot ist frei (PLAN_REMASTER_9, A1).
 function E:_Snapshot()
@@ -118,14 +129,19 @@ function E:HandlePlayerMove(direction)
     if self.state ~= "PLAYING" or not self.activeGame or self:DialogOpen() then return false end
     if self._inputAfter and GetTime() < self._inputAfter then return false end
     local game = self.activeGame
+    local score = game.board.score
     if not game:HandleMove(direction) then return false end
+    sounds:Play(game.board.score > score and "merge" or "slide") -- Punkte gibt es nur fürs Verschmelzen
     self._inputAfter = GetTime() + (A.TDG_Settings:Get("reducedMotion") and 0 or 0.22)
     self:_Snapshot() -- final logical board, never an animation intermediate
     if game.phase ~= "ACTIVE" then
         if not self:_Result() then return false end
         self:_Snapshot()
         if game.phase == "FINISHED" then self:_EndSession(false) end
-        if self._lastResult and not self._lastResult.localReplay then Sound(game:GetBoardState().result) end
+        if self._lastResult and not self._lastResult.localReplay then
+            local cue = game:GetBoardState().result == "WIN" and "goal" or "loss"
+            soundGuard:After(RESULT_DELAY, function() sounds:Play(cue) end)
+        end
     end
     A.Engine:Emit("TDG_BOARD_UPDATED", game:GetBoardState())
     self:_Present()
@@ -165,6 +181,7 @@ end
 
 function E:SaveAndPause()
     if not self.activeGame then return true end
+    soundGuard:Cancel()
     self:_Snapshot()
     -- A failed result stays pending in the saved gameplay phase. Resume will
     -- retry preparation; abandoning the UI must still release session ownership.

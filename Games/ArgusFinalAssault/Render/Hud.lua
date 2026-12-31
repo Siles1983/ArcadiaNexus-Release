@@ -3,12 +3,13 @@ local ArcadiaNexus = _G.ArcadiaNexus
     Argus – Final Assault – HUD (Phase 3.6)
     Games/ArgusFinalAssault/Render/Hud.lua
 
-    HUD-Spalten links/rechts neben dem Feld mit AFA-UI-10 (rechts gespiegelt), Statusteile aus dem Atlas AFA-UI-09,
-    Power-up-Leiste AFA-UI-08, Boss-Balken mit Rahmen/Füllung/Phasenmarken (Vertrag §7.6), Kapitelemblem AFA-UI-11
-    im Briefing (Render/Briefing.lua). Zahlen bleiben Schrift.
-      links    Punkte (Punkteplatte), Zeit, Zeit-Power-ups (Icon, Restsekunden, Blinken in den letzten 2 s), Tag
-      rechts   Hülle (Pips voll/leer bis hullMax), Schild (Pips, bläulich), Matrix (Rahmen, Füllung, Segmentmarke bei
-               zwei Ladungen, Pulsieren bei voll)
+    Anzeigen im Fenster neben und über dem Feld, nie darauf (Remaster §4), Statusteile aus dem Atlas AFA-UI-09.
+      Kopfband Levelname; im Bosskampf Balken mit Name (Rahmen/Füllung, Vertrag §7.6) und Phasenmarken
+      links    Punkte, Zeit, Nachschub, Zeit-Power-ups AFA-UI-08 (2 × 2, Restsekunden, Blinken in den letzten 2 s),
+               Wellenpunkte (geräumt voll, laufend pulsierend)
+      rechts   Hülle (Pips voll/leer bis hullMax), Schild (Pips, bläulich), Matrix (Säule, Segmentmarke bei zwei
+               Ladungen, Pulsieren bei voll)
+    Zahlen bleiben Schrift. Kapitelemblem AFA-UI-11 im Briefing (Render/Briefing.lua).
     Ladeumfang „dauerhaft während des Spiels“: Dateien werden mit dem Level gesetzt (R:_HudEnter) und beim Verlassen
     gelöst (R:_HudLeave, PR-11). Rein lesend; Änderungen nur bei geändertem Wert (Cache).
 ]]
@@ -44,15 +45,22 @@ end
 
 --- Atlas-Rechteck [x, y, b, h] in px → TexCoord, waagrecht auf den Anteil ratio gekürzt.
 local function RectUV(rect, ratio)
-    local n = H().atlasPx
-    local l = rect[1] / n
-    return l, l + rect[3] * (ratio or 1) / n, rect[2] / n, (rect[2] + rect[4]) / n
+    local w, h = H().atlasW, H().atlasH
+    local l = rect[1] / w
+    return l, l + rect[3] * (ratio or 1) / w, rect[2] / h, (rect[2] + rect[4]) / h
 end
 R.HudRectUV = RectUV
 
 -- ============================================================
 -- Aufbau
 -- ============================================================
+local function Slot(col, w, hh, x, y)
+    local f = CreateFrame("Frame", nil, col)
+    f:SetSize(w, hh)
+    f:SetPoint("TOP", col, "TOP", x, y)
+    return f
+end
+
 function R:_CreateHud()
     local L, canvas, field, h = Loc(), self._canvas, self._field, H()
     local hud = CreateFrame("Frame", nil, canvas)
@@ -60,63 +68,67 @@ function R:_CreateHud()
     hud:SetFrameLevel(field:GetFrameLevel() + 20)
     self._hud = hud
     self._hudTex = {}
-    local function column(anchor, sign)
-        local col = CreateFrame("Frame", nil, hud)
-        col:SetSize(CFG.side_w, CFG.field_h)
-        col:SetPoint(sign < 0 and "RIGHT" or "LEFT", field, anchor, sign * CFG.side_gap, 0)
-        local bg = col:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints(col)
-        -- Goldleiste an der rechten Bildkante = Feldseite der linken Spalte; rechts gespiegelt (Katalog AFA-UI-10)
-        col.bg = Track(self, bg, h.panel, sign < 0 and { 0, 1, 0, 1 } or { 1, 0, 0, 1 })
-        return col
+    local function part(name)
+        local f = CreateFrame("Frame", nil, hud)
+        f:SetAllPoints(self._windowParts[name])
+        return f
     end
-    local left, right = column("LEFT", -1), column("RIGHT", 1)
-    self._hudLeft, self._hudRight = left, right
+    local head, left, right = part("head"), part("left"), part("right")
+    self._hudHead, self._hudLeft, self._hudRight = head, left, right
     local function label(col, y, text)
         local l = Text(col, "GameFontNormalSmall", "TOP", col, "TOP", 0, y)
         l:SetText(text)
         return l
     end
+    local function value(col, l) return Text(col, "GameFontHighlightLarge", "TOP", l, "BOTTOM", 0, -3) end
 
-    -- links: Punkte auf der Punkteplatte, Zeit
-    local lScore = label(left, -10, L.hud_score)
-    local plate = left:CreateTexture(nil, "ARTWORK")
-    plate:SetSize(h.plate[1], h.plate[2])
-    plate:SetPoint("TOP", lScore, "BOTTOM", 0, -3)
-    Track(self, plate, h.atlas, "score_plate")
-    local score = Text(left, "GameFontHighlightLarge", "CENTER", plate, "CENTER", 0, 0)
-    local lTime = label(left, -72, L.hud_time)
-    local time = Text(left, "GameFontHighlightLarge", "TOP", lTime, "BOTTOM", 0, -4)
+    self._levelName = Text(head, "GameFontHighlight", "CENTER", head, "CENTER", 0, 0)
 
-    -- links: Zeit-Power-ups (höchstens so viele wie Arten)
+    -- links
+    local score = value(left, label(left, -10, L.hud_score))
+    local time = value(left, label(left, -56, L.hud_time))
+    local reserve = value(left, label(left, -102, L.hud_reserve))      -- gestartete Nachschubgruppen (Sim/Reserve.lua)
     self._puSlots = {}
-    local n = #h.timed
-    local x0 = -(n * h.icon + (n - 1) * h.iconGap) / 2 + h.icon / 2
-    for i = 1, n do
-        local icon = left:CreateTexture(nil, "ARTWORK")
+    for i = 1, #h.timed do                                       -- Zeit-Power-ups (höchstens so viele wie Arten)
+        local cx = ((i - 1) % h.iconRow - (h.iconRow - 1) / 2) * (h.iconSlot + h.iconGap)
+        local slot = Slot(left, h.iconSlot, h.iconSlot, cx, -152 - floor((i - 1) / h.iconRow) * h.iconStep)
+        local tile = Track(self, slot:CreateTexture(nil, "BACKGROUND"), h.tile, "idle")
+        tile:SetAllPoints(slot)
+        local icon = slot:CreateTexture(nil, "ARTWORK")
         icon:SetSize(h.icon, h.icon)
-        icon:SetPoint("TOP", left, "TOP", x0 + (i - 1) * (h.icon + h.iconGap), -128)
+        icon:SetPoint("CENTER", slot, "CENTER", 0, 0)
         Track(self, icon, h.icons)
         icon:Hide()
-        local secs = Text(left, "GameFontHighlightSmall", "TOP", icon, "BOTTOM", 0, -1)
+        local secs = Text(slot, "GameFontHighlightSmall", "TOP", slot, "BOTTOM", 0, 0)
         self._puSlots[i] = { icon = icon, secs = secs }
     end
+    local lWaves = label(left, -254, L.hud_waves)
+    self._waveDots = {}
+    for i = 1, h.dotMax do
+        local t = left:CreateTexture(nil, "ARTWORK")
+        t:SetSize(h.dot, h.dot)
+        t:SetPoint("TOP", lWaves, "BOTTOM", ((i - 1) % h.dotRow - (h.dotRow - 1) / 2) * (h.dot + h.dotGap),
+            -5 - floor((i - 1) / h.dotRow) * (h.dot + h.dotGap))
+        Track(self, t, h.atlas)
+        t:Hide()
+        self._waveDots[i] = t
+    end
 
-    -- rechts: Hülle, Schild (Pips), Matrix (Leiste)
+    -- rechts: Hülle, Schild (Pips), Matrix (Säule)
+    local under = -4 - 2 * (h.pip + h.pipGap)
     local lHull = label(right, -10, L.hud_hull)
-    local hull = Text(right, "GameFontHighlightSmall", "TOP", lHull, "BOTTOM", 0, -2 - h.pip - 4)
-    local lShield = label(right, -62, L.hud_shield)
-    local shield = Text(right, "GameFontHighlightSmall", "TOP", lShield, "BOTTOM", 0, -2 - h.pip - 4)
+    local hull = Text(right, "GameFontHighlightSmall", "TOP", lHull, "BOTTOM", 0, under)
+    local lShield = label(right, -84, L.hud_shield)
+    local shield = Text(right, "GameFontHighlightSmall", "TOP", lShield, "BOTTOM", 0, under)
     self._pips = { hull = self:_CreatePips(right, lHull, "hull"), shield = self:_CreatePips(right, lShield, "shield") }
-    local lMatrix = label(right, -114, L.hud_matrix)
-    self._matrixBar = self:_CreateMatrixBar(right, lMatrix)
-    local matrix = Text(right, "GameFontHighlightSmall", "TOP", self._matrixBar, "BOTTOM", 0, -3)
+    label(right, -158, L.hud_matrix)
+    self._matrixBar = self:_CreateMatrixBar(right, -174)
+    local matrix = Text(right, "GameFontHighlightSmall", "TOP", self._matrixBar, "BOTTOM", 0, -4)
 
-    self._hudFS = { score = score, time = time, hull = hull, shield = shield, matrix = matrix }
+    self._hudFS = { score = score, time = time, reserve = reserve, hull = hull, shield = shield, matrix = matrix }
     self._hudCache = {}
-    self._banner = Text(hud, "GameFontNormalHuge", "TOP", field, "TOP", 0, -60)
-    self._banner:SetAlpha(0)
-    self:_CreateBossBar(hud, field)
+    self:_CreateExarch(hud, left, field)                          -- Funk: Porträt, Warnband, Einblendung (Render/Exarch.lua)
+    self:_CreateBossBar(head)
 end
 
 function R:_CreatePips(col, anchor, kind)
@@ -125,7 +137,6 @@ function R:_CreatePips(col, anchor, kind)
         local t = col:CreateTexture(nil, "ARTWORK")
         t:SetSize(h.pip, h.pip)
         Track(self, t, h.atlas)
-        if kind == "shield" then t:SetVertexColor(h.shieldTint[1], h.shieldTint[2], h.shieldTint[3], 1) end
         t:Hide()
         row[i] = t
     end
@@ -133,78 +144,76 @@ function R:_CreatePips(col, anchor, kind)
     return row
 end
 
-function R:_CreateMatrixBar(col, anchor)
+--- Matrixsäule (AFA-UI-20): Kristall hinter der Fassung, wächst von unten; der Ausschnitt wächst mit.
+function R:_CreateMatrixBar(col, y)
     local h = H()
     local win = h.matrixWin
-    local s = h.matrixW / win.w
-    local bar = CreateFrame("Frame", nil, col)
-    bar:SetSize(h.matrixW, win.h * s)
-    bar:SetPoint("TOP", anchor, "BOTTOM", 0, -3)
+    local k = h.matrixW / win.w
+    local bar = Slot(col, h.matrixW, h.matrixH, 0, y)
     local bg = bar:CreateTexture(nil, "BACKGROUND")
-    bg:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * s, -win[2] * s)
-    bg:SetSize(win[3] * s, win[4] * s)
-    bg:SetColorTexture(unpack(CFG.bossbar_bg))
-    local fill = bar:CreateTexture(nil, "ARTWORK")
-    fill:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * s, -win[2] * s)
-    fill:SetSize(win[3] * s, win[4] * s)
-    fill:SetVertexColor(h.matrixColor[1], h.matrixColor[2], h.matrixColor[3], 1)
-    Track(self, fill, h.atlas, { RectUV(h.matrixFill) })
-    local frame = bar:CreateTexture(nil, "OVERLAY")
-    frame:SetAllPoints(bar)
-    Track(self, frame, h.atlas, "bar_frame_matrix")
-    local mark = bar:CreateTexture(nil, "OVERLAY")
-    mark:SetSize(h.matrixMarker, h.matrixMarker)
-    mark:SetPoint("CENTER", bar, "TOPLEFT", (win[1] + win[3] / 2) * s, -(win[2] + win[4] / 2) * s)
-    Track(self, mark, h.atlas, "bar_segment_marker")
+    bg:SetSize(win[3] * k, win[4] * k)
+    bg:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * k, -win[2] * k)
+    bg:SetColorTexture(unpack(h.slot))
+    local fill = Track(self, bar:CreateTexture(nil, "ARTWORK"), h.matrix)
+    fill:SetPoint("BOTTOM", bg, "BOTTOM", 0, 0)
+    fill:SetSize(win[3] * k, 1)
+    fill:Hide()
+    local mark = bar:CreateTexture(nil, "ARTWORK", nil, 1)
+    mark:SetSize(win[3] * k, 2)
+    mark:SetPoint("CENTER", bg, "CENTER", 0, 0)
+    mark:SetColorTexture(unpack(CFG.window.gold))
     mark:Hide()
-    bar.fill, bar.frame, bar.mark, bar.fillW = fill, frame, mark, win[3] * s
+    bar.frame = Track(self, bar:CreateTexture(nil, "ARTWORK", nil, 2), h.matrix, "frame")
+    bar.frame:SetAllPoints(bar)
+    bar.fill, bar.mark, bar.fillH = fill, mark, win[4] * k
     return bar
 end
 
 --- Boss-LP-Balken (4K.6, Vertrag §7.6; Grafik 3.6): verwundbare LP der Phase, Phasenmarken, Name. Liest Boss.Bar.
-function R:_CreateBossBar(hud, field)
+function R:_CreateBossBar(head)
     local h = H()
     local win = h.bossWin
-    local s = CFG.bossbar_w / win[3]
-    local bar = CreateFrame("Frame", nil, hud)
-    bar:SetSize(win.w * s, win.h * s)
-    bar:SetPoint("TOP", field, "TOP", 0, CFG.bossbar_y)
+    local s, sy = CFG.bossbar_w / win[3], CFG.bossbar_frame_h / win.h
+    local fillH = win[4] * sy
+    local bar = CreateFrame("Frame", nil, head)
+    bar:SetSize(win.w * s, CFG.bossbar_frame_h)
+    bar:SetPoint("LEFT", head, "LEFT", CFG.bossbar_x, 0)
     local bg = bar:CreateTexture(nil, "BACKGROUND")
-    bg:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * s, -win[2] * s)
-    bg:SetSize(CFG.bossbar_w, CFG.bossbar_h)
+    bg:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * s, -win[2] * sy)
+    bg:SetSize(CFG.bossbar_w, fillH)
     bg:SetColorTexture(unpack(CFG.bossbar_bg))
     local fill = bar:CreateTexture(nil, "ARTWORK")
-    fill:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * s, -win[2] * s)
-    fill:SetSize(CFG.bossbar_w, CFG.bossbar_h)
+    fill:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * s, -win[2] * sy)
+    fill:SetSize(CFG.bossbar_w, fillH)
     Track(self, fill, h.atlas, { RectUV(h.bossFill) })
     bar.fill = fill
     -- Kommandantenpaar (9.3, E-9-4): zweite Hälfte und Trennstrich; im Bosskampf ausgeblendet
     local half = floor((CFG.bossbar_w - CFG.bossbar_gap) / 2)
     local fill2 = bar:CreateTexture(nil, "ARTWORK")
-    fill2:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * s + CFG.bossbar_w - half, -win[2] * s)
-    fill2:SetSize(half, CFG.bossbar_h)
+    fill2:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * s + CFG.bossbar_w - half, -win[2] * sy)
+    fill2:SetSize(half, fillH)
     Track(self, fill2, h.atlas, { RectUV(h.bossFill) })
     fill2:Hide()
     bar.fill2, bar.half = fill2, half
     local div = bar:CreateTexture(nil, "ARTWORK", nil, 1)
-    div:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * s + half, -win[2] * s)
-    div:SetSize(CFG.bossbar_w - 2 * half, CFG.bossbar_h)
+    div:SetPoint("TOPLEFT", bar, "TOPLEFT", win[1] * s + half, -win[2] * sy)
+    div:SetSize(CFG.bossbar_w - 2 * half, fillH)
     div:SetColorTexture(unpack(CFG.bossbar_bg))
     div:Hide()
     bar.div = div
-    bar.frame = Track(self, bar:CreateTexture(nil, "OVERLAY"), h.atlas, "bar_frame_boss")
+    bar.frame = Track(self, bar:CreateTexture(nil, "ARTWORK", nil, 2), h.atlas, "bar_frame_boss")
     bar.frame:SetAllPoints(bar)
     bar.marker = bar:CreateTexture(nil, "OVERLAY")
     bar.marker:SetSize(CFG.bossbar_marker, CFG.bossbar_marker)
-    bar.marker:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", win[1] * s, 0)
+    bar.marker:SetPoint("RIGHT", bar, "LEFT", 0, 0)
     Track(self, bar.marker, h.atlas, "boss_marker")
-    bar.name = Text(bar, "GameFontNormalSmall", "LEFT", bar.marker, "RIGHT", 3, 0)
+    bar.name = Text(bar, "GameFontHighlightSmall", "CENTER", bar, "CENTER", 0, 0)
     bar.pips = {}
     for i = 1, 6 do
         local t = bar:CreateTexture(nil, "OVERLAY")
         t:SetSize(CFG.bossbar_pip, CFG.bossbar_pip)
         Track(self, t, h.atlas, "phase_pip")
-        t:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", -win[1] * s - (i - 1) * (CFG.bossbar_pip + 3), 2)
+        t:SetPoint("RIGHT", head, "RIGHT", -18 - (i - 1) * (CFG.bossbar_pip + 3), 0)
         bar.pips[i] = t
     end
     bar:Hide()
@@ -224,7 +233,9 @@ function R:_HudEnter()
         elseif uv then t:SetTexCoord(uv[1], uv[2], uv[3], uv[4]) end
     end
     self._hudIn = true
-    self._pipState, self._puState, self._matrixState = {}, {}, {}
+    self:_RadioShow(true)
+    self._pipState, self._puState, self._matrixState, self._waveState = {}, {}, {}, {}
+    self._waveSim = nil
     if self._bossBar then self._bossBar._w, self._bossBar._sealed, self._bossBar._id = nil, nil, nil end
 end
 
@@ -232,9 +243,12 @@ function R:_HudLeave()
     if not self._hudTex then return end
     for _, e in ipairs(self._hudTex) do e[1]:SetTexture(nil) end
     self._hudIn = false
+    self:_RadioShow(false)
     for _, row in pairs(self._pips or {}) do for i = 1, #row do row[i]:Hide() end end
     for _, s in ipairs(self._puSlots or {}) do s.icon:Hide(); s.secs:SetText(""); s.text, s.kind = nil, nil end
-    if self._matrixBar then self._matrixBar.mark:Hide() end
+    if self._matrixBar then self._matrixBar.mark:Hide(); self._matrixBar.fill:Hide() end
+    for _, t in ipairs(self._waveDots or {}) do t:Hide() end
+    if self._levelName then self._levelName:SetText("") end
     if self._bossBar then self._bossBar:Hide() end
 end
 
@@ -248,7 +262,7 @@ function R:_SetHud(key, value)
     end
 end
 
---- Pipreihe: value volle, bis maxValue leere, Rest versteckt; Reihe mittig unter dem Label.
+--- Pips: value volle, bis maxValue leere, Rest versteckt; Reihen zu pipRow mittig unter dem Label.
 function R:_DrawPips(row, value, maxValue)
     local h = H()
     local nmax = min(maxValue, h.pipMax)
@@ -256,13 +270,15 @@ function R:_DrawPips(row, value, maxValue)
     if self._pipState[row.kind] == key then return end
     self._pipState[row.kind] = key
     local full, empty = row.kind .. "_pip_full", row.kind .. "_pip_empty"
-    local x0 = -(nmax * h.pip + (nmax - 1) * h.pipGap) / 2 + h.pip / 2
+    local step = h.pip + h.pipGap
     for i = 1, h.pipMax do
         local t = row[i]
         if i <= nmax then
             t:SetTexCoord(CellUV(h.atlas, i <= value and full or empty))
             t._full = i <= value
-            t:SetPoint("TOP", row.anchor, "BOTTOM", x0 + (i - 1) * (h.pip + h.pipGap), -2)
+            local line, pos = floor((i - 1) / h.pipRow), (i - 1) % h.pipRow
+            local inLine = min(h.pipRow, nmax - line * h.pipRow)
+            t:SetPoint("TOP", row.anchor, "BOTTOM", (pos - (inLine - 1) / 2) * step, -2 - line * step)
             t:Show()
         else
             t._full = nil
@@ -271,21 +287,24 @@ function R:_DrawPips(row, value, maxValue)
     end
 end
 
---- Matrixleiste: Füllung (Ladungen + Ladefortschritt) / maxCharges, Segmentmarke bei zwei Ladungen.
+--- Matrixsäule: Füllung (Ladungen + Ladefortschritt) / maxCharges, Segmentmarke bei zwei Ladungen.
 function R:_DrawMatrix(p, t)
     local h, bar = H(), self._matrixBar
     local ratio = max(0, min(1, (p.charges + (p.charges < p.maxCharges and p.charge or 0)) / p.maxCharges))
-    local w = floor(bar.fillW * ratio + 0.5)
+    local fh = floor(bar.fillH * ratio + 0.5)
     local st = self._matrixState
-    if st.w ~= w then
-        st.w = w
-        if w <= 0 then bar.fill:Hide()
+    if st.h ~= fh then
+        st.h = fh
+        if fh <= 0 then bar.fill:Hide()
         else
-            bar.fill:SetWidth(w)
-            bar.fill:SetTexCoord(RectUV(h.matrixFill, w / bar.fillW))
+            local win, l = h.matrixWin, CellUV(h.matrix, "fill")
+            local bottom = (win[2] + win[4]) / win.h
+            bar.fill:SetHeight(fh)
+            bar.fill:SetTexCoord(l + win[1] / (2 * win.w), l + (win[1] + win[3]) / (2 * win.w),
+                bottom - fh * win.w / h.matrixW / win.h, bottom)
             bar.fill:Show()
         end
-        bar._w = w
+        bar._h = fh
     end
     if st.marks ~= p.maxCharges then
         st.marks = p.maxCharges
@@ -326,6 +345,35 @@ function R:_DrawPowerups(p)
             local s = slots[i]
             s.icon:Hide(); s.secs:SetText(""); s.text, s.kind = nil, nil
         end
+    end
+end
+
+--- Wellenpunkte: geräumt voll, laufend pulsierend, offen leer. Reihenfolge wie im Level.
+function R:_DrawWaves(st, t)
+    local h, dots, state = H(), self._waveDots, self._waveState
+    if self._waveSim ~= st then
+        self._waveSim, self._waveState = st, {}
+        state = self._waveState
+        local ids = {}
+        for i = 1, st.cw.nseg do ids[#ids + 1] = st.cw.waveOrder[i] end
+        self._waveIds = ids
+        for i = 1, #dots do
+            if ids[i] then dots[i]:Show() else dots[i]:Hide() end
+        end
+        local n = st.level.index
+        local name = n and Loc()["lv_" .. n]
+        self._levelName:SetText(name and string.format(Loc().tip_title, n, name) or "")
+    end
+    for i = 1, min(#self._waveIds, #dots) do
+        local w = st.waves.wave[self._waveIds[i]]
+        local s = w.cleared and 2 or ((w.alive > 0 or w.doneEvents > 0) and 1 or 0)
+        local tex = dots[i]
+        if state[i] ~= s then
+            state[i] = s
+            tex:SetTexCoord(CellUV(h.atlas, s == 0 and "wave_empty" or "wave_full"))
+            tex:SetAlpha(1)
+        end
+        if s == 1 then tex:SetAlpha(0.6 + 0.4 * sin(t * h.matrixPulse)) end
     end
 end
 
@@ -411,9 +459,9 @@ function R:_DrawBossBar(st)
             local state = (idx == phase) and 2 or ((idx < phase) and 0 or 1)
             if t._state ~= state then
                 t._state = state
-                if state == 2 then t:SetVertexColor(1, 0.8, 0.3, 1)
-                elseif state == 1 then t:SetVertexColor(0.5, 0.5, 0.55, 0.9)
-                else t:SetVertexColor(0.25, 0.25, 0.3, 0.6) end
+                if state == 2 then t:SetVertexColor(1, 1, 1, 1)
+                elseif state == 1 then t:SetVertexColor(0.55, 0.55, 0.6, 1)
+                else t:SetVertexColor(0.25, 0.25, 0.3, 0.7) end
             end
             if not t:IsShown() then t:Show() end
         elseif t:IsShown() then t:Hide() end
@@ -426,8 +474,10 @@ function R:_DrawHud(st, alpha)
     local t = st.time - (1 - alpha) / 60
     if not self._hudIn then self:_HudEnter() end
     self:_DrawBossBar(st)
+    if self._bossBar:IsShown() then self._levelName:Hide() else self._levelName:Show() end
     self:_SetHud("score", tostring(st.score.score))
-    self:_SetHud("time", string.format("%d", floor(st.time)))
+    self:_SetHud("time", string.format("%d:%02d", floor(st.time / 60), floor(st.time) % 60))
+    self:_SetHud("reserve", st.reserve.groups and tostring(st.reserve.launched) or "–")
     self:_SetHud("hull", string.format("%d/%d", p.hull, p.hullMax))
     self:_SetHud("shield", string.format("%d/%d", p.shield, p.shieldMax))
     self:_SetHud("matrix", string.format("%d · %d%%", p.charges, floor(p.charge * 100)))
@@ -435,6 +485,7 @@ function R:_DrawHud(st, alpha)
     self:_DrawPips(self._pips.shield, p.shield, p.shieldMax)
     self:_DrawMatrix(p, t)
     self:_DrawPowerups(p)
+    self:_DrawWaves(st, t)
 end
 
 -- ============================================================

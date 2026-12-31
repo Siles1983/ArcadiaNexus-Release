@@ -34,6 +34,11 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "deDE", {
     opt_sound        = "Soundeffekte",
     opt_sound_amount = "Soundmenge",
     opt_sound_amount_tip = "Alle Klänge oder nur wichtige (Treffer, Warnungen, Bosse, Power-ups).",
+    snd_shots        = "Schüsse",
+    snd_blasts       = "Explosionen",
+    snd_ship         = "Schiff, Sieg und Niederlage",
+    snd_warnings     = "Warnungen",
+    snd_radio        = "Funk und Werft",
     snd_all          = "Alle Klänge",
     snd_important    = "Nur wichtige",
     opt_fire         = "Schussauslösung",
@@ -55,6 +60,7 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "deDE", {
     opt_combat_pause = "Bei Kampfbeginn pausieren",
     opt_music        = "Musik (Hintergrund und Bosse)",
     opt_skip_briefings = "Briefings bei Wiederholung überspringen",
+    opt_exarch       = "Bemerkungen des Exarchen im Level",
     guide_goal       = "Fliege die Vindikaar durch fünf Kapitel über Argus. Drei Feldzüge (Slots), die Schwierigkeit "
         .. "wählst du beim Anlegen.",
     guide_move       = "Bewegen: Pfeiltasten, WASD oder Maus im Feld. Präzisionsflug (langsamer, Hitbox sichtbar): "
@@ -63,7 +69,11 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "deDE", {
         .. "Punkte und Matrixladung.",
     guide_matrix     = "Matrix-Fähigkeit: K oder Mittelklick (Lichtwelle, später Naaru-Strahl oder Bastion).",
     guide_stars      = "Jedes Level hat drei Sterne: abschließen, Punkteschwelle erreichen, Missionsziel erfüllen.",
-    guide_hangar     = "Argunit aus Levels und Sternen baut im Hangar Waffen und Systeme aus.",
+    guide_reserve    = "Nachschub: Räumst du eine Welle früh ab, fliegen Zusatzgegner ein. Sie bringen Punkte für die "
+        .. "Bestenliste, aber nicht für den Stern.",
+    guide_hangar     = "Werft: Mit Argunit aus Levels und Sternen baust du Waffen und Systeme aus. Darunter wählst du "
+        .. "Module, Varianten und die Matrix-Fähigkeit, der Wechsel kostet nichts.",
+    guide_exarch     = "Exarch Haaveth erklärt vor jedem Level, was neu ist, und warnt dich über Funk vor Bossen.",
     guide_pause      = "Pause: Esc oder P. Im Kampf pausiert das Spiel auf Wunsch automatisch.",
     btn_start        = "Spielen",
     btn_stop         = "Beenden",
@@ -108,62 +118,125 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "deDE", {
     brief_map        = "Karte",
     brief_hint       = "Feuer oder Esc: Start",
     brief_wait       = "…",
-    brief_repeat     = "Erneuter Anflug",
-    brief_mission    = "Missionsziel: %s",
-    brief_stars      = "Sterne: Abschluss · %d Punkte · Missionsziel",
-    brief_ch_1       = "Die Vindikaar erreicht den Orbit von Argus. Die Flotte der Legion riegelt die Welt ab; "
-        .. "wir brechen durch ihre äußere Linie, bevor sich die Blockade schließt.",
-    brief_ch_2       = "Krokuun: Schmieden und Nachschubrouten versorgen die Legion. Jeder zerstörte Konvoi "
-        .. "schwächt die Front.",
-    brief_ch_3       = "Eredath: Zwischen schwebenden Ruinen verzerrt arkane Energie jeden Schuss.",
-    brief_ch_4       = "Die Antoranische Ödnis brennt. Die Festungen der Legion stehen zwischen uns und dem Ziel.",
-    brief_ch_5       = "Der letzte Angriff. Das Mutterschiff der Legion wartet über dem Thron.",
-    brief_lv_1       = "Leichte Jäger sichern die Anflugschneise. Bleib ruhig, lerne ihre Muster und nutze am Ende "
-        .. "den Präzisionsflug (Umschalt) durch die langsame Kreisexplosion.",
+    brief_mission    = "Auftrag",
+    brief_stars      = "Abschluss · %d Punkte · Auftrag",
+    brief_stars_label = "Sterne",
+    brief_new        = "Neu",
+    exarch_name      = "Exarch Haaveth",
+    exarch_quote     = "„%s“",
+    brief_again_1    = "Schon wieder hier, Kommandant? Du kennst den Weg. Mein Tee kennt ihn auch.",
+    brief_again_2    = "Dieselbe Strecke, dieselben Gegner. Nur du bist besser geworden.",
+    brief_again_3    = "Du hast hier schon gewonnen. Ich erzähle es gern weiter, wenn du es noch einmal tust.",
+    brief_retry_1    = "Noch einmal, Kommandant. Beim dritten Mal nennt man es Strategie.",
+    brief_retry_2    = "Das Schiff ist geflickt, der Tee ist kalt. Also alles wie immer.",
+    brief_retry_3    = "Ich habe schlimmere Anflüge gesehen. Die meisten waren meine eigenen.",
+    brief_ch_1       = "Exarch Haaveth, zu deinen Diensten. Die Legion riegelt Argus ab. Wir brechen durch ihre äußere "
+        .. "Linie, bevor sich die Blockade schließt.",
+    brief_ch_2       = "Krokuun. Hier liegen die Schmieden und Nachschubrouten der Legion. Jeder zerstörte Konvoi schwächt "
+        .. "ihre Front und hebt meine Laune.",
+    brief_ch_3       = "Eredath. Zwischen den schwebenden Ruinen verzerrt arkane Energie jeden Schuss. Als ich jung war, "
+        .. "stand hier noch alles am Boden.",
+    brief_ch_4       = "Die Antoranische Ödnis brennt. Zwischen uns und dem Ziel stehen nur noch die Festungen der Legion. "
+        .. "Ich sage ‚nur noch‘, damit es netter klingt.",
+    brief_ch_5       = "Der letzte Angriff. Über dem Thron wartet das Mutterschiff der Legion. Ich habe viele Jahrtausende "
+        .. "auf diesen Tag gewartet und trotzdem den Tee vergessen.",
+    brief_lv_1       = "Vor uns: leichte Jäger. Sie fliegen immer dieselben Bögen. Bleib ruhig und lern sie auswendig, dann "
+        .. "langweilen sie dich auch. Am Ende kommt eine Kreisexplosion. Halt Umschalt gedrückt und schlüpf "
+        .. "langsam hindurch.",
     -- Missionsbriefings Kapitel I (Phase 4K.6, Entwurf nach E-4K-7)
-    brief_lv_2       = "Hinter der äußeren Linie treibt ein Trümmerfeld. Die Asteroiden fangen Feuer beider Seiten ab – "
-        .. "nutze sie als Deckung. Die Legion hat Minen zwischen die Brocken gesetzt: zerstöre sie, bevor sie zünden.",
-    brief_lv_3       = "Die Blockadelinie steht. Unterstützungsschiffe schirmen ihre Jäger mit Schildstrahlen ab – "
-        .. "schalte zuerst die Träger aus. Späher melden die Fregatte Garothis: Sie wird über das Feld ziehen. "
-        .. "Nur ihre Seitengeschütze sind angreifbar.",
-    brief_lv_4       = "Garothis, eine Teufelsschmiede-Fregatte, hält das Tor zur Oberfläche. Ihr Kern ist gepanzert, "
-        .. "solange die Seitengeschütze feuern. Zerstöre die Geschütze, dann den Kern – und achte auf die Ringe, "
-        .. "die jeden Angriff ankündigen.",
+    brief_lv_2       = "Ein Trümmerfeld. Früher war das ein Mond, ich hatte dort eine Aussicht. Die Asteroiden fangen "
+        .. "Schüsse ab, deine und ihre, also nimm sie als Deckung. Dazwischen liegen Minen. Schieß sie ab, bevor"
+        .. " sie zünden.",
+    brief_lv_3       = "Die Blockadelinie. Unterstützungsschiffe schirmen ihre Jäger mit Schildstrahlen ab, also schalte "
+        .. "zuerst die Träger aus. Später zieht die Fregatte Garothis über das Feld. Nur ihre Seitengeschütze "
+        .. "sind angreifbar. Der Rest ist Stolz, und der ist gepanzert.",
+    brief_lv_4       = "Da ist sie, Kommandant. Garothis. Ich kenne sie, seit sie noch keine Beulen hatte. Solange ihre "
+        .. "Seitengeschütze feuern, kommst du nicht an den Kern. Also: erst die Geschütze, dann der Kern. Ringe "
+        .. "kündigen jeden Angriff an. Siehst du einen, sei woanders.",
     -- Missionsbriefings Kapitel II (Phase 6)
-    brief_lv_5       = "Ein Tanker-Konvoi bringt Teufelsfeuer zu den Schmieden. Die Tanker sind unbewaffnet, aber "
-        .. "zäh und fliehen quer über das Feld – wer den Rand erreicht, ist entkommen. Eskorten decken sie.",
-    brief_lv_6       = "Unter uns liegen die Schmiedegräben. Geschützplattformen ziehen mit dem Boden vorbei – du "
-        .. "fliegst über sie hinweg, aber ihre Drehtürme verfolgen dich und weben Spiralen. Lass keine zurück.",
-    brief_lv_7       = "Portalwirker der Legion reißen Teufelsportale auf, und aus jedem strömt Welle um Welle. "
-        .. "Bekämpfe die Ursache: Fällt der Wirker, schließt sein Portal. Zögere nicht – die Ströme enden nie von selbst.",
-    brief_lv_8       = "Hulgrath, der Schmiedekoloss, bewacht die Schmieden. Pylonen halten eine Kuppel über seinem Kern "
-        .. "und bauen sich neu auf, solange einer steht – zerstöre sie schnell nacheinander. Achte auf die Warnzonen seiner Hämmer.",
+    brief_lv_5       = "Ein Konvoi bringt Teufelsfeuer zu den Schmieden. Die Tanker sind unbewaffnet, aber zäh, und sie "
+        .. "fliehen quer über das Feld. Wer den Rand erreicht, ist entkommen. Eskorten decken sie. Tankerfahrer "
+        .. "haben es immer eilig, das war schon früher so.",
+    brief_lv_6       = "Unter uns liegen die Schmiedegräben. Die Geschützplattformen ziehen mit dem Boden vorbei, du fliegst"
+        .. " einfach darüber. Ihre Drehtürme verfolgen dich aber und weben Spiralen. Lass keine Plattform "
+        .. "zurück. Die nehmen so etwas persönlich.",
+    brief_lv_7       = "Portalwirker. Aus jedem ihrer Portale strömt Welle um Welle, und das hört nie von selbst auf. "
+        .. "Bekämpfe also die Ursache: Fällt der Wirker, schließt sich sein Portal. Zögere nicht. Ich habe "
+        .. "einmal gezögert, danach hatten wir Besuch.",
+    brief_lv_8       = "Hulgrath, der Schmiedekoloss. Pylonen halten eine Kuppel über seinem Kern und bauen sich neu auf, "
+        .. "solange noch einer steht. Zerstöre sie schnell nacheinander. Wo seine Hämmer einschlagen, siehst du "
+        .. "vorher eine Warnzone. Er klopft an, das muss man ihm lassen.",
     -- Missionsbriefings Kapitel III (Phase 7)
-    brief_lv_9       = "Über Eredath treiben die Trümmer alter Tempel. Die Ruinen sind unzerstörbar und fangen Schüsse "
-        .. "beider Seiten ab – nutze sie als Deckung, aber flieg nicht hinein. Weber der Legion ziehen Wellen durch die Lücken.",
-    brief_lv_10      = "Über den Kristallinseln reißt die Leere den Raum auf. Wo ein violetter Wirbel erscheint, bricht "
-        .. "gleich eine Anomalie aus: Geschosse verharren und schießen dann auf dich zu, andere zerfallen in Ringe.",
-    brief_lv_11      = "Die Legion schickt ihre Eliten paarweise, Spiegelbild um Spiegelbild. Wo eine Zielmarke aufleuchtet, "
-        .. "taucht eine Elite gleich wieder auf. Bring beide eines Paares kurz nacheinander zu Fall.",
-    brief_lv_12      = "Xal'ithar, einst Wächter von Eredath, ist der Leere verfallen. Kristalle kreisen um sein Auge und "
-        .. "speisen es. Zerstöre in jeder Phase alle Kristalle – dann bleibt das Auge offen. Wo er verschwindet, zeigt eine Marke sein Ziel.",
-    brief_lv_13      = "Die Antoranische Ödnis brennt unter dem Feuer der Legionsmörser. Wo der Boden gelb aufleuchtet, schlägt "
-        .. "gleich eine Granate ein – manche zielen genau dorthin, wo du gerade fliegst. Bleib in Bewegung und lass dich von keinem Mörser treffen.",
-    brief_lv_14      = "Ein Bollwerk der Legion versperrt den Weg durch die Ödnis. Vor der Mauer kommt der Vormarsch zum Stehen. "
-        .. "Zerschieß ihre Abschnitte, bis eine Bresche klafft, und flieg hindurch – schaffst du es in unter 90 Sekunden, bevor die Verteidiger sich sammeln?",
-    brief_lv_15      = "Hinter der Mauer führt nur ein schmaler Korridor weiter. Legionskonstrukte, die keine Waffe verletzt, "
-        .. "überziehen ihn mit immer dichterem Feuer. Halte zwei Minuten durch – mit höchstens zwei Treffern.",
-    brief_lv_16      = "Am Ende des Korridors kriecht Ar'gorok heran, eine Belagerungsfestung so breit wie das Schlachtfeld. "
-        .. "Ihre Tore speien Jäger aus, ihre Kanone zieht einen Teufelslaser über den Himmel. Zerstöre beide Tore, bevor die dritte Welle austritt.",
-    brief_lv_17      = "Über der Vindikaar sammelt sich die Vorhut der Legionsflotte. Ihre Jäger kommen nicht mehr nur von vorn – "
-        .. "Formationen steigen von unten auf und umzingeln dich. Achte auf die Randmarken und lass keinen einzigen Gegner entkommen.",
-    brief_lv_18      = "Die Vindikaar fliegt tief über den Rumpf des Mutterschiffs. Aus seinen Hangartoren strömen Drohnen ohne Ende. "
-        .. "Die Tore öffnen sich nur kurz – zerstöre jedes, bevor es sich zum ersten Mal wieder schließt.",
-    brief_lv_19      = "Zwei Eredar-Kommandanten führen die Flotte gemeinsam. Sie wachen übereinander: Fällt einer, "
-        .. "richtet der andere ihn nach wenigen Sekunden wieder auf. Bring beide fast zugleich zu Fall.",
-    brief_lv_20      = "Vor dir liegt der Bug der Ewigen Verdammnis, des Mutterschiffs der Legion. Brich die Panzerplatten, "
-        .. "zerstöre die Batterien und die Schildgeneratoren, dann liegt der Reaktor offen. Halte Abstand zur Teufelslanze – "
-        .. "und spare dir die Matrix nicht für den Schluss auf, die letzte Phase soll ohne sie fallen.",
+    brief_lv_9       = "Alte Tempel, seit Ewigkeiten in der Luft. Die Ruinen sind unzerstörbar und fangen Schüsse beider "
+        .. "Seiten ab. Nutze sie als Deckung, aber flieg nicht hinein. Weber der Legion schicken Wellen durch "
+        .. "die Lücken. Bitte nichts anfassen, das ist Kulturgut.",
+    brief_lv_10      = "Über den Kristallinseln reißt die Leere den Raum auf. Ein violetter Wirbel heißt: Gleich bricht eine"
+        .. " Anomalie aus. Manche Geschosse verharren und schießen dann auf dich zu, andere zerfallen in Ringe. "
+        .. "Falls du deinen Tee siehst, bevor du ihn kochst: ignorieren.",
+    brief_lv_11      = "Die Legion schickt ihre Eliten jetzt paarweise. Bring beide eines Paares kurz nacheinander zu Fall. "
+        .. "Verschwindet eine, dann achte auf die Zielmarke, genau dort taucht sie wieder auf. Zwei von "
+        .. "derselben Sorte, und keine davon höflich.",
+    brief_lv_12      = "Xal'ithar war einst Wächter von Eredath, ein guter sogar. Dann kam die Leere. Kristalle kreisen um "
+        .. "sein Auge und speisen es. Zerstöre in jeder Phase alle Kristalle, dann bleibt das Auge offen. "
+        .. "Verschwindet er, zeigt eine Marke sein Ziel. Mach es kurz, ich mochte ihn.",
+    brief_lv_13      = "Legionsmörser. Leuchtet der Boden gelb auf, schlägt dort gleich eine Granate ein. Manche zielen "
+        .. "genau dorthin, wo du gerade fliegst. Bleib in Bewegung und lass dich von keinem Mörser treffen. "
+        .. "Stillstand ist hier nur etwas für Statuen.",
+    brief_lv_14      = "Eine Mauer. Vor ihr kommt der Vormarsch zum Stehen. Zerschieß ihre Abschnitte, bis eine Bresche "
+        .. "klafft, und flieg hindurch. Schaffst du es in unter 90 Sekunden, haben sich die Verteidiger noch "
+        .. "nicht gesammelt. Klopfen kannst du dir sparen.",
+    brief_lv_15      = "Hinter der Mauer führt nur ein schmaler Korridor weiter. Die Konstrukte darin verletzt keine Waffe, "
+        .. "also spar dir die Mühe und weich aus. Ihr Feuer wird immer dichter. Halte zwei Minuten durch, mit "
+        .. "höchstens zwei Treffern. So lange zieht auch ein guter Tee.",
+    brief_lv_16      = "Ar'gorok, eine Belagerungsfestung, so breit wie das Schlachtfeld. Ihre Tore speien Jäger aus, ihre "
+        .. "Kanone zieht einen Teufelslaser über den Himmel. Zerstöre beide Tore, bevor die dritte Welle "
+        .. "austritt. Daneben schießen ist bei dieser Größe eine Leistung.",
+    brief_lv_17      = "Die Vorhut der Flotte sammelt sich. Ihre Jäger kommen nicht mehr nur von vorn, Formationen steigen "
+        .. "auch von unten auf. Achte auf die Randmarken und lass keinen einzigen Gegner entkommen. Umzingelt "
+        .. "heißt nur, dass du in jede Richtung triffst.",
+    brief_lv_18      = "Wir fliegen tief über den Rumpf des Mutterschiffs. Aus seinen Hangartoren strömen Drohnen ohne Ende."
+        .. " Die Tore öffnen sich nur kurz, und nur dann kannst du sie treffen. Zerstöre jedes, bevor es sich "
+        .. "zum ersten Mal wieder schließt. Türen offen lassen, das rächt sich.",
+    brief_lv_19      = "Zwei Eredar-Kommandanten, und sie wachen übereinander. Fällt einer, richtet ihn der andere nach "
+        .. "wenigen Sekunden wieder auf. Bring beide fast zugleich zu Fall. Ich habe früher mit ihnen gespeist. "
+        .. "Auch damals wollte keiner allein gehen.",
+    brief_lv_20      = "Das ist sie: die Ewige Verdammnis. Brich zuerst die Panzerplatten, dann zerstöre Batterien und "
+        .. "Schildgeneratoren. Danach liegt der Reaktor offen. Halte Abstand zur Teufelslanze, und setz die "
+        .. "Matrix früh ein: Die letzte Phase soll ohne sie fallen. Komm zurück, Kommandant. Ich setze Wasser "
+        .. "auf.",
+    -- Neu im Level (Auftragstafel) und Funk des Exarchen (04_EXARCH.md §3, §4)
+    radio_warning    = "WARNUNG – %s",
+    new_lv_1         = "Präzisionsflug, Kreisexplosion",
+    new_lv_2         = "Asteroiden als Deckung, Minen",
+    new_lv_3         = "Schildstrahlen, Wand mit Lücke, Vorhut der Garothis",
+    new_lv_4         = "Dein erster Boss: Garothis",
+    new_lv_5         = "Tanker auf der Flucht",
+    new_lv_6         = "Geschützplattformen am Boden, Spiralen",
+    new_lv_7         = "Portalwirker und ihre Portale",
+    new_lv_8         = "Boss: Hulgrath mit Pylonen und Warnzonen",
+    new_lv_9         = "Unzerstörbare Ruinen, Weber",
+    new_lv_10        = "Anomalien, verzögerte und zerfallende Geschosse",
+    new_lv_11        = "Elitepaare, Zielmarken",
+    new_lv_12        = "Boss: Xal'ithar mit Auge und Kristallen",
+    new_lv_13        = "Mörser, schwer gepanzerte Konstrukte",
+    new_lv_14        = "Die Mauer und ihre Bresche",
+    new_lv_15        = "Unzerstörbare Konstrukte, Überleben auf Zeit",
+    new_lv_16        = "Boss: Ar'gorok mit Toren und Teufelslaser",
+    new_lv_17        = "Angriffe von unten, Randmarken",
+    new_lv_18        = "Hangartore, die sich öffnen und schließen",
+    new_lv_19        = "Zwei Gegner, die sich wiederbeleben",
+    new_lv_20        = "Letzter Boss: Ewige Verdammnis in vier Phasen",
+    rm_hull_1        = "Die Hülle ist fast durch. Jetzt bitte elegant ausweichen.",
+    rm_hull_2        = "Ein Treffer noch, Kommandant. Nimm ihn nicht.",
+    rm_hull_3        = "Ich sehe Sterne durch unsere Hülle. Hübsch, aber falsch.",
+    rm_boss_1        = "Erledigt. Ich streiche ihn von der Liste.",
+    rm_boss_2        = "Sauber. Das hätte ich früher auch so gemacht.",
+    rm_boss_3        = "Gut geflogen, Kommandant. Darauf einen kalten Tee.",
+    rm_reserve_1     = "Nachschub abgeräumt. Sie werden mehr bestellen.",
+    rm_reserve_2     = "Die kamen umsonst. Sehr schön.",
+    rm_reserve_3     = "Das war ihre Verstärkung? Nett.",
+    rm_mission_1     = "Der Auftrag ist hin. Das Level noch nicht.",
+    rm_mission_2     = "Auftrag verpasst. Bring trotzdem das Schiff heim.",
     -- Abspann nach Level 20 (Phase 9.5, E-9-7)
     credits_title    = "Die Ewige Verdammnis fällt",
     credits_text     = "Der Reaktor des Mutterschiffs bricht, und die Ewige Verdammnis stürzt brennend auf Argus herab.\n"
@@ -222,27 +295,43 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "deDE", {
     ms_20            = "Phase 4 ohne Matrix-Fähigkeit",
 
     -- Hangar (Phase 4.5, GDD §5.7)
-    map_hangar       = "Hangar",
-    btn_hangar       = "Hangar",
-    hangar_title     = "Hangar der Vindikaar",
+    map_hangar       = "Werft",
+    btn_hangar       = "Werft",
+    hangar_title     = "Werft der Vindikaar",
     hangar_argunit   = "Argunit: %d",
     hangar_level     = "Stufe %d/%d",
-    hangar_cost      = "%d Argunit",
+    hangar_upgrade   = "Ausbauen  %d",
+    hangar_missing   = "Es fehlen %d Argunit",
     hangar_max       = "Voll ausgebaut",
     hangar_locked    = "nach Level %d",
     hangar_buy_title = "Ausbau kaufen?",
     hangar_buy_body  = "%s auf Stufe %d für %d Argunit ausbauen?\nStufen lassen sich nicht zurückbauen.",
     hangar_buy       = "Kaufen",
-    hangar_loadout   = "Ausrüstung",
-    hangar_slot      = "Slot %d",
-    hangar_slot_locked = "ab Level %d",
-    hangar_empty     = "leer",
-    hangar_variant_from = "Variante ab Stufe %d",
+    hangar_slot      = "Waffenplatz %d",
+    hangar_free_after = "Frei nach Level %d",
+    hangar_empty     = "kein Modul gewählt",
+    hangar_variant_from = "Wählbar ab Stufe %d",
     hangar_ability   = "Matrix",
-    hangar_back      = "Karte",
+    hangar_back      = "Zur Karte",
     hangar_tip_now   = "Jetzt: %s",
-    hangar_tip_next  = "Nächste Stufe: %s",
-    hangar_tip_variants = "Varianten ab Stufe %d, kostenlos umschaltbar",
+    hangar_tip_next  = "Danach: %s",
+    hangar_tip_variants = "Zwei Varianten ab Stufe %d",
+    hangar_back_tip  = "Zurück zur Kapitelkarte",
+    hangar_next      = "Nächstes Level",
+    hangar_info_title = "Ausbau und Ausrüstung",
+    hangar_info      = "Zeig auf eine Karte oder ein Symbol, um seine Wirkung zu sehen. Umrüsten kostet nichts.",
+    hangar_need_module = "Bau das Modul zuerst mit seiner Karte ein.",
+    hangar_put_on    = "Klick: einsetzen",
+    hangar_take_off  = "Klick: abnehmen",
+    var_tip_parallel = "Die Bolzen fliegen geradeaus.",
+    var_tip_homing   = "Die Bolzen lenken auf den nächsten Gegner.",
+    var_tip_wide     = "Breiter Fächer, trifft viele Gegner.",
+    var_tip_focused  = "Enger Fächer, mehr Kugeln treffen dasselbe Ziel.",
+    var_tip_pierce   = "Der Strahl trifft alle Gegner in seiner Bahn.",
+    var_tip_pulse    = "Breitere, stärkere Impulse, aber nur auf das erste Ziel.",
+    ab_tip_lightwave = "Eine Welle verletzt Gegner in weitem Umkreis und löscht dort Geschosse.",
+    ab_tip_naaru     = "Kurzer, sehr starker Strahl nach vorn. Das Schiff fliegt dabei langsamer.",
+    ab_tip_bastion   = "Macht das Schiff kurz unverwundbar und löscht Geschosse, die es berühren.",
     sys_main         = "Hauptgeschütz",
     sys_side         = "Seitengeschütze",
     sys_spread       = "Streugeschütz",
@@ -288,6 +377,8 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "deDE", {
     hud_shield       = "Schild",
     hud_matrix       = "Matrix",
     hud_time         = "Zeit",
+    hud_reserve      = "Nachschub",
+    hud_waves        = "Wellen",
 
     pause_title      = "Pause",
     pause_user       = "Angehalten.",
@@ -301,6 +392,8 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "deDE", {
     result_win       = "Level geschafft",
     result_loss      = "Schiff zerstört",
     result_detail    = "Abschüsse %d · Streifer %d · Treffer %d",
+    result_reserve   = "Nachschub: %d Abschüsse, +%d Punkte (nicht für den Stern)",
+    afa_reserve      = "Nachschub im Anflug!",
     result_unbooked  = "Testflug: keine Wertung.",
     crit_line        = "%s: %s",
     crit_clear       = "Level geschafft",
@@ -327,16 +420,16 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "deDE", {
     afa_l02_mine_hint  = "Minen! Zerstöre sie, bevor sie explodieren",
     afa_l03_shield_hint = "Unterstützungsschiffe schirmen Jäger ab – zuerst ausschalten",
     afa_l03_wall_hint  = "Wand mit Lücke – flieg hindurch",
-    afa_l03_vanguard   = "Vorhut: Garothis! Nur die Seitengeschütze sind verwundbar",
-    afa_l04_warning    = "Achtung: Garothis nähert sich",
+    afa_l03_vanguard = "Die Vorhut! Nur ihre Seitengeschütze sind verwundbar.",
+    afa_l04_warning  = "Da kommt sie. Erst die Geschütze, dann der Kern.",
     afa_l05_convoy_hint = "Tanker! Zerstöre sie, bevor sie das Feld verlassen",
     afa_l05_convoy_last = "Der Rest des Konvois – von beiden Seiten",
     afa_l06_ground_hint = "Geschützplattformen am Boden – du fliegst darüber, ihre Spiralen nicht",
     afa_l06_last       = "Letzte Batterie – unter schwerer Deckung",
     afa_l07_portal_hint = "Ein Portalwirker – zerstöre ihn, dann schließt sein Portal",
     afa_l07_last       = "Zwei Wirker zugleich – teile dein Feuer",
-    afa_l08_warning    = "Achtung: Hulgrath erhebt sich aus der Schmiede",
-    afa_l12_warning    = "Achtung: Xal'ithar erwacht über den Ruinen",
+    afa_l08_warning  = "Er erhebt sich aus der Schmiede. Zuerst die Pylonen!",
+    afa_l12_warning  = "Er erwacht über den Ruinen. Zerstör die Kristalle!",
     afa_l12_eye_hint   = "Das Auge öffnet sich nur kurz – oder ganz, wenn alle Kristalle fallen",
     afa_l09_ruin_hint  = "Ruinen sind unzerstörbar – sie blocken Schüsse beider Seiten",
     afa_l09_graze_hint = "Streife die Wellen – 150 Streifer sind das Ziel",
@@ -357,7 +450,7 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "deDE", {
     afa_l15_emitter_hint   = "Diese Konstrukte sind unzerstörbar – ausweichen!",
     afa_l15_denser         = "Das Feuer wird dichter",
     afa_l15_last           = "Letzte halbe Minute – durchhalten",
-    afa_l16_warning        = "Achtung: Ar'gorok rückt heran",
+    afa_l16_warning  = "Die Festung rückt heran. Ziel auf die Tore!",
     afa_l16_gates_hint     = "Zerstöre die Tore, bevor die dritte Welle austritt",
     afa_l17_below_hint     = "Achtung: Formationen von unten – Randmarken beachten",
     afa_l17_flank          = "Eliten von vorn, Abfangjäger im Rücken",
@@ -365,10 +458,10 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "deDE", {
     afa_l18_gate_hint      = "Hangartor! Nur offen verwundbar – zerstören, bevor es schließt",
     afa_l18_twin           = "Zwei Tore kurz nacheinander",
     afa_l18_last           = "Die Decks sind still – letzte Abwehr",
-    afa_l19_warning        = "Die Kommandanten nähern sich",
+    afa_l19_warning  = "Sie kommen zu zweit. Bring beide fast zugleich zu Fall!",
     afa_l19_revive_hint    = "Fällt einer, belebt der andere ihn wieder – beide schnell besiegen",
     afa_l19_commanders     = "Eredar-Kommandanten",
-    afa_l20_warning        = "Achtung: Das Mutterschiff erhebt sich",
+    afa_l20_warning  = "Das Mutterschiff erhebt sich. Zuerst die Panzerplatten!",
     afa_l20_armor_hint     = "Panzerplatten decken die Batterien – zuerst die Platten",
 
     afa_pad_focus    = "Präzisionsflug (halten)",
@@ -403,6 +496,11 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "enUS", {
     opt_sound        = "Sound effects",
     opt_sound_amount = "Sound amount",
     opt_sound_amount_tip = "All sounds or only important ones (hits, warnings, bosses, power-ups).",
+    snd_shots        = "Shots",
+    snd_blasts       = "Explosions",
+    snd_ship         = "Ship, victory and defeat",
+    snd_warnings     = "Warnings",
+    snd_radio        = "Radio and shipyard",
     snd_all          = "All sounds",
     snd_important    = "Important only",
     opt_fire         = "Firing",
@@ -424,6 +522,7 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "enUS", {
     opt_combat_pause = "Pause when combat starts",
     opt_music        = "Music (background and bosses)",
     opt_skip_briefings = "Skip briefings on replays",
+    opt_exarch       = "Exarch's remarks during levels",
     guide_goal       = "Fly the Vindicaar through five chapters above Argus. Three campaigns (slots); you choose the "
         .. "difficulty when you create one.",
     guide_move       = "Move: arrow keys, WASD or the mouse in the field. Precision flight (slower, hitbox shown): "
@@ -432,7 +531,11 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "enUS", {
         .. "and matrix charge.",
     guide_matrix     = "Matrix ability: K or middle click (Light Wave, later Naaru Beam or Bastion).",
     guide_stars      = "Each level has three stars: complete it, reach the score threshold, fulfil the mission.",
-    guide_hangar     = "Argunite from levels and stars upgrades weapons and systems in the hangar.",
+    guide_reserve    = "Reinforcements: if you clear a wave early, extra enemies fly in. They give points for the "
+        .. "leaderboard, but not for the star.",
+    guide_hangar     = "Shipyard: Argunite from levels and stars upgrades weapons and systems. Below them you choose "
+        .. "modules, variants and the matrix ability; switching is free.",
+    guide_exarch     = "Exarch Haaveth explains what is new before each level and warns you about bosses over the radio.",
     guide_pause      = "Pause: Esc or P. On request the game pauses automatically when combat starts.",
     btn_start        = "Play",
     btn_stop         = "Quit",
@@ -477,61 +580,122 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "enUS", {
     brief_map        = "Map",
     brief_hint       = "Fire or Esc: launch",
     brief_wait       = "…",
-    brief_repeat     = "Next approach",
-    brief_mission    = "Mission: %s",
-    brief_stars      = "Stars: clear · %d points · mission",
-    brief_ch_1       = "The Vindicaar reaches the orbit of Argus. The Legion fleet seals off the world; "
-        .. "we break through its outer line before the blockade closes.",
-    brief_ch_2       = "Krokuun: forges and supply routes feed the Legion. Every convoy destroyed weakens the front.",
-    brief_ch_3       = "Eredath: among floating ruins, arcane energy warps every shot.",
-    brief_ch_4       = "The Antoran Wastes are burning. The Legion's fortresses stand between us and the goal.",
-    brief_ch_5       = "The final assault. The Legion mothership waits above the throne.",
-    brief_lv_1       = "Light fighters guard the approach lane. Stay calm, learn their patterns and at the end use "
-        .. "precision flight (Shift) to pass through the slow ring burst.",
+    brief_mission    = "Mission",
+    brief_stars      = "Clear · %d points · mission",
+    brief_stars_label = "Stars",
+    brief_new        = "New",
+    exarch_name      = "Exarch Haaveth",
+    exarch_quote     = "“%s”",
+    brief_again_1    = "Back again, commander? You know the way. So does my tea.",
+    brief_again_2    = "Same route, same enemies. Only you have improved.",
+    brief_again_3    = "You have already won here. Do it again and I will gladly tell the story twice.",
+    brief_retry_1    = "Once more, commander. The third time, they call it strategy.",
+    brief_retry_2    = "The ship is patched, the tea is cold. Everything as usual, then.",
+    brief_retry_3    = "I have seen worse approaches. Most of them were my own.",
+    brief_ch_1       = "Exarch Haaveth, at your service. The Legion is sealing off Argus. We break through its outer line "
+        .. "before the blockade closes.",
+    brief_ch_2       = "Krokuun. The Legion's forges and supply routes are here. Every convoy destroyed weakens its front "
+        .. "and lifts my mood.",
+    brief_ch_3       = "Eredath. Among the floating ruins, arcane energy warps every shot. When I was young, all of this was"
+        .. " still on the ground.",
+    brief_ch_4       = "The Antoran Wastes are burning. Only the Legion's fortresses still stand between us and the goal. I "
+        .. "say ‘only’ to make it sound nicer.",
+    brief_ch_5       = "The final assault. The Legion mothership waits above the throne. I have waited many thousands of "
+        .. "years for this day and still forgot the tea.",
+    brief_lv_1       = "Ahead of us: light fighters. They always fly the same curves. Stay calm and learn them by heart, "
+        .. "then they will bore you too. At the end comes a ring burst. Hold Shift and slip through it slowly.",
     -- Mission briefings chapter I (phase 4K.6, draft per E-4K-7)
-    brief_lv_2       = "Beyond the outer line drifts a debris field. The asteroids absorb fire from both sides – "
-        .. "use them as cover. The Legion has seeded mines between the rocks: destroy them before they detonate.",
-    brief_lv_3       = "The blockade line holds. Support ships shield their fighters with beams – take out the "
-        .. "carriers first. Scouts report the frigate Garothis: it will sweep across the field. "
-        .. "Only its side cannons can be hit.",
-    brief_lv_4       = "Garothis, a Felforge frigate, guards the gate to the surface. Its core stays armoured while "
-        .. "the side cannons fire. Destroy the cannons, then the core – and watch the rings that announce "
-        .. "every attack.",
+    brief_lv_2       = "A debris field. This used to be a moon, I had a view there. The asteroids absorb shots, yours and "
+        .. "theirs, so use them as cover. There are mines in between. Shoot them before they detonate.",
+    brief_lv_3       = "The blockade line. Support ships shield their fighters with beams, so take out the carriers first. "
+        .. "Later the frigate Garothis will sweep across the field. Only its side cannons can be hit. The rest "
+        .. "is pride, and that is armored.",
+    brief_lv_4       = "There she is, commander. Garothis. I have known her since before she had dents. While her side "
+        .. "cannons fire, you cannot reach the core. So: cannons first, then the core. Rings announce every "
+        .. "attack. If you see one, be somewhere else.",
     -- Mission briefings chapter II (phase 6)
-    brief_lv_5       = "A tanker convoy is carrying felfire to the forges. The tankers are unarmed but tough and "
-        .. "flee across the field – any that reach the edge escape. Escorts cover them.",
-    brief_lv_6       = "Below us lie the forge trenches. Gun platforms drift past with the ground – you fly over "
-        .. "them, but their turrets track you and weave spirals. Leave none behind.",
-    brief_lv_7       = "Legion portal casters are tearing open fel portals, and wave after wave pours out of each. "
-        .. "Strike the source: when a caster falls, its portal closes. Don't hesitate – the streams never stop on their own.",
-    brief_lv_8       = "Hulgrath, the forge colossus, guards the forges. Pylons hold a dome over his core and rebuild "
-        .. "while any of them stands – destroy them in quick succession. Watch the warning zones of his hammers.",
+    brief_lv_5       = "A convoy is carrying felfire to the forges. The tankers are unarmed but tough, and they flee across "
+        .. "the field. Any that reach the edge escape. Escorts cover them. Tanker pilots are always in a hurry, "
+        .. "that has never changed.",
+    brief_lv_6       = "Below us lie the forge trenches. The gun platforms drift past with the ground, you simply fly over "
+        .. "them. Their turrets do track you, though, and weave spirals. Leave no platform behind. They take "
+        .. "that sort of thing personally.",
+    brief_lv_7       = "Portal casters. Wave after wave pours out of each portal, and it never stops on its own. So strike "
+        .. "the source: when a caster falls, its portal closes. Do not hesitate. I hesitated once, and then we "
+        .. "had guests.",
+    brief_lv_8       = "Hulgrath, the forge colossus. Pylons hold a dome over his core and rebuild while any of them stands."
+        .. " Destroy them in quick succession. Before his hammers strike, you will see a warning zone. He does "
+        .. "knock first, I will give him that.",
     -- Mission briefings chapter III (phase 7)
-    brief_lv_9       = "The remains of ancient temples drift above Eredath. The ruins are indestructible and stop shots "
-        .. "from both sides – use them as cover, but do not fly into them. Legion weavers pull waves through the gaps.",
-    brief_lv_10      = "Above the crystal islands the Void tears space apart. Wherever a violet vortex appears, an anomaly "
-        .. "is about to erupt: projectiles hang still and then rush at you, others burst into rings.",
-    brief_lv_11      = "The Legion sends its elites in pairs, mirror image after mirror image. Where a target mark lights up, "
-        .. "an elite is about to reappear. Bring down both of a pair in quick succession.",
-    brief_lv_12      = "Xal'ithar, once warden of Eredath, has fallen to the Void. Crystals circle his eye and feed it. "
-        .. "Destroy every crystal in each phase – then the eye stays open. Where he vanishes, a mark shows his destination.",
-    brief_lv_13      = "The Antoran Wastes burn under the Legion's mortar fire. Where the ground glows yellow, a shell is about "
-        .. "to land – some aim right where you are flying. Keep moving and do not let a single mortar hit you.",
-    brief_lv_14      = "A Legion bulwark blocks the way through the Wastes. The advance grinds to a halt before the wall. "
-        .. "Shoot its sections apart until a breach opens, then fly through – can you do it in under 90 seconds, before the defenders rally?",
-    brief_lv_15      = "Beyond the wall only a narrow corridor leads on. Legion constructs that no weapon can harm "
-        .. "fill it with ever denser fire. Hold out for two minutes – taking two hits at most.",
-    brief_lv_16      = "At the end of the corridor Ar'gorok crawls closer, a siege fortress as wide as the battlefield. "
-        .. "Its gates spew fighters, its cannon drags a fel laser across the sky. Destroy both gates before the third wave emerges.",
-    brief_lv_17      = "Above the Vindicaar the vanguard of the Legion fleet gathers. Its fighters no longer come only from ahead – "
-        .. "formations rise from below to surround you. Watch the edge markers and let not a single enemy escape.",
-    brief_lv_18      = "The Vindicaar skims low over the mothership's hull. Its hangar gates pour out drones without end. "
-        .. "The gates open only briefly – destroy each one before it closes for the first time.",
-    brief_lv_19      = "Two Eredar commanders lead the fleet together. They watch over each other: if one falls, "
-        .. "the other raises it again within seconds. Bring both down almost at once.",
-    brief_lv_20      = "Ahead lies the bow of Eternal Damnation, the Legion's mothership. Break the armor plates, "
-        .. "destroy the batteries and the shield generators, and the reactor lies open. Keep your distance from the fel lance – "
-        .. "and don't save the Matrix for the end: the final phase should fall without it.",
+    brief_lv_9       = "Old temples, in the air for ages. The ruins are indestructible and stop shots from both sides. Use "
+        .. "them as cover, but do not fly into them. Legion weavers send waves through the gaps. Please touch "
+        .. "nothing, this is heritage.",
+    brief_lv_10      = "Above the crystal islands the Void tears space apart. A violet vortex means an anomaly is about to "
+        .. "erupt. Some projectiles hang still and then rush at you, others burst into rings. If you see your "
+        .. "tea before you brew it, ignore it.",
+    brief_lv_11      = "The Legion now sends its elites in pairs. Bring down both of a pair in quick succession. If one "
+        .. "vanishes, watch for the target mark, that is exactly where it reappears. Two of a kind, and neither "
+        .. "of them polite.",
+    brief_lv_12      = "Xal'ithar was once warden of Eredath, and a good one. Then came the Void. Crystals circle his eye "
+        .. "and feed it. Destroy every crystal in each phase, then the eye stays open. When he vanishes, a mark "
+        .. "shows his destination. Make it quick, I liked him.",
+    brief_lv_13      = "Legion mortars. Where the ground glows yellow, a shell is about to land. Some aim right where you "
+        .. "are flying. Keep moving and do not let a single mortar hit you. Standing still is for statues.",
+    brief_lv_14      = "A wall. The advance grinds to a halt before it. Shoot its sections apart until a breach opens, then "
+        .. "fly through. Do it in under 90 seconds and the defenders will not have rallied yet. No need to "
+        .. "knock.",
+    brief_lv_15      = "Beyond the wall only a narrow corridor leads on. No weapon can harm the constructs inside, so save "
+        .. "yourself the trouble and dodge. Their fire grows ever denser. Hold out for two minutes, taking two "
+        .. "hits at most. That is also how long a good tea steeps.",
+    brief_lv_16      = "Ar'gorok, a siege fortress as wide as the battlefield. Its gates spew fighters, its cannon drags a "
+        .. "fel laser across the sky. Destroy both gates before the third wave emerges. At that size, missing is"
+        .. " an achievement.",
+    brief_lv_17      = "The fleet's vanguard is gathering. Its fighters no longer come only from ahead, formations rise from"
+        .. " below as well. Watch the edge markers and let not a single enemy escape. Surrounded only means you "
+        .. "hit something in every direction.",
+    brief_lv_18      = "We are skimming low over the mothership's hull. Its hangar gates pour out drones without end. The "
+        .. "gates open only briefly, and only then can you hit them. Destroy each one before it closes for the "
+        .. "first time. That is what comes of leaving doors open.",
+    brief_lv_19      = "Two Eredar commanders, and they watch over each other. If one falls, the other raises it again "
+        .. "within seconds. Bring both down almost at once. I used to dine with them. Neither wanted to leave "
+        .. "alone back then either.",
+    brief_lv_20      = "There she is: Eternal Damnation. Break the armor plates first, then destroy the batteries and the "
+        .. "shield generators. After that the reactor lies open. Keep your distance from the fel lance, and use "
+        .. "the Matrix early: the final phase should fall without it. Come back, commander. I will put the "
+        .. "kettle on.",
+    -- Neu im Level (Auftragstafel) und Funk des Exarchen (04_EXARCH.md §3, §4)
+    radio_warning    = "WARNING – %s",
+    new_lv_1         = "Precision flight, ring burst",
+    new_lv_2         = "Asteroids as cover, mines",
+    new_lv_3         = "Shield beams, wall with a gap, Garothis vanguard",
+    new_lv_4         = "Your first boss: Garothis",
+    new_lv_5         = "Fleeing tankers",
+    new_lv_6         = "Gun platforms on the ground, spirals",
+    new_lv_7         = "Portal casters and their portals",
+    new_lv_8         = "Boss: Hulgrath with pylons and warning zones",
+    new_lv_9         = "Indestructible ruins, weavers",
+    new_lv_10        = "Anomalies, delayed and splitting projectiles",
+    new_lv_11        = "Elite pairs, target marks",
+    new_lv_12        = "Boss: Xal'ithar with eye and crystals",
+    new_lv_13        = "Mortars, heavily armored constructs",
+    new_lv_14        = "The wall and its breach",
+    new_lv_15        = "Indestructible constructs, timed survival",
+    new_lv_16        = "Boss: Ar'gorok with gates and fel laser",
+    new_lv_17        = "Attacks from below, edge markers",
+    new_lv_18        = "Hangar gates that open and close",
+    new_lv_19        = "Two enemies that revive each other",
+    new_lv_20        = "Final boss: Eternal Damnation in four phases",
+    rm_hull_1        = "The hull is nearly gone. Elegant dodging now, please.",
+    rm_hull_2        = "One more hit, commander. Do not take it.",
+    rm_hull_3        = "I can see stars through our hull. Pretty, but wrong.",
+    rm_boss_1        = "Done. I am crossing that one off the list.",
+    rm_boss_2        = "Clean work. I used to do it that way too.",
+    rm_boss_3        = "Well flown, commander. That calls for a cold tea.",
+    rm_reserve_1     = "Reserves cleared. They will order more.",
+    rm_reserve_2     = "They came for nothing. Very nice.",
+    rm_reserve_3     = "That was their backup? Charming.",
+    rm_mission_1     = "The mission is lost. The level is not.",
+    rm_mission_2     = "Mission missed. Bring the ship home anyway.",
     -- Credits after level 20 (phase 9.5, E-9-7)
     credits_title    = "Eternal Damnation Falls",
     credits_text     = "The mothership's reactor breaks, and Eternal Damnation plunges onto Argus in flames.\n"
@@ -590,27 +754,43 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "enUS", {
     ms_20            = "Phase 4 without the Matrix ability",
 
     -- Hangar (phase 4.5, GDD §5.7)
-    map_hangar       = "Hangar",
-    btn_hangar       = "Hangar",
-    hangar_title     = "Vindicaar Hangar",
+    map_hangar       = "Shipyard",
+    btn_hangar       = "Shipyard",
+    hangar_title     = "Vindicaar Shipyard",
     hangar_argunit   = "Argunite: %d",
     hangar_level     = "Rank %d/%d",
-    hangar_cost      = "%d Argunite",
+    hangar_upgrade   = "Upgrade  %d",
+    hangar_missing   = "%d Argunite short",
     hangar_max       = "Fully upgraded",
     hangar_locked    = "after level %d",
     hangar_buy_title = "Buy upgrade?",
     hangar_buy_body  = "Upgrade %s to rank %d for %d Argunite?\nRanks cannot be undone.",
     hangar_buy       = "Buy",
-    hangar_loadout   = "Loadout",
-    hangar_slot      = "Slot %d",
-    hangar_slot_locked = "from level %d",
-    hangar_empty     = "empty",
-    hangar_variant_from = "Variant from rank %d",
+    hangar_slot      = "Weapon slot %d",
+    hangar_free_after = "Unlocks after level %d",
+    hangar_empty     = "no module selected",
+    hangar_variant_from = "Available from rank %d",
     hangar_ability   = "Matrix",
-    hangar_back      = "Map",
+    hangar_back      = "To the map",
     hangar_tip_now   = "Now: %s",
-    hangar_tip_next  = "Next rank: %s",
-    hangar_tip_variants = "Variants from rank %d, switch for free",
+    hangar_tip_next  = "Next: %s",
+    hangar_tip_variants = "Two variants from rank %d",
+    hangar_back_tip  = "Back to the chapter map",
+    hangar_next      = "Next level",
+    hangar_info_title = "Upgrades and loadout",
+    hangar_info      = "Point at a card or icon to see what it does. Changing your loadout is free.",
+    hangar_need_module = "Install this module with its card first.",
+    hangar_put_on    = "Click: equip",
+    hangar_take_off  = "Click: remove",
+    var_tip_parallel = "Bolts fly straight ahead.",
+    var_tip_homing   = "Bolts steer toward the nearest enemy.",
+    var_tip_wide     = "Wide arc, hits many enemies.",
+    var_tip_focused  = "Narrow arc, more pellets hit the same target.",
+    var_tip_pierce   = "The beam hits every enemy in its path.",
+    var_tip_pulse    = "Wider, stronger pulses, but only on the first target.",
+    ab_tip_lightwave = "A wave damages enemies in a wide radius and clears shots there.",
+    ab_tip_naaru     = "A short, very strong beam straight ahead. The ship moves slower meanwhile.",
+    ab_tip_bastion   = "Makes the ship briefly invulnerable and clears shots that touch it.",
     sys_main         = "Main gun",
     sys_side         = "Side guns",
     sys_spread       = "Spread gun",
@@ -656,6 +836,8 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "enUS", {
     hud_shield       = "Shield",
     hud_matrix       = "Matrix",
     hud_time         = "Time",
+    hud_reserve      = "Reserves",
+    hud_waves        = "Waves",
 
     pause_title      = "Paused",
     pause_user       = "Paused.",
@@ -669,6 +851,8 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "enUS", {
     result_win       = "Level complete",
     result_loss      = "Ship destroyed",
     result_detail    = "Kills %d · Grazes %d · Hits %d",
+    result_reserve   = "Reserves: %d kills, +%d points (not counted for the star)",
+    afa_reserve      = "Reserves incoming!",
     result_unbooked  = "Test flight: not scored.",
     crit_line        = "%s: %s",
     crit_clear       = "Level cleared",
@@ -695,16 +879,16 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "enUS", {
     afa_l02_mine_hint  = "Mines! Destroy them before they explode",
     afa_l03_shield_hint = "Support ships shield fighters – take them out first",
     afa_l03_wall_hint  = "Wall with a gap – fly through it",
-    afa_l03_vanguard   = "Vanguard: Garothis! Only the side cannons are vulnerable",
-    afa_l04_warning    = "Warning: Garothis approaching",
+    afa_l03_vanguard = "The vanguard! Only the side cannons are vulnerable.",
+    afa_l04_warning  = "Here she comes. Cannons first, then the core.",
     afa_l05_convoy_hint = "Tankers! Destroy them before they leave the field",
     afa_l05_convoy_last = "The rest of the convoy – from both sides",
     afa_l06_ground_hint = "Gun platforms on the ground – you fly over them, not their spirals",
     afa_l06_last       = "Last battery – under heavy cover",
     afa_l07_portal_hint = "A portal caster – destroy it and its portal closes",
     afa_l07_last       = "Two casters at once – split your fire",
-    afa_l08_warning    = "Warning: Hulgrath rises from the forge",
-    afa_l12_warning    = "Warning: Xal'ithar awakens above the ruins",
+    afa_l08_warning  = "He rises from the forge. Pylons first!",
+    afa_l12_warning  = "He awakens above the ruins. Destroy the crystals!",
     afa_l12_eye_hint   = "The eye opens only briefly – or for good once every crystal falls",
     afa_l09_ruin_hint  = "Ruins are indestructible – they block shots from both sides",
     afa_l09_graze_hint = "Graze the waves – 150 grazes is the goal",
@@ -725,7 +909,7 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "enUS", {
     afa_l15_emitter_hint   = "These constructs are indestructible – dodge!",
     afa_l15_denser         = "The fire grows denser",
     afa_l15_last           = "Last half minute – hold on",
-    afa_l16_warning        = "Warning: Ar'gorok approaches",
+    afa_l16_warning  = "The fortress is closing in. Aim for the gates!",
     afa_l16_gates_hint     = "Destroy the gates before the third wave emerges",
     afa_l17_below_hint     = "Warning: formations from below – watch the edge markers",
     afa_l17_flank          = "Elites ahead, interceptors behind",
@@ -733,10 +917,10 @@ ArcadiaNexus.RegisterLocale("ARGUSASSAULT", "enUS", {
     afa_l18_gate_hint      = "Hangar gate! Vulnerable only while open – destroy it before it closes",
     afa_l18_twin           = "Two gates in quick succession",
     afa_l18_last           = "The decks fall silent – last defenders",
-    afa_l19_warning        = "The commanders approach",
+    afa_l19_warning  = "They come as a pair. Bring both down almost at once!",
     afa_l19_revive_hint    = "If one falls, the other revives it – defeat both quickly",
     afa_l19_commanders     = "Eredar Commanders",
-    afa_l20_warning        = "Warning: The mothership rises",
+    afa_l20_warning  = "The mothership rises. Armor plates first!",
     afa_l20_armor_hint     = "Armor plates cover the batteries – plates first",
 
     afa_pad_focus    = "Precision flight (hold)",

@@ -91,6 +91,20 @@ local function Ready(st, ev)
     return true
 end
 
+--- Zeitpunkt eines wartenden Ereignisses auf der Zeitachse; nil, solange er nicht feststeht (Reserve.lua).
+function Wv.DueAt(st, ev)
+    if ev.t then return ev.t end
+    if ev.after then
+        local w = st.wave[ev.after]
+        return w and w.cleared and w.clearT + (ev.delay or 0) or nil
+    end
+    if ev.when then
+        local ft = st.flags[ev.when.flag]
+        return ft and ft + (ev.delay or 0) or nil
+    end
+    return st.t
+end
+
 --- Flag setzen (erstes Setzen zählt; Zeit = aktuelle Zeitachsenzeit). Rückgabe: true, wenn neu gesetzt.
 function Wv.SetFlag(st, name)
     if st.flags[name] then return false end

@@ -168,7 +168,7 @@ end
 --- opts: kind ("place"/"eval"/"win"/"loss"), busy (sperrt Eingaben), isValid() (zusätzliche Prüfung je Tick),
 --- cues ({ { t, fn, onFinish } }: einmalige Auslöser wie Sounds aus einem gültigen Tick; onFinish = true löst
 --- einen noch offenen Auslöser auch beim Fertigstellen aus),
---- onDone().
+--- onEnd() (jedes Ende, auch ein Abbruch: laufende Klänge beenden), onDone() (nur nach der Endpose).
 function Seq:Run(tracks, opts)
     self:Finish()
     opts = opts or {}
@@ -178,7 +178,7 @@ function Seq:Run(tracks, opts)
     local gen = self.gen
     local cues = opts.cues or {}
     for _, cue in ipairs(cues) do total = math.max(total, cue[1]) end
-    local run = { tracks = tracks, total = total, kind = opts.kind, busy = opts.busy, onDone = opts.onDone,
+    local run = { tracks = tracks, total = total, kind = opts.kind, busy = opts.busy, onDone = opts.onDone, onEnd = opts.onEnd,
         isValid = opts.isValid, cues = cues, gen = gen }
     self.run, self.t = run, 0
     Apply(run, 0)
@@ -204,6 +204,7 @@ function Seq:Finish()
     if not run then return end
     self.run = nil
     self.loop:Stop()
+    if run.onEnd then run.onEnd() end
     Apply(run, run.total)
     FireCues(run, run.total, true)
     if run.onDone then run.onDone() end
@@ -211,9 +212,11 @@ end
 
 --- Bricht ab ohne Endpose und ohne onDone (Hide, Stop, neue Runde, Idle).
 function Seq:Cancel()
+    local run = self.run
     self.gen = self.gen + 1
     self.run = nil
     if self.loop then self.loop:Stop() end
+    if run and run.onEnd then run.onEnd() end
 end
 
 --- Setzt die aktuelle Pose erneut (nach einem Neuzeichnen der Ansicht, z. B. Auswahlwechsel während eines Ablaufs).

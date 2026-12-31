@@ -7,7 +7,7 @@
     DB-Key:    "2048"
 
     Einstellungen:
-      Sound:  soundEnabled, soundOnLoss
+      Sound:  soundEnabled, soundOnSlide, soundOnMerge, soundOnGoal, soundOnLoss
       Bild:   reducedMotion; colorTheme wird seit der Braustube nicht mehr gelesen und bleibt nur für alte Stände
       Brett:  boardSize   (3|4|5) – gespeichert vom Spielfeld-Button
 ]]
@@ -23,6 +23,9 @@ local S = ArcadiaNexus.TDG_Settings
 S.Defaults = {
     -- Sound
     soundEnabled = true,
+    soundOnSlide = true,
+    soundOnMerge = true,
+    soundOnGoal  = true,
     soundOnLoss  = true,
 
     -- Thema
@@ -54,7 +57,6 @@ function S:Set(key, value)
         if value ~= 3 and value ~= 4 and value ~= 5 then return false end
     end
     GetDB()[key] = value
-    self:_EnforceRules(key)
     if key == "colorTheme" or key == "reducedMotion" then ArcadiaNexus.Engine:Emit("TDG_APPEARANCE_CHANGED") end
     return true
 end
@@ -105,14 +107,4 @@ function S:GetAll()
     local result = {}
     for k in pairs(self.Defaults) do result[k] = self:Get(k) end
     return result
-end
-
-function S:_EnforceRules(changedKey)
-    local db = GetDB()
-    if changedKey == "soundEnabled" and db["soundEnabled"] == false then
-        db["soundOnLoss"] = false
-    end
-    if changedKey == "soundOnLoss" and db["soundOnLoss"] == true then
-        db["soundEnabled"] = true
-    end
 end

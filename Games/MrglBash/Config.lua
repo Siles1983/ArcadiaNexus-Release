@@ -193,19 +193,12 @@ CFG.sprites = {
     finley = { tex = MEDIA .. "murloc\\murloc_sir", size = 1.1, sink = 0.3, hit = { 0.1, 0.02, 0.9, 0.7 } },
 }
 
--- Sounds: Zahl = eingebautes SoundKit, { file = … } = Spieldatei (FileDataID, Auswahl Siles 2026-12-16).
+-- Murloc-Klänge des WoW-Clients (FileDataID, Auswahl Siles 2026-12-16): Sie bleiben (Siles, 2026-12-29).
+-- Alle übrigen Klänge sind eigene Dateien, angemeldet in Settings.lua.
 CFG.sounds = {
-    start    = { file = 556000 },   -- Murloc-Aggro nach dem Countdown
-    hit      = { file = 555999 },   -- Standard-Murloc und Finte
-    timer    = { file = 567458 },
-    bomb     = { file = 565928 },
-    special  = { file = 556007 },   -- Treffer auf Captain Cookie oder Sir Finley
-    fail     = 847,
-    cookie   = 888,     -- Auftauchen: LEVELUPSOUND
-    finley   = 8960,    -- Auftauchen: READY_CHECK
-    overflow = 12889,   -- ALARM_CLOCK_WARNING_3
-    tick     = 856,
-    finish   = 847,
+    start   = { file = 556000, switch = "soundOnStart" },     -- Murloc-Aggro nach dem Countdown
+    hit     = { file = 555999, switch = "soundOnHit" },       -- Standard-Murloc und Finte
+    special = { file = 556007, switch = "soundOnSpecial" },   -- Treffer auf Captain Cookie oder Sir Finley
 }
 
 -- Runde abbrechen beim Schließen: ja (GDD 7). Kampf: Arcadia beendet Spiele im Kampf nicht,

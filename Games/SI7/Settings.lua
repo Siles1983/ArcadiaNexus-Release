@@ -6,6 +6,12 @@ local DB_KEY = "SI7"
 local P = ArcadiaNexus.Persistence
 local DEFAULTS = {
     soundEnabled = true,
+    soundOnClue  = true,
+    soundOnRight = true,
+    soundOnWrong = true,
+    soundOnPass  = true,
+    soundOnWin   = true,
+    soundOnLose  = true,
     lastMode     = "hotseat",
     wordSet      = "AZEROTH",
     colorblindSymbols = false,
@@ -36,7 +42,7 @@ end
 
 function S:Reset()
     local db = GetDB()
-    db.soundEnabled = nil
+    for key in pairs(DEFAULTS) do if key:find("^sound") then db[key] = nil end end
     db.lastMode = nil
     if not self:IsConfigLocked() then db.wordSet = nil db.puzzleLocale = nil end
     db.colorblindSymbols = nil

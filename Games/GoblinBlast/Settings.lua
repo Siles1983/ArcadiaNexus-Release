@@ -13,17 +13,32 @@ S.MAX_SLOTS = 3
 S.Defaults = {
     difficulty      = "easy",
     soundEnabled    = true,
+    soundOnStart    = true,
+    soundOnBomb     = true,
     soundOnExplode  = true,
     soundOnPowerup  = true,
+    soundOnShield   = true,
     soundOnDie      = true,
     soundOnWin      = true,
+    soundOnLose     = true,
 }
 
 local DB_KEY = "GOBLINBLAST"
 local P = ArcadiaNexus.Persistence
 
 local function GetDB()
-    return P:GetGameSettings(DB_KEY)
+    local db = P:GetGameSettings(DB_KEY)
+    -- Bis 1.3.1 galt „Treffer / Spiel vorbei“ auch für Schild und Niederlage. Wer das abgeschaltet hatte, behält es dort
+    -- einmalig aus; danach sind die drei Schalter unabhängig.
+    if not db.dieSoundsSplit then
+        if db.soundOnDie == false then
+            for _, key in ipairs({ "soundOnShield", "soundOnLose" }) do
+                if db[key] == nil then db[key] = false end
+            end
+        end
+        db.dieSoundsSplit = true
+    end
+    return db
 end
 
 function S:Get(key)

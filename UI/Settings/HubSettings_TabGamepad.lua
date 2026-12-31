@@ -183,9 +183,9 @@ end
 
 -- ── Controller-Bild (Schritt 6.4) ────────────────────────────
 
---- Bilder (Shared/Gamepad, 1024 × 512) und Lage der Tasten in Bildkoordinaten (Mittelpunkt x, y, Radius).
---- Schulter-/Triggertasten und Stick-Klicks sind in der Frontansicht nicht zu sehen: Flächen im leeren oberen
---- Streifen bzw. auf den Sticks.
+--- Bilder (Shared/Gamepad, 1024 × 512) und Lage der leeren Mulden in Bildkoordinaten (Mittelpunkt x, y, Radius der
+--- Fläche, optional Anteil des Symbols daran). Gemessen an den Bildern, docs/GDD/Gamepad/assets/manifest.json.
+--- Das Steuerkreuz teilt sich eine Mulde: gleicher Mittelpunkt, der Radius gilt für das ganze Kreuz.
 local IMAGE = {
     ps   = "Interface\\AddOns\\ArcadiaNexus\\Shared\\Gamepad\\gamepad_ps.tga",
     xbox = "Interface\\AddOns\\ArcadiaNexus\\Shared\\Gamepad\\gamepad_xbox.tga",
@@ -193,24 +193,39 @@ local IMAGE = {
 local IMG_W, IMG_H, IMG_MAX_W, IMG_TOP = 1024, 512, 640, 4
 HubSettings.PAD_HOTSPOTS = {
     ps = {
-        PADDUP = { 295, 131, 18 }, PADDDOWN = { 295, 207, 18 }, PADDLEFT = { 257, 170, 18 }, PADDRIGHT = { 334, 170, 18 },
-        PAD4 = { 723, 121, 22 }, PAD3 = { 677, 170, 22 }, PAD2 = { 773, 170, 22 }, PAD1 = { 723, 218, 22 },
-        PADLSTICK = { 402, 258, 30 }, PADRSTICK = { 626, 258, 30 },
-        PADSOCIAL = { 350, 97, 14 }, PADFORWARD = { 672, 97, 14 }, PADBACK = { 512, 118, 26 },
-        PADSYSTEM = { 512, 262, 16 }, PAD5 = { 512, 303, 12 },
-        PADLTRIGGER = { 262, 20, 17 }, PADLSHOULDER = { 334, 20, 17 },
-        PADRSHOULDER = { 690, 20, 17 }, PADRTRIGGER = { 762, 20, 17 },
+        PADDUP = { 248.5, 196, 57 }, PADDDOWN = { 248.5, 196, 57 }, PADDLEFT = { 248.5, 196, 57 }, PADDRIGHT = { 248.5, 196, 57 },
+        PAD4 = { 777, 138.5, 30 }, PAD3 = { 718.5, 196, 30 }, PAD2 = { 834.5, 196, 30 }, PAD1 = { 777, 254, 30 },
+        PADLSTICK = { 395.5, 290, 37, 0.85 }, PADRSTICK = { 628.5, 290, 37, 0.85 },
+        PADSOCIAL = { 350, 123, 20 }, PADFORWARD = { 675, 123, 20 }, PADBACK = { 512, 149.5, 32 },
+        PADSYSTEM = { 512, 252, 22 }, PAD5 = { 512.5, 310, 18 },
+        PADLTRIGGER = { 206, 50, 26, 0.88 }, PADLSHOULDER = { 311.5, 50, 26, 0.88 },
+        PADRSHOULDER = { 712.5, 50, 26, 0.88 }, PADRTRIGGER = { 818.5, 50, 26, 0.88 },
     },
     xbox = {
-        PADDUP = { 407, 236, 17 }, PADDDOWN = { 407, 305, 17 }, PADDLEFT = { 372, 270, 17 }, PADDRIGHT = { 441, 270, 17 },
-        PAD4 = { 708, 121, 22 }, PAD3 = { 664, 168, 22 }, PAD2 = { 755, 168, 22 }, PAD1 = { 708, 213, 22 },
-        PADLSTICK = { 316, 168, 30 }, PADRSTICK = { 618, 265, 30 },
-        PADBACK = { 377, 100, 14 }, PADFORWARD = { 644, 100, 14 },
-        PADSYSTEM = { 512, 215, 16 }, PADSOCIAL = { 512, 322, 14 },
-        PADLTRIGGER = { 292, 20, 17 }, PADLSHOULDER = { 364, 20, 17 },
-        PADRSHOULDER = { 660, 20, 17 }, PADRTRIGGER = { 732, 20, 17 },
+        PADDUP = { 388, 287, 57 }, PADDDOWN = { 388, 287, 57 }, PADDLEFT = { 388, 287, 57 }, PADDRIGHT = { 388, 287, 57 },
+        PAD4 = { 775.5, 133, 30 }, PAD3 = { 718.5, 191.5, 30 }, PAD2 = { 834.5, 191.5, 30 }, PAD1 = { 775.5, 249, 30 },
+        PADLSTICK = { 260.5, 191, 37, 0.85 }, PADRSTICK = { 635.5, 289, 37, 0.85 },
+        PADBACK = { 420, 150, 20 }, PADFORWARD = { 603.5, 150, 20 },
+        PADSYSTEM = { 512, 142.5, 30 }, PADSOCIAL = { 512.5, 222.5, 18 },
+        PADLTRIGGER = { 205.5, 51.5, 26, 0.88 }, PADLSHOULDER = { 311, 51, 26, 0.88 },
+        PADRSHOULDER = { 712, 51, 26, 0.88 }, PADRTRIGGER = { 818, 51.5, 26, 0.88 },
     },
 }
+
+--- Arme des Steuerkreuzes: jedes Blizzard-Symbol zeigt das ganze Kreuz mit einem hellen Arm. Das Bild setzt das große
+--- Kreuz aus vier Ausschnitten zusammen. Ein freier Arm kommt aus dem Symbol der Gegenrichtung, dort ist er dunkel.
+local CROSS_SIDE = 0.3   -- Anteil links/rechts bzw. oben/unten neben dem mittleren Balken
+local CROSS_OPPOSITE = { PADDUP = "PADDDOWN", PADDDOWN = "PADDUP", PADDLEFT = "PADDRIGHT", PADDRIGHT = "PADDLEFT" }
+
+--- Ausschnitt eines Arms im Kreuz der Kantenlänge size (ganze Pixel, die Teile grenzen lückenlos aneinander).
+function HubSettings.PadCrossRect(button, size)
+    local near = math.floor(size * CROSS_SIDE + 0.5)
+    local far, mid = size - near, math.floor(size / 2)
+    if button == "PADDUP" then return near, far, 0, mid end
+    if button == "PADDDOWN" then return near, far, mid, size end
+    if button == "PADDLEFT" then return 0, near, near, far end
+    return far, size, near, far
+end
 
 --- Blizzard-Symbole je Controller-Art (ingame geprüft 2026-11-16); Xbox hat keine Stick-Klick-Symbole → PS-Symbol.
 local ATLAS_NAME = {
@@ -255,6 +270,17 @@ local function SetAtlasSafe(tex, atlas)
     return false
 end
 
+--- Ausschnitt (Bildpunkte x0..x1, y0..y1 bei Kantenlänge size) eines Atlas auf eine Textur legen.
+local function SetAtlasPart(tex, atlas, size, x0, x1, y0, y1)
+    local info = atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas)
+    local file = info and (info.file or info.filename)
+    if not file then tex:SetColorTexture(0, 0, 0, 0); return end
+    local l, t = info.leftTexCoord, info.topTexCoord
+    local w, h = info.rightTexCoord - l, info.bottomTexCoord - t
+    tex:SetTexture(file)
+    tex:SetTexCoord(l + w * x0 / size, l + w * x1 / size, t + h * y0 / size, t + h * y1 / size)
+end
+
 --- Aktion, die diese Taste im gewählten Spiel hat (oder nil).
 function HubSettings:_PadActionFor(button)
     local GR = ArcadiaNexus.GameRegistry
@@ -293,14 +319,11 @@ function HubSettings:_OpenPadMenu(owner, button)
     self:_StopPadCapture()
     local entries = self:_PadMenuEntries(button)
     if #entries == 0 then return end
-    local MU = MenuUtil
-    if not (MU and MU.CreateContextMenu) then return end
-    MU.CreateContextMenu(owner, function(_, root)
-        root:CreateTitle(HubSettings.PadButtonName(button))
-        for _, e in ipairs(entries) do
-            root:CreateRadio(e.label, function() return e.checked end, e.select)
-        end
-    end)
+    local menu = { { title = HubSettings.PadButtonName(button) } }
+    for _, e in ipairs(entries) do
+        menu[#menu + 1] = { text = e.label, radio = true, checked = e.checked, onClick = e.select }
+    end
+    ArcadiaNexus.UI.Menu.OpenContext(owner, menu)
 end
 
 --- Fläche für eine Taste (persistentes Skelett, eine je Pad-Taste).
@@ -354,14 +377,27 @@ function HubSettings:_RefreshPadImage()
     end
     for button, spot in pairs(spots) do
         local hs = self:_PadHotspot(button)
-        local size = math.max(math.floor(spot[3] * 2 * scale), 16)
-        hs:ClearAllPoints()
-        hs:SetSize(size, size)
-        hs:SetPoint("CENTER", self._padImage, "TOPLEFT", math.floor(spot[1] * scale), -math.floor(spot[2] * scale))
-        hs._icon:SetSize(size, size)
-        SetAtlasSafe(hs._icon, HubSettings.PadAtlas(button, style))
         local bound = self:_PadActionFor(button) ~= nil
-        hs._icon:SetAlpha(bound and 1 or 0.45)
+        local size = math.max(math.floor(spot[3] * 2 * scale + 0.5), 16)
+        hs:ClearAllPoints()
+        if CROSS_OPPOSITE[button] then
+            local x0, x1, y0, y1 = HubSettings.PadCrossRect(button, size)
+            local left = math.floor(spot[1] * scale - size / 2 + 0.5)
+            local top = math.floor(spot[2] * scale - size / 2 + 0.5)
+            hs:SetSize(x1 - x0, y1 - y0)
+            hs:SetPoint("TOPLEFT", self._padImage, "TOPLEFT", left + x0, -(top + y0))
+            hs._icon:SetSize(x1 - x0, y1 - y0)
+            SetAtlasPart(hs._icon, HubSettings.PadAtlas(bound and button or CROSS_OPPOSITE[button], style),
+                size, x0, x1, y0, y1)
+        else
+            hs:SetSize(size, size)
+            hs:SetPoint("CENTER", self._padImage, "TOPLEFT", math.floor(spot[1] * scale + 0.5),
+                -math.floor(spot[2] * scale + 0.5))
+            local iconSize = math.floor(size * (spot[4] or 1) + 0.5)
+            hs._icon:SetSize(iconSize, iconSize)
+            SetAtlasSafe(hs._icon, HubSettings.PadAtlas(button, style))
+            hs._icon:SetAlpha(bound and 1 or 0.45)
+        end
         hs._bound = bound
         hs:Show()
     end

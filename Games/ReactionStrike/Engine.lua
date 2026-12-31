@@ -23,11 +23,25 @@ local _gameLoop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_RS_LoopFrame")
 
 E._currentDiff   = "normal"
 
--- Sound-IDs (direkte Integer, kein SOUNDKIT-nil-Risiko)
-local SND_SIGNAL  = 888    -- UI_ACHIEVEMENT_TOAST_SPARK
-local SND_STRIKE  = 850    -- IG_MAINMENU_OPTION_CHECKBOX_ON
-local SND_PENALTY = 847    -- INTERFACE_SOUND_LOST_TARGET_UNIT
-local SND_RESULT  = 888    -- UI_ACHIEVEMENT_TOAST_SPARK
+-- Eigene Klänge aus _tools/gen_rs_sounds.py, der Rest aus dem gemeinsamen Satz. Stern und Schädel klingen gleich.
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\ReactionStrike\\assets\\sounds\\",
+    settings = function() return ArcadiaNexus.RS_Settings end,
+    cues = {
+        signal  = { file = "rs_signal",  switch = "soundOnSignal" },
+        strike  = { file = "rs_strike",  switch = "soundOnStrike" },
+        penalty = { shared = "invalid",  switch = "soundOnPenalty" },
+        result  = { shared = "reward",   switch = "soundOnResult" },
+    },
+})
+-- Erst der Treffer, dann das Ergebnis. Ein neuer Versuch und das Verlassen beenden es: Während auf das Signal gewartet
+-- wird, darf nichts anderes klingen.
+local RESULT_DELAY = 0.35
+local soundGuard = ArcadiaNexus.TimerGuard.New()
+local function DropResultSound()
+    soundGuard:Cancel()
+    sounds:Stop("result", 100)
+end
 
 local function GetLogic()    return ArcadiaNexus.RS_Logic    end
 local function GetRenderer() return ArcadiaNexus.RS_Renderer end
@@ -147,13 +161,6 @@ local function BookOpenPending()
     return true
 end
 
-local function PlayRS(key, id)
-    local S = GetSettings()
-    if not S or not S:Get("soundEnabled") then return end
-    if not S:Get(key) then return end
-    PlaySound(id, "Master")
-end
-
 -- ============================================================
 -- LOOP-FRAME (einmal erstellt, nie zerstört)
 -- ============================================================
@@ -267,6 +274,7 @@ function E:_StartWaiting()
     local R     = GetRenderer()
     local open, blocked = InspectPending()
     if blocked or open then return end
+    DropResultSound()
 
     local gs=Logic:NewState(self._currentDiff)
     gs.runId=ArcadiaNexus.LocalResults:NewRun("REACTIONSTRIKE")
@@ -306,7 +314,7 @@ function E:_ShowSignal(gs)
         gs.signalTime=GetTime(); self._deadline=nil
     end
     E.state=signalType
-    PlayRS("soundOnSignal",SND_SIGNAL)
+    sounds:Play("signal")
     return true
 end
 
@@ -396,11 +404,12 @@ function E:RetryResult()
     local R=GetRenderer()
     if gs.reason=="STRIKE" then
         GetSettings():SetLastMs(gs.difficulty,gs.reactionMs)
-        self.state="RESULT"; PlayRS("soundOnStrike",SND_STRIKE); PlayRS("soundOnResult",SND_RESULT)
+        self.state="RESULT"; sounds:Play("strike")
+        soundGuard:After(RESULT_DELAY,function() sounds:Play("result") end)
         if R then R:ShowResult(gs) end
     else
         self:_BeginPenalty(gs,gs.reason,gs.cfg.penaltySec)
-        PlayRS("soundOnPenalty",SND_PENALTY)
+        sounds:Play("penalty")
     end
     return true
 end
@@ -441,6 +450,7 @@ function E:StopGame()
         E._sessionId = nil
     end
     self:_StopLoop()
+    DropResultSound()
     E.state       = "IDLE"
     self._gameState = nil
     self._deadline=nil

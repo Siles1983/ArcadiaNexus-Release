@@ -36,8 +36,9 @@ local function BuildSlidingPuzzleSettingsPanel(parent)
             masterLabel = L.sound_enabled,
             rowSpacing  = 28,
             items = {
-                { key = "soundOnMove", label = L.sound_move },
-                { key = "soundOnWin",  label = L.sound_win  },
+                { key = "soundOnMove",   label = L.sound_move   },
+                { key = "soundOnLoosen", label = L.sound_loosen },
+                { key = "soundOnWin",    label = L.sound_win    },
             },
         },
         visuals = { title=L.box_visuals, items={{key="showNumbers",label=L.show_numbers}} },

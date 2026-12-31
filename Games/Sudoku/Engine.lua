@@ -2,23 +2,24 @@
 local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local E={state="IDLE"}; A.SDK_Engine=E
+-- Alles aus dem gemeinsamen Satz. Löschen gehört wie bisher zum Schalter fürs Setzen.
+local sounds=A.UI.Sounds.New({
+    settings=function() return A.SDK_Settings end,
+    cues={
+        place={shared="place",switch="soundOnPlace"},
+        clear={shared="click",switch="soundOnPlace"},
+        error={shared="invalid",switch="soundOnError"},
+        complete={shared="win",switch="soundOnComplete"},
+    },
+})
+local lastSound
 local function StopFeedbackSound()
-    if E._soundHandle then
-        StopSound(E._soundHandle)
-        E._soundHandle=nil
-    end
+    if lastSound then sounds:Stop(lastSound); lastSound=nil end
 end
+--- Ein neuer Klang beendet den vorigen, auch wenn er selbst stumm ist.
 local function Sound(event)
-    local S=A.SDK_Settings
-    local opt=event=="complete" and "soundOnComplete" or event=="error" and "soundOnError" or "soundOnPlace"
     StopFeedbackSound()
-    if S:Get("soundEnabled") and S:Get(opt) then
-        -- Use the native UI scroll click for both input and clearing. 1116 is
-        -- not a documented UI feedback kit and must not be used here.
-        local click=(SOUNDKIT and SOUNDKIT.U_CHAT_SCROLL_BUTTON) or 1115
-        local played,handle=PlaySound(({place=click,error=847,complete=888,clear=click})[event],"SFX")
-        if played then E._soundHandle=handle end
-    end
+    if sounds:Play(event) then lastSound=event end
 end
 --- Ein gelöstes Rätsel wird nicht mehr gespeichert, sein Slot ist frei (PLAN_REMASTER_9, A1).
 function E:_Snapshot()

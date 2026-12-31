@@ -52,15 +52,19 @@ local function MatchOpts(engine)
     return Logic().MatchOpts(engine)
 end
 
-local function PlayGameSound(event)
-    local S = ArcadiaNexus.AP_Settings
-    if not S or not S:Get("soundEnabled") then return end
-    if event == "flip"     and S:Get("soundOnFlip")     then PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 774, "SFX") end
-    if event == "match"    and S:Get("soundOnMatch")    then PlaySound(SOUNDKIT.UI_ACHIEVEMENT_TOAST_SPARK or 888, "SFX") end
-    if event == "mismatch" and S:Get("soundOnMismatch") then PlaySound(SOUNDKIT.IG_QUEST_ABANDON or 847, "SFX") end
-    if event == "win"      and S:Get("soundOnWin")      then PlaySound(SOUNDKIT.UI_GARRISON_MISSION_COMPLETE or 888, "SFX") end
-    if event == "lose"     and S:Get("soundOnLose")     then PlaySound(SOUNDKIT.IG_QUEST_ABANDON or 847, "SFX") end
-end
+-- Alles aus dem gemeinsamen Satz (UI/Core/Sounds.lua).
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    settings = function() return ArcadiaNexus.AP_Settings end,
+    cues = {
+        flip     = { shared = "flip",    switch = "soundOnFlip" },
+        match    = { shared = "notice",  switch = "soundOnMatch" },
+        mismatch = { shared = "invalid", switch = "soundOnMismatch" },
+        win      = { shared = "win",     switch = "soundOnWin" },
+        lose     = { shared = "lose",    switch = "soundOnLose" },
+    },
+})
+-- Das letzte Paar entscheidet im selben Augenblick: Erst klingt das Paar, dann der Sieg, noch vor dem Ergebnisdialog (0,72 s).
+local WIN_DELAY = 0.4
 
 function E:MaybeScheduleResolve()
     if not self.match or not self.match.isHost then return end
@@ -90,11 +94,11 @@ function E:OnMatchPublic()
     if st then
         local now = st.flippedIdx or {}
         if prevFlip and #prevFlip == 2 and #now == 0 and (st.matchedPairs or 0) == prevPairs then
-            PlayGameSound("mismatch")
+            sounds:Play("mismatch")
         elseif st.matchedPairs and st.matchedPairs > prevPairs then
-            PlayGameSound("match")
+            sounds:Play("match")
         elseif now and #now > (prevFlip and #prevFlip or 0) then
-            PlayGameSound("flip")
+            sounds:Play("flip")
         end
         self._mpFlip = { now[1], now[2] }
         self._mpPairs = st.matchedPairs or 0
@@ -298,7 +302,7 @@ function E:HandleFlip(idx)
     local result = self.activeGame:FlipCard(idx)
     if result ~= "flipped" then return end
 
-    PlayGameSound("flip")
+    sounds:Play("flip")
 
     local Renderer = ArcadiaNexus.AP_Renderer
     if Renderer then Renderer:UpdateBoard() end
@@ -315,14 +319,16 @@ function E:HandleFlip(idx)
             local matchResult = self.activeGame:CheckMatch()
 
             if matchResult == "match" then
-                PlayGameSound("match")
+                sounds:Play("match")
                 self.activeGame:SetBlocked(false)
                 if Renderer then Renderer:UpdateBoard() end
 
                 local board2 = self.activeGame.board
                 if board2.phase == "WON" then
                     self:StopTimer()
-                    PlayGameSound("win")
+                    _timerGuard:After(WIN_DELAY, function()
+                        if ArcadiaNexus.GameSession:IsSession(E, sid) then sounds:Play("win") end
+                    end)
                     if Renderer and Renderer.PlayWinFlourish then
                         Renderer:PlayWinFlourish()
                     end
@@ -339,7 +345,7 @@ function E:HandleFlip(idx)
                     if not ArcadiaNexus.GameSession:IsSession(E, sid) then return end
                     if not self.activeGame then return end
                     self.activeGame:ResetFlipped()
-                    PlayGameSound("mismatch")
+                    sounds:Play("mismatch")
                     self.activeGame:SetBlocked(false)
                     if Renderer then Renderer:UpdateBoard() end
                 end)
@@ -359,7 +365,7 @@ function E:StartTimer()
         if result == "expired" then
             self:StopTimer()
             if self.activeGame then self.activeGame:SetBlocked(true) end
-            PlayGameSound("lose")
+            sounds:Play("lose")
             local Renderer = ArcadiaNexus.AP_Renderer
             if Renderer and Renderer.PlayLoseFlourish then
                 Renderer:PlayLoseFlourish()

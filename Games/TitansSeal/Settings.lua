@@ -13,6 +13,7 @@ local DEFAULTS = {
     soundEnabled  = true,
     soundOnPlace  = true,
     soundOnSubmit = true,
+    soundOnSpin   = true,    -- Öffnungssequenz: der Runenring dreht sich
     soundOnWin    = true,
     soundOnLose   = true,
     reducedMotion = false,
@@ -21,7 +22,16 @@ local DEFAULTS = {
 
 S.MAX_SLOTS = 1
 
-local function GetDB() return P:GetGameSettings(DB_KEY) end
+local function GetDB()
+    local db = P:GetGameSettings(DB_KEY)
+    -- Bis 1.3.1 galt „Sieg (Tor öffnet)“ auch für den Runenring. Wer das abgeschaltet hatte, behält es dort einmalig aus;
+    -- danach sind beide Schalter unabhängig.
+    if not db.winSoundsSplit then
+        if db.soundOnWin == false and db.soundOnSpin == nil then db.soundOnSpin = false end
+        db.winSoundsSplit = true
+    end
+    return db
+end
 
 function S:Get(key)
     local v = GetDB()[key]

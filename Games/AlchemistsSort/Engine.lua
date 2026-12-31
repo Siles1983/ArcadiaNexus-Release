@@ -14,12 +14,16 @@ local function UI(method,...)
     if not ok and GH_LogError then GH_LogError("AlchemistsSort",method..": "..tostring(err)) end
     return ok
 end
-local function Sound(key,name)
-    local S=A.ALS_Settings
-    if S:Get("soundEnabled") and S:Get(key) then
-        pcall(PlaySoundFile,"Interface\\AddOns\\ArcadiaNexus\\Games\\AlchemistsSort\\Assets\\sounds\\"..name..".ogg","SFX")
-    end
-end
+-- Eigene Klänge aus _tools/gen_als_sounds.py. Gießen und Korken spielt der Renderer passend zur Bewegung.
+local sounds=A.UI.Sounds.New({
+    dir="Games\\AlchemistsSort\\Assets\\sounds\\", settings=function() return A.ALS_Settings end,
+    cues={
+        pour={file={"als_pour1","als_pour2","als_pour3"},switch="soundOnPour"}, cork={file="als_cork",switch="soundOnCork"},
+        win={shared="win",switch="soundOnWin"}, invalid={shared="invalid",switch="soundOnInvalid"},
+    },
+})
+E.sounds=sounds
+local WIN_DELAY=0.95    -- s nach dem letzten Zug: Der Korken sitzt nach 0,75 s, der Dialog kommt nach 1,5 s
 function E:_SetState(state) self.state=state; UI("OnStateChanged",state); UI("UpdateHUD") end
 function E:_InvalidateTimers()
     guard:Cancel(); loop:Stop()
@@ -135,11 +139,7 @@ function E:OnTubeClicked(idx)
     if src==idx then self:ClearSelection(); return true end
     local valid,count=L:CanMove(self._tubes,src,idx)
     if not valid then
-        local S=A.ALS_Settings
-        if S:Get("soundEnabled") and S:Get("soundOnInvalid") and C_Sound and C_Sound.PlaySound then
-            pcall(C_Sound.PlaySound,SOUNDKIT and SOUNDKIT.UI_MINIMAP_PING or 1,"Master")
-        end
-        UI("ShakeTube",idx)
+        sounds:Play("invalid"); UI("ShakeTube",idx)
         self._selected=#self._tubes[idx]>0 and idx or nil
         self:_SetState(self._selected and "SELECTED" or "PLAYING"); UI("SetSelected",self._selected); return false
     end
@@ -206,7 +206,10 @@ function E:_OnWin(deferDisplay)
         runId=self._runId,slot=self._slot,level=self._level,ruleVersion=2,ratingVersion=1,puzzleId=self._puzzle.puzzleId,
         minimum=L:Copy(self._puzzle.minimum),finalTubes=L:DeepCopy(self._tubes),aidClass=L:AidClass(stats),stats=stats}
     S:QueueResult(self._result); self._streakCounted=false; self:_EndSession()
-    local done=self:RetryResult(deferDisplay); if done then Sound("soundOnWin","win") end
+    local done=self:RetryResult(deferDisplay)
+    if done then
+        if deferDisplay then guard:After(WIN_DELAY,function() sounds:Play("win") end) else sounds:Play("win") end
+    end
     return done
 end
 function E:ResetLevel()

@@ -11,6 +11,7 @@ S.MAX_SLOTS = 3
 
 S.Defaults = {
     difficulty        = "easy",
+    soundEnabled      = true,
     soundOnShoot      = true,
     soundOnAlienShoot = true,
     soundOnAlienDeath = true,

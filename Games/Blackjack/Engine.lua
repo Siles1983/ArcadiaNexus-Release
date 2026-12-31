@@ -6,11 +6,15 @@ local guard=A.TimerGuard.New(); E._timerGuard=guard
 local function Render(method,...)
     local R=A.BJ_Renderer; if R and R[method] then R[method](R,...) end
 end
-local function Sound(key)
-    local S=A.BJ_Settings
-    local options={deal="soundOnDeal",flip="soundOnFlip",win="soundOnWin",lose="soundOnLose",bust="soundOnBust",chip="soundOnChip"}
-    if S:Get("soundEnabled") and S:Get(options[key]) then PlaySound(({deal=774,flip=774,win=888,lose=847,bust=846,chip=774})[key],"SFX") end
-end
+-- Eigener Klang aus _tools/gen_bj_sounds.py, der Rest aus dem gemeinsamen Satz. Das Ergebnis kommt ohnehin einen
+-- Schritt (0,35 s) nach der letzten Karte.
+local sounds=A.UI.Sounds.New({
+    dir="Games\\Blackjack\\assets\\sounds\\", settings=function() return A.BJ_Settings end,
+    cues={
+        deal={shared="card",switch="soundOnDeal"}, flip={shared="flip",switch="soundOnFlip"}, chip={shared="chip",switch="soundOnChip"},
+        bust={file="bj_bust",switch="soundOnBust"}, win={shared="win",switch="soundOnWin"}, lose={shared="lose",switch="soundOnLose"},
+    },
+})
 function E:_Snapshot()
     if not self.gameState then return true end
     if self.gameState.phase=="GAMEOVER" then A.BJ_Settings:FreeSlot(self.activeSlot,self.gameState.runId); return true end
@@ -96,7 +100,7 @@ function E:RestartTable()
 end
 function E:SetBet(amount)
     if not self.gameState or not A.BJ_Logic:SetBet(self.gameState,amount) then return false end
-    self:_Snapshot(); Sound("chip"); Render("UpdateBetDisplay",self.gameState); Render("UpdateActionButtons",self.gameState); return true
+    self:_Snapshot(); sounds:Play("chip"); Render("UpdateBetDisplay",self.gameState); Render("UpdateActionButtons",self.gameState); return true
 end
 function E:RemoveLastBetOfColor(_,amount) return self:SetBet(-amount) end
 function E:StartRound()
@@ -105,7 +109,7 @@ function E:StartRound()
 end
 function E:_ContinueDeal()
     self:_Schedule(0.3,function()
-        A.BJ_Logic:DealStep(E.gameState); Sound("deal"); E:_Refresh()
+        A.BJ_Logic:DealStep(E.gameState); sounds:Play("deal"); E:_Refresh()
         if E.state=="DEALING" then E:_ContinueDeal() else E:_AfterPeek() end
     end)
 end
@@ -126,7 +130,7 @@ function E:_Action(method,key)
     local hand=self.gameState and self.gameState.activeHand
     if not self:CanAction(key) or not A.BJ_Logic[method](A.BJ_Logic,self.gameState) then return false end
     self._busy=true; self:_Refresh()
-    if self.gameState.handStates[hand]=="bust" then Sound("bust") elseif key~="stand" then Sound("deal") end
+    if self.gameState.handStates[hand]=="bust" then sounds:Play("bust") elseif key~="stand" then sounds:Play("deal") end
     self:_Schedule(0.15,function()
         E._busy=false; E:_Refresh()
         if E.state=="DEALER_TURN" then E:_ContinueDealer() end
@@ -139,7 +143,7 @@ function E:PlayerDouble() return self:_Action("PlayerDouble","double") end
 function E:PlayerSplit() return self:_Action("PlayerSplit","split") end
 function E:PlayerInsurance()
     if not self:CanAction("insurance") or not A.BJ_Logic:PlayerInsurance(self.gameState) then return false end
-    Sound("chip"); Render("HideInsurancePrompt"); self:_AfterPeek(); return true
+    sounds:Play("chip"); Render("HideInsurancePrompt"); self:_AfterPeek(); return true
 end
 function E:DeclineInsurance()
     if self._busy or not self.gameState or not A.BJ_Logic:DeclineInsurance(self.gameState) then return false end
@@ -149,7 +153,7 @@ function E:_ContinueDealer()
     self:_Schedule(0.35,function()
         local covered=not E.gameState.dealerRevealed
         local draw=A.BJ_Logic:DealerStep(E.gameState); E:_Refresh()
-        if draw then Sound(covered and "flip" or "deal"); E:_ContinueDealer()
+        if draw then sounds:Play(covered and "flip" or "deal"); E:_ContinueDealer()
         else A.BJ_Logic:SettleRound(E.gameState); E:_Refresh(); E:RetryResult() end
     end)
 end
@@ -166,7 +170,7 @@ function E:RetryResult()
     gs.resultPending=nil; self._lastResult=data
     gs.phase=gs.chips2<50 and "GAMEOVER" or "ROUND_RESULT"
     self:_Refresh()
-    if not data.localReplay and data.result~="DRAW" then Sound(data.result=="WIN" and "win" or "lose") end
+    if not data.localReplay and data.result~="DRAW" then sounds:Play(data.result=="WIN" and "win" or "lose") end
     if gs.phase=="GAMEOVER" then Render("ShowGameOver",gs) else Render("ShowRoundResult",gs,gs.results) end
     return true
 end

@@ -5,8 +5,9 @@
     PLAN_SETTINGSPANEL Schritt 3 (Abschnitt 3.1): eine Spalte wie die WoW-Einstellungen.
         Erfolgsmeldung:  anzeigen (showToast) · Position [Verschieben] [Vorschau] (toastAnchor)
         Spiel des Tages: Infozeile „Heute: …“ · Box anzeigen (showGotd) · Position [Verschieben] (gotdAnchor)
+        Klänge:          bei Einblendungen (soundToast) · beim Levelaufstieg (soundLevelUp), je mit [Anhören]
         Arcadia-Postfach: an/aus · Schalter je Absender (MailManager), nur solange UI.MailVisible()
-    „Standard“ (E-SP4): beide Schalter und beide Positionen. Die einzelnen Zurücksetzen-Knöpfe entfallen.
+    „Standard“ (E-SP4): alle Schalter und beide Positionen. Die einzelnen Zurücksetzen-Knöpfe entfallen.
     Enthält außerdem die Anker zum Verschieben (bis 1.2.9 in HubSettings_TabGeneral.lua).
 
     Abhängigkeiten: HubSettings_Core.lua, HubSettings_Kit.lua
@@ -28,6 +29,11 @@ local function ApplyShowToast(val)
     local TM = ArcadiaNexus.ToastManager
     if not val and TM and TM.ClearAll then TM:ClearAll() end
 end
+
+local SOUND_ROWS = { -- Schalter in ClientSettingsStore, Text, Vorgabe, Klang für „Anhören“
+    { "soundToast",   "hubsettings_sound_toast", "Klang bei Einblendungen", "achievement" },
+    { "soundLevelUp", "hubsettings_sound_level", "Klang beim Levelaufstieg", "levelUp" },
+}
 
 local function ApplyShowGotd(val)
     CS.SetFlag("showGotd", val)
@@ -97,6 +103,20 @@ function HubSettings:_BuildTabNotices(parent)
     self._gotdAnchorBtn    = gotdAnchorBtn
     self._gotdAnchorBtnLbl = gotdAnchorBtn
 
+    -- ── Klänge ────────────────────────────────────────────────
+    page:Section("hubsettings_sound_section", "Klänge")
+    self._soundCBs, self._soundBtns = {}, {}
+    for _, row in ipairs(SOUND_ROWS) do
+        local flag, key, text, cue = row[1], row[2], row[3], row[4]
+        local cb = Kit.Checkbox(parent, key, text, key .. "_tt")
+        cb:SetChecked(CS.GetFlag(flag, true))
+        cb:SetScript("OnClick", function(box) CS.SetFlag(flag, box:GetChecked() and true or false) end)
+        local listenBtn = Kit.Button(parent, "hubsettings_sound_listen", "Anhören", nil, nil, "hubsettings_sound_listen_tt")
+        listenBtn:SetScript("OnClick", function() UI.Sounds.Hub:Preview(cue) end)
+        page:Row(key, text, key .. "_tt", cb, listenBtn)
+        self._soundCBs[flag], self._soundBtns[flag] = cb, listenBtn
+    end
+
     self:_BuildMailSection(parent)
     self:_FinishNotices(560) -- vorläufige Breite; refreshLayout setzt die echte
 end
@@ -104,7 +124,7 @@ end
 -- ============================================================
 -- ARCADIA-POSTFACH
 -- ============================================================
--- Eigene kleine Seite unter der übrigen: Bis zur Freigabe ist sie nur bei sichtbarem Postfach da.
+-- Eigene kleine Seite unter der übrigen, nur bei sichtbarem Postfach (UI.MailVisible).
 
 local MAIL_COLS, MAIL_ROW_H, MAIL_AVATAR = 3, 46, 38
 
@@ -192,7 +212,7 @@ function HubSettings:_PreviewToast()
     end
 end
 
---- „Standard“ (E-SP4): beide Einblendungen an, beide Positionen auf den Standard.
+--- „Standard“ (E-SP4): Einblendungen und ihre Klänge an, beide Positionen auf den Standard.
 function HubSettings:_DefaultsNotices()
     if self._anchorActive then self:_HideAnchor() end
     if self._gotdAnchorActive then self:_HideGotdAnchor() end
@@ -200,6 +220,7 @@ function HubSettings:_DefaultsNotices()
     CS.ResetAnchor("toastAnchor")
     local TM = ArcadiaNexus.ToastManager
     if TM and TM.UpdateAnchor then TM:UpdateAnchor() end
+    for _, row in ipairs(SOUND_ROWS) do CS.SetFlag(row[1], true) end
     ApplyShowGotd(true)
     CS.ResetAnchor("gotdAnchor")
     UI.PlaceGotdBadge()

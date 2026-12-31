@@ -5,13 +5,25 @@ local E={state="IDLE"}; A.SOL_Engine=E
 local auto=A.TimerGuard.New(); E._autoGuard=auto
 local clock=A.GameLoop.Create("ArcadiaNexus_SOL_Clock")
 local function Render(method,...) local R=A.SOL_Renderer; if R and R[method] then R[method](R,...) end end
+-- Eigene Klänge aus _tools/gen_sol_sounds.py, der Rest aus dem gemeinsamen Satz.
+local sounds=A.UI.Sounds.New({
+    dir="Games\\Solitaire\\assets\\sounds\\", settings=function() return A.SOL_Settings end,
+    cues={
+        deal={shared="card",switch="soundOnDeal"}, place={file="sol_place",switch="soundOnPlace"},
+        foundation={file={"sol_found1","sol_found2","sol_found3","sol_found4","sol_found5","sol_found6","sol_found7",
+            "sol_found8","sol_found9","sol_found10","sol_found11"},switch="soundOnFnd"},
+        invalid={shared="invalid",switch="soundOnInval"}, win={shared="win",switch="soundOnWin"}, undo={file="sol_undo",switch="soundOnUndo"},
+    },
+})
+local FOUND_NOTES,CARDS=11,52
+local WIN_DELAY=.35         -- s nach der letzten Karte: Erst ihr Ton, dann der Sieg; der Dialog kommt nach 0,6 s
 function E:_PlaySound(key)
-    local S=A.SOL_Settings
-    local keys={deal="soundOnDeal",place="soundOnPlace",foundation="soundOnFnd",invalid="soundOnInval",win="soundOnWin",undo="soundOnUndo"}
-    local names={deal="select_card",place="select_card",foundation="select_card",invalid="missmatch",win="win",undo="undo"}
-    if S:Get("soundEnabled") and S:Get(keys[key]) and names[key] then
-        PlaySoundFile("Interface\\AddOns\\ArcadiaNexus\\Games\\Solitaire\\Assets\\sounds\\"..names[key]..".ogg","SFX")
+    local nth
+    if key=="foundation" then      -- die Tonleiter steigt mit der Zahl der abgelegten Karten
+        local count=0; for _,pile in pairs(self.gameState.foundation) do count=count+#pile end
+        nth=math.ceil(count*FOUND_NOTES/CARDS)
     end
+    sounds:Play(key,nth)
 end
 function E:_AccumulateTime()
     local gs=self.gameState; if not gs or not self._timeAnchor then return end
@@ -145,7 +157,9 @@ function E:OnAutoComplete()
         if not cards or cards[1].rank~=move.rank or cards[1].suit~=move.suit or not A.SOL_Logic:TryMove(gs,move.src,move.dst) then
             E._autoRunning=false; gs.phase="PLAYING"; E:_Refresh(); return
         end
-        idx=idx+1; E:_AccumulateTime(); E:_PlaySound("foundation")
+        -- Alle 0,08 s ein Ton wäre ein Rattern: Es klingt jede zweite Karte, die letzte immer.
+        if (#queue-idx)%2==0 then E:_PlaySound("foundation") end
+        idx=idx+1; E:_AccumulateTime()
         if A.SOL_Logic:IsWin(gs) then E:_Finish("WIN"); return end
         E:_Refresh(); auto:After(0.08,Step)
     end
@@ -173,7 +187,7 @@ function E:RetryResult()
     A.SOL_Settings:BookFinished(self.activeSlot,data)
     if not data.processed then self:_Snapshot(); Render("ShowResultPending",gs); return false end
     self._lastResult=data; gs.phase=gs.result; self:_Refresh()
-    if not data.localReplay and gs.result=="WIN" then self:_PlaySound("win") end
+    if not data.localReplay and gs.result=="WIN" then auto:After(WIN_DELAY,function() E:_PlaySound("win") end) end
     Render("ShowResult",gs.result,gs.score); return true
 end
 function E:SaveAndPause()

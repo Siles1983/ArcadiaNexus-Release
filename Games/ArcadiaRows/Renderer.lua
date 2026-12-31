@@ -32,11 +32,6 @@ local CFG = {
     dd_w         = 120,
     btn_w        = 144,
     btn_h        = 32,
-    sound_win    = 888,
-    sound_draw   = 8959,
-    sound_loss   = 847,
-    sound_drop   = 856,
-    sound_pop    = 863,
     drop_bounce    = 0.14,
     drop_bounce_px = 8,
     flap_w       = 60,
@@ -215,25 +210,17 @@ Renderer._animating     = false
 Renderer._chromeBusy    = false
 Renderer._suppressHover = false
 
-local function PlayGameSound(result)
-    local S = ArcadiaNexus.AR_Settings
-    if not S or not S:Get("soundEnabled") then return end
-    if result == "WIN"  and S:Get("soundOnWin")  then PlaySound(CFG.sound_win,  "SFX") end
-    if result == "DRAW" and S:Get("soundOnDraw") then PlaySound(CFG.sound_draw, "SFX") end
-    if result == "LOSS" and S:Get("soundOnLoss") then PlaySound(CFG.sound_loss, "SFX") end
-end
-
-local function PlayDropSound()
-    local S = ArcadiaNexus.AR_Settings
-    if not S or not S:Get("soundEnabled") or not S:Get("soundOnDrop") then return end
-    PlaySound(CFG.sound_drop, "SFX")
-end
-
-local function PlayPopSound()
-    local S = ArcadiaNexus.AR_Settings
-    if not S or not S:Get("soundEnabled") or not S:Get("soundOnPop") then return end
-    PlaySound(CFG.sound_pop or 863, "SFX")
-end
+-- Alles aus dem gemeinsamen Satz; Ergebnisse heißen wie in der Partie.
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    settings = function() return ArcadiaNexus.AR_Settings end,
+    cues = {
+        drop = { shared = "place", switch = "soundOnDrop" },
+        pop  = { shared = "chip",  switch = "soundOnPop" },
+        WIN  = { shared = "win",   switch = "soundOnWin" },
+        DRAW = { shared = "draw",  switch = "soundOnDraw" },
+        LOSS = { shared = "lose",  switch = "soundOnLoss" },
+    },
+})
 
 local function InstantDrops()
     local S = ArcadiaNexus.AR_Settings
@@ -1456,7 +1443,7 @@ function Renderer:StartPopSlide(board)
 
     self:PaintDiscs(board)
     self:RefreshChrome()
-    PlayPopSound()
+    sounds:Play("pop")
 
     local dur = CFG.pop_slide or 0.22
     local t = 0
@@ -1553,7 +1540,7 @@ function Renderer:StartDrop(board)
         else
             if not impact then
                 impact = true
-                PlayDropSound()
+                sounds:Play("drop")
                 Renderer:_PlaySpark(move.col, move.row)
             end
             local b = (t - fallDur) / bounceDur
@@ -1713,7 +1700,8 @@ function Renderer:ShowGameOver(result)
 
     self:UpdateStartButton()
     self:_RefreshSeg3()
-    PlayGameSound(result)
+    -- Die Engine wartet nach der letzten Münze (OnDropSettled). Ein Match läuft auch hinter geschlossenem Fenster weiter, dort still.
+    if self.frame:IsVisible() then sounds:Play(result) end
 end
 
 function Renderer:ClearWinningLine()

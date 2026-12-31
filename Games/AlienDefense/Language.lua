@@ -106,6 +106,7 @@ ArcadiaNexus.RegisterLocale("ALIENDEFENSE", "deDE", {
     shop_DOME_tip          = "Taste S: schützt die Kanone 2,5 Sekunden und fängt Geschosse ab. Lädt 20 Sekunden, braucht das Kraftwerk.",
 
     -- Einstellungen
+    sound_enabled          = "Sound aktiviert",
     sound_shoot            = "Schuss",
     sound_alienshoot       = "Alien-Schuss",
     sound_aliendeath       = "Alien besiegt",
@@ -238,6 +239,7 @@ ArcadiaNexus.RegisterLocale("ALIENDEFENSE", "enUS", {
     shop_DOME_tip          = "S key: protects the cannon for 2.5 seconds and catches shots. Recharges in 20 seconds, needs the power plant.",
 
     -- Einstellungen
+    sound_enabled          = "Sound enabled",
     sound_shoot            = "Shot Fired",
     sound_alienshoot       = "Alien Shot",
     sound_aliendeath       = "Alien Killed",

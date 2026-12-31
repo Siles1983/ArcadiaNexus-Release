@@ -43,7 +43,7 @@ local function Apply(r, action, seat)
     if team ~= r.humanTeam and spy and action.kind == "CLUE" then r.attempts = 0 end
     if team ~= r.humanTeam and not spy and action.kind == "GUESS" then r.attempts = r.attempts + 1 end
     r.job, r.delay, r.notice = nil, 0.8, nil
-    if A.SI7_Settings:Get("soundEnabled") then PlaySound(action.kind == "GUESS" and 847 or 857) end
+    E:HearState(r, r.pub, r.humanTeam)
     if L.IsFinished(r.pub) then
         -- Session bleibt bis zum tatsächlichen Verlassen gültig, damit der
         -- Ergebnisdialog über den vorhandenen StopGame-Pfad aufgeräumt wird.
@@ -139,6 +139,7 @@ function E:StartGame(config)
     run = { id=nextRunId, pub=pub, key=table.concat(colors), locale=locale, profile=profile, view=view,
         sid=self._sessionId, delay=0.8, attempts=0, humanTeam=humanTeam, role=role, seat=humanSeat }
     local r = run
+    self:HearState(r, pub, humanTeam)
     loop = loop or A.GameLoop.Create("ArcadiaNexus_SI7_SoloLoop")
     loop:Start(function(dt) Tick(r, dt) end, { stateCheck=function()
         return run == r and E.state == "PLAYING" and A.GameSession:IsSession(E, r.sid)

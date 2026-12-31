@@ -5,14 +5,16 @@ A.AC_Engine={state="IDLE",activeGame=nil,_sessionId=nil}
 local E=A.AC_Engine
 local ID="AZEROTHCONQUEST"
 local timer=A.TimerGuard.New()
-local SND_BASE="Interface\\AddOns\\ArcadiaNexus\\Games\\AzerothConquest\\assets\\sounds\\"
-local function sound(event)
-    local S=A.AC_Settings
-    if not S:Get("soundEnabled") or not S:Get("soundOn"..(event=="WIN" and "Win" or event=="LOSS" and "Loss" or event=="HIT" and "Hit" or event=="MISS" and "Miss" or "Sunk")) then return end
-    if event=="WIN" then PlaySound(888,"SFX")
-    elseif event=="LOSS" then PlaySound(847,"SFX")
-    else PlaySoundFile(SND_BASE..(event=="HIT" and "hit.ogg" or event=="MISS" and "miss.ogg" or "sink.ogg"),"SFX") end
-end
+-- Eigene Klänge aus _tools/gen_ac_sounds.py; Namen wie die Ergebnisse von Schuss und Partie.
+local sounds=A.UI.Sounds.New({
+    dir="Games\\AzerothConquest\\assets\\sounds\\", settings=function() return A.AC_Settings end,
+    cues={
+        HIT={file="ac_hit",switch="soundOnHit"}, MISS={file="ac_miss",switch="soundOnMiss"}, SUNK={file="ac_sunk",switch="soundOnSunk"},
+        WIN={shared="win",switch="soundOnWin"}, LOSS={shared="lose",switch="soundOnLoss"},
+    },
+})
+local RESULT_DELAY=.55      -- s nach dem letzten Schuss: Erst die Versenkung, dann Sieg oder Niederlage; der Dialog kommt nach 1,2 s
+local function sound(event) sounds:Play(event) end
 function E:IsConfigLocked() return self.activeGame~=nil and self.state~="IDLE" and self.state~="GAMEOVER" end
 function E:_FreezeAnswer()
     local g=self.activeGame
@@ -149,7 +151,7 @@ function E:_Finish(g)
     if data.processed then A.AC_Settings:ClearPending(g.runId) end
     if self.activeGame~=g then return end
     sound((g.result=="WIN" and g.lastShot or g.lastAiShot).result)
-    sound(g.result)
+    timer:After(RESULT_DELAY,function() if self.activeGame==g then sound(g.result) end end)
     A.Engine:Emit("AC_SHOT_FIRED",g:GetBoardState())
     if self.activeGame==g then A.Engine:Emit("AC_GAME_OVER",A.AC_Logic:Copy(data)) end
 end

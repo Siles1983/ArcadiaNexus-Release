@@ -2,8 +2,8 @@ local ArcadiaNexus = _G.ArcadiaNexus
 local A = _G.ArcadiaNexus
 A.GWX_Settings = {}
 local S = A.GWX_Settings
-local defaults = { soundEnabled = true, gallywixEnabled = false }
-local soundKeys={"soundWheel","soundWheelStop","soundHit","soundMiss","soundVowel",
+local defaults = { soundEnabled = true, gallywixEnabled = false, reducedMotion = false }
+local soundKeys={"soundStart","soundTurn","soundDraw","soundWheel","soundWheelStop","soundHit","soundMiss","soundVowel",
     "soundBankrupt","soundSkip","soundExtra","soundRound","soundWin","soundLose","soundGallywix"}
 for _,key in ipairs(soundKeys) do defaults[key]=true end
 function S:Get(key)

@@ -617,7 +617,7 @@ function R:SetDoor(open)
     local cell, n = open and 2 or 1, CFG.door_cells
     self._door:SetTexCoord((cell - 1) / n, cell / n, 0, 1)
     if self._doorOpen ~= nil and self._doorOpen ~= open and not self._quiet then
-        Engine():PlayCue(open and "DoorOpen" or "DoorClose")
+        Engine():PlayCue(open and "doorOpen" or "doorClose")
     end
     self._doorOpen = open
 end

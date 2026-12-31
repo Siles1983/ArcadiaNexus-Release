@@ -28,6 +28,8 @@
     „Aufnehmen/Ablegen“ (6.6.5) ist damit der vorhandene Klick-Weg der Spiele (Klick wählt, zweiter Klick legt ab).
     Dialoge können _padStart (Startelement), _padBack (Kreis) und _padRClick (Viereck) setzen.
     _padScroll(delta) (hoch = 1, runter = -1) scrollt Text, wenn in dieser Richtung kein Element mehr liegt.
+    _padRead(richtung, element) → true: Der Dialog hat selbst gescrollt (langer Text unter dem gewählten Element); die Wahl
+    bleibt, auch wenn das Element dabei aus dem Bild rutscht.
     Verschwindet das gewählte Element, wählt der Rahmen das bevorzugte Element, sonst das Element nächst der letzten
     Position. Richtungswahl bevorzugt Elemente im „Strahl“ (quer überlappend), siehe GF.Nearest.
     Spielebibliothek Schritt 6 (docs/rebuild/PLAN_SPIELEBIBLIOTHEK.md, B-17): Liegt das gewählte Element in einem
@@ -463,8 +465,13 @@ function GF:Command(cmd)
         return
     end
     if cmd == "UP" or cmd == "DOWN" or cmd == "LEFT" or cmd == "RIGHT" then
-        local nxt = self._current and GF.Nearest(list, self._current, cmd)
         local root = self:Root()
+        if root and root._padRead and root._padRead(cmd, self._current) then
+            local s = self._scroll
+            if s then s.at = s.sf:GetVerticalScroll() or 0 end -- gewollt gescrollt, nicht „weggescrollt“
+            return
+        end
+        local nxt = self._current and GF.Nearest(list, self._current, cmd)
         if nxt then
             self._current = nxt
         elseif root and root._padScroll and (cmd == "UP" or cmd == "DOWN") then
@@ -518,6 +525,22 @@ end
 --- Rahmen gezielt auf ein Element setzen (z. B. zurück aufs Eingabefeld nach der Bildschirmtastatur).
 function GF:SetCurrent(f)
     self._current = f
+    self:_Place()
+end
+
+--- Baut fn den Inhalt von area neu auf (Zeilen aus einem Pool), bleibt der Rahmen an seiner Stelle statt an der Zeile:
+--- Der Pool vergibt sie danach irgendwohin.
+function GF:KeepPlace(area, fn)
+    local t = self._current
+    if not (self._active and self._shown and t and GF.Within(t, area)) then return fn() end
+    local x, y = Center(t)
+    self:_SetHover(nil)
+    fn()
+    if x then
+        local near = {}
+        for _, f in ipairs(self:Collect()) do if GF.Within(f, area) then near[#near + 1] = f end end
+        self._current = Closest(near, x, y) or t
+    end
     self:_Place()
 end
 

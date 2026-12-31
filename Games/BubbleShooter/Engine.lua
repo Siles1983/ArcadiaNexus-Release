@@ -23,11 +23,9 @@ local _gameLoop   = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_BS_LoopFrame")
 local _timerGuard = ArcadiaNexus.TimerGuard.New()
 E._timerGuard = _timerGuard
 
-local function PlayBS(event)
-    local Sound = ArcadiaNexus.BS_Sound
-    if Sound and Sound.Play then
-        Sound.Play(event)
-    end
+local function Sound(method, ...)
+    local BS = ArcadiaNexus.BS_Sound
+    if BS then BS[method](...) end
 end
 
 --- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
@@ -114,11 +112,11 @@ function E:_PresentTerminal(gs)
     gs.presented=true
     local isNew=gs.resultPayload and gs.resultPayload.newHighscore==true
     if gs.terminal=="WIN" then
-        PlayBS("win")
+        Sound("Result", "win")
         if gs.mode=="shot" and gs.levelIndex<100 then
             self.state="LEVELWIN"; self:_Notify("ShowLevelWin",gs,isNew); return
         end
-    else PlayBS("lose") end
+    else Sound("Result", "lose") end
     self.state="GAMEOVER"
     if self._sessionId then ArcadiaNexus.Lifecycle:EndGame(GAME_ID,self._sessionId); self._sessionId=nil end
     self:_Notify(gs.terminal=="WIN" and (gs.mode=="shot" and "ShowFinalWin" or "ShowArcadeWin") or "ShowLoss",gs,isNew)
@@ -167,14 +165,14 @@ function E:_BeginResolve(landEvent)
     end
     local popN = #(result.destroyed or {}) + #(result.popped or {})
     if popN > 0 then
-        PlayBS("pop")
         steps[#steps + 1] = { delay = 0.02, fn = function()
+            Sound("Pop", popN)
             self:_Notify("OnPopped", gs, result)
         end }
     end
     if #(result.dropped or {}) > 0 then
-        PlayBS("drop")
         steps[#steps + 1] = { delay = 0.22 + math.min(8, popN) * 0.045, fn = function()
+            Sound("Step", "drop")
             self:_Notify("OnDropped", gs, result)
         end }
     end
@@ -184,14 +182,14 @@ function E:_BeginResolve(landEvent)
         end }
     end
     if result.powerGranted then
-        PlayBS("power")
         steps[#steps + 1] = { delay = 0.05, fn = function()
+            Sound("Step", "power")
             self:_Notify("OnPowerGranted", gs, result.powerGranted)
         end }
     end
     if result.overchargeStarted then
-        PlayBS("overcharge")
         steps[#steps + 1] = { delay = 0.02, fn = function()
+            Sound("Step", "overcharge")
             self:_Notify("OnOvercharge", gs)
         end }
     end
@@ -256,7 +254,7 @@ function E:_Tick(_)
     if self.state == "FLYING" then
         local ev = Logic:TickShot(gs, dt)
         if ev == "bounce" or ev == "bounce_landed" then
-            PlayBS("bounce")
+            Sound("Play", "bounce")
             self:_Notify("OnWallBounce", gs)
         end
         self:_Notify("OnShotMoved", gs)
@@ -343,6 +341,7 @@ function E:StartGame(config)
     end
     self.activeSlot = slot
     _timerGuard:Cancel()
+    Sound("Cancel")
     _gameLoop:Stop()
     E._sessionId = sid
     gs.runId=gs.runId or ArcadiaNexus.LocalResults:NewRun(GAME_ID)
@@ -353,7 +352,7 @@ function E:StartGame(config)
     self.state = gs.shot and gs.shot.active and "FLYING" or "AIMING"
     self._clock=GetTime()
     self:_SaveShotProgress()
-    PlayBS("start")
+    Sound("Play", "start")
     self:_Notify("OnGameStarted", gs)
     self:_StartLoop()
 end
@@ -410,8 +409,7 @@ function E:OpenCampaignMap(slot, focusLevel)
         if self.gameState~=previous then return end
     end
     self:_StopLoop()
-    local Sound = ArcadiaNexus.BS_Sound
-    if Sound and Sound.Stop then Sound.Stop() end -- G-21
+    Sound("Stop") -- G-21
     if E._sessionId then
         ArcadiaNexus.Lifecycle:EndGame(GAME_ID, E._sessionId)
         E._sessionId = nil
@@ -462,7 +460,7 @@ function E:Fire()
     local angle = (R and R.GetAimAngle and R:GetAimAngle()) or (-math.pi / 2)
     gs.aimAngle=angle
     if not Logic:Fire(gs, angle, gs.pendingPower) then return end
-    PlayBS("shoot")
+    Sound("Play", "shoot")
     self.state = "FLYING"
     self:_SaveShotProgress()
     self:_Notify("OnShotFired", gs)
@@ -503,8 +501,7 @@ function E:SaveAndPause(reason)
     self.state = "IDLE"
     self.gameState = nil
     -- Laufende Sounds wie in StopGame beenden (PLAN_AUDIT_2026-11-22, G-21).
-    local Sound = ArcadiaNexus.BS_Sound
-    if Sound and Sound.Stop then Sound.Stop() end
+    Sound("Stop")
     self:_Notify("EnterIdleState")
 end
 
@@ -524,8 +521,7 @@ function E:StopGame()
     self:_StopLoop()
     self.state = "IDLE"
     self.gameState = nil
-    local Sound = ArcadiaNexus.BS_Sound
-    if Sound and Sound.Stop then Sound.Stop() end
+    Sound("Stop")
     self:_Notify("EnterIdleState")
     if ended and ended.reason=="exit" and ended.resultPayload then self:_Notify("ShowLoss",ended,false) end
 end

@@ -5,8 +5,14 @@ local R = A.GWX_Renderer
 local GAME_ID = "GALLYWIX"
 local ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\wheel\\wheel_gallywix"
 local LOGO_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\logo\\logo_gallywix"
-local BORDER_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\border\\border_gallywix"
-local BG_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\background\\background_gallywix"
+local FRAME_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\gwx_frame"
+local STAGE_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\gwx_stage"
+local BOARD_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\gwx_board"
+local TILES_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\gwx_tiles"
+local DESK_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\gwx_desk"
+local SIGN_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\gwx_sign"
+local KEY_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\gwx_key"
+local LAMP_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\gwx_lamp"
 local FACTION_ASSETS = {
     Alliance = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Factions",
     Horde = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Factions",
@@ -14,49 +20,55 @@ local FACTION_ASSETS = {
 }
 local POINTER_ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\Gallywix\\assets\\pointer\\pointer_gallywix"
 local CFG = {
-    playfield_fit = false, playfield_padding = 8,
-    -- Visible frame decoration extends 12 source pixels beyond the aperture.
-    border_aperture_ratio = 0.5, border_visible_ratio = 536/1024,
-    wheel_size = 208, wheel_x = -185, wheel_y = -88,
-    logo_w = 384, logo_h = 384, logo_ofs_x = 0, logo_ofs_y = 20, logo_alpha = 1,
-    -- 50% texture aperture => 592 x 442 UI pixels, clear of existing HUD.
-    border_w=790, border_h=545, border_ofs_x=0, border_ofs_y=17, border_alpha=1,
-    bg_w=770, bg_h=520, bg_ofs_x=0, bg_ofs_y=17, bg_alpha=1,
-    hud_w = 580, hud_h = 28, hud_x = 0, hud_y = -8, hud_alpha = 0.8,
+    -- Leinwand 600 x 498 (docs/GDD/Gallywix - Wheel of Fortune/01_GDD.md §3). Lagen ab TOPLEFT der Leinwand,
+    -- Rad, Logo und Gallywix ab CENTER. Die Öffnung des Rahmens ist x 20 bis 580, y 36 bis 472.
+    frame_w=620, frame_h=514, stage_x=20, stage_y=-36, stage_w=560, stage_h=436,
+    -- Kopfzeile im Rahmen: Runde links, Testpartie mittig, Spieler am Zug rechts
+    head_x=40, head_y=-4, head_w=520, head_h=36,
+    -- Lampen auf dem Rahmen (Mittelpunkte): links und rechts je neun, unten neun
+    -- lamp_cell: ganze Zelle samt Schein, lamp_size: sichtbare Fassung
+    lamp_cell=32, lamp_size=16, lamp_side_x={5,595}, lamp_side_y=62, lamp_side_step=48,
+    lamp_bottom_x=60, lamp_bottom_y=489, lamp_bottom_step=60, lamp_count=9,
+    lamp_colors={ quiet={1,0.75,0.35,0.4}, bright={1,0.86,0.51,1}, red={0.86,0.16,0.16,1} },
+    -- Lauflicht: ein Schritt je so viel Raddrehung, höchstens acht je Sekunde. Aufleuchten: dreimal je eine Sekunde.
+    chase_every=3, chase_degrees=50, chase_seconds=0.125, pulse_count=3, pulse_seconds=1, pulse_low=0.5,
+    wheel_size = 208, wheel_x = -170, wheel_y = -103,
+    logo_w = 384, logo_h = 384, logo_ofs_x = 0, logo_ofs_y = -5, logo_alpha = 1,
     dd_w = 150, btn_w = 144, btn_h = 32,
     pointer_size_ratio = 48/384, pointer_x = 0, pointer_tip_y_ratio = -29/384,
     pointer_tip_v = 236 / 256,
     diagnostic_radius_ratio = 496/1024, diagnostic_segments = 192, diagnostic_cross_size = 36,
     faction_radius_ratio = 338/1024, faction_size_ratio = 60/1024,
-    faction_preview_w = 160, faction_preview_h = 322, faction_preview_x = 8, faction_preview_y = 60,
+    faction_preview_w = 160, faction_preview_h = 322, faction_preview_x = 24, faction_preview_y = 30,
     gallywix_x=75,gallywix_y=-20,gallywix_w=400,gallywix_h=610,
     -- NPC 35222 (Trade Prince Gallywix) uses CreatureDisplayID 75730.
     gallywix_display_id=75730,gallywix_camera_distance_scale=1.2,gallywix_facing=0,
     gallywix_model_scale=1.5,gallywix_dance_animation=69,gallywix_laugh_file=541902,
     gallywix_animation_fallbacks={197,70,68}, -- DanceOnce, Laugh, Cheer
-    -- Canvas coordinates: TOPLEFT x/y except wheel/logo (CENTER). All sizes
-    -- are UI pixels. The approved HUD defaults intentionally stay unchanged.
-    score_w=184, score_h=38, score_y=-42, score_spacing=194,
-    score_offsets={{x=0,y=0,scale=1},{x=0,y=0,scale=1},{x=0,y=0,scale=1}},
-    category_x=104, category_y=-88, category_w=480,
-    wall_x=104, wall_y=-108, wall_scale=1, wall_pad=4,
-    tile_w=28, tile_h=24, tile_gap_x=2, tile_gap_y=2,
-    letters_x=250, letters_y=-231, letters_w=24, letters_h=26, letters_gap_x=2, letters_gap_y=4, letters_scale=1,
-    vowel_x=250, vowel_y=-303, vowel_w=168, vowel_h=28,
-    hint_x=250, hint_y=-339, hint_w=336,
-    solution_x=255, solution_y=-365, solution_w=214, solution_h=26,
-    solve_x=478, solve_y=-365, solve_w=106, solve_h=26,
-    event_x=250, event_y=-405, event_w=336, event_h=36,
-    presenter_x=8, presenter_y=-88, presenter_w=86, presenter_h=124,
-    presenter_name_x=8, presenter_name_y=-211, presenter_name_w=86, presenter_name_scale=1,
+    -- Pulte: x je Platz bei drei bzw. zwei Spielern
+    desk_y=-190, desk_w=182, desk_h=44, desk_x={ [2]={115,302}, [3]={22,209,396} }, desk_lamp=24, desk_icon=16,
+    board_x=106, board_y=-42, board_w=470, board_h=142,
+    category_x=118, category_y=-51, category_w=446,
+    wall_x=118, wall_y=-68, wall_cols=16, wall_rows=3,
+    tile_w=26, tile_h=34, tile_gap_x=2, tile_gap_y=2,
+    -- gwx_tiles: 384 x 160, drei Zellen zu 128 px (leer, verdeckt, aufgedeckt), rundum 12 px frei
+    tile_sheet_w=384, tile_sheet_h=160, tile_cell=128, tile_pad=12,
+    letters_x=250, letters_y=-242, letters_w=23, letters_h=28, letters_gap_x=2, letters_gap_y=4,
+    vowel_x=250, vowel_y=-310, vowel_w=323, vowel_h=28,
+    solution_x=254, solution_y=-346, solution_w=208, solution_h=26,
+    solve_x=470, solve_y=-346, solve_w=103, solve_h=26,
+    sign_x=246, sign_y=-380, sign_w=330, sign_h=86,
+    hint_y=-9, event_y=-24, event_h=54, sign_pad=8,
+    presenter_x=24, presenter_y=-42, presenter_w=78, presenter_h=124,
+    presenter_name_x=24, presenter_name_y=-169, presenter_name_w=78,
     presenter_camera_distance=4.5, presenter_camera_z=1.1, presenter_fov=0.65,
     presenter_model_scale=1, presenter_model_x=0, presenter_model_y=0, presenter_model_z=0, presenter_yaw=math.pi/2,
-    wheel_large_size=384, wheel_large_x=0, wheel_large_y=-8,
+    wheel_large_size=384, wheel_large_x=0, wheel_large_y=-5,
     wheel_expand_seconds=0.4, wheel_dock_seconds=0.65, wheel_landing_hold=0.65,
-    hud_scale=1, score_scale=1, category_scale=1, hint_scale=1, event_scale=1,
-    vowel_scale=1, solution_scale=1, solve_scale=1, presenter_scale=1,
 }
 R.CFG = CFG
+local TILE_EMPTY, TILE_COVERED, TILE_OPEN = 1, 2, 3
+local KEY_FREE, KEY_HOVER, KEY_PRESSED, KEY_LOCKED = 1, 2, 3, 4
 local function Locale() return A.GetLocaleTable(GAME_ID) end
 local function IsDevMode() return A.IsDevMode and A.IsDevMode() == true end
 local function FieldLabel(index)
@@ -88,7 +100,7 @@ function R:Init()
     end)
     self.frame:SetScript("OnShow", function()
         R._hidden=false
-        R:FitPlayfield()
+        R:RefreshLamps() -- Einstellung „Reduzierte Bewegung“ kann sich geändert haben
         R:RefreshKeyboardCapture()
         R:SetDiagnosticEnabled(R._diagnosticEnabled)
     end)
@@ -149,12 +161,7 @@ function R:Init()
     -- Transparent blade padding and distance to the rim scale with the wheel.
     self.pointer:SetPoint("BOTTOM", self._wheelPivot, "TOP", CFG.pointer_x,
         CFG.wheel_size*(CFG.pointer_tip_y_ratio-CFG.pointer_size_ratio*(1-CFG.pointer_tip_v)))
-    self.hud, self.hudText = UI.CreateHudStatBox(self._canvas, {
-        w = CFG.hud_w, h = CFG.hud_h, point = "TOP", relativePoint = "TOP",
-        x = CFG.hud_x, y = CFG.hud_y, alpha = CFG.hud_alpha, shown = false,
-        font = "GameFontNormal", justifyH = "CENTER",
-    })
-    self.hud:SetScale(CFG.hud_scale)
+    self:_CreateHeader()
     local bar = UI.CreateGameControlsBar(self.frame, "narrow")
     self._controlsFrame = bar.frame
     local anchor = CreateFrame("Frame", nil, bar.frame)
@@ -194,8 +201,6 @@ function R:Init()
     self:_CreateGameUI()
     self:_CreateGallywix()
     self:RefreshGallywixStatus()
-    self.frame:SetScript("OnSizeChanged", function() R:FitPlayfield() end)
-    self:FitPlayfield()
     self:SetDiagnosticEnabled(false)
     self:EnterIdleState()
 end
@@ -317,6 +322,7 @@ function R:_PositionFactionSymbol(clockwiseDegrees)
 end
 
 function R:SetRotation(clockwiseDegrees)
+    self:_ChaseLamps(clockwiseDegrees)
     self._visualRotation = clockwiseDegrees
     self.wheel:SetRotation(-math.rad(clockwiseDegrees))
     self:_PositionFactionSymbol(clockwiseDegrees)
@@ -351,7 +357,7 @@ function R:EnterIdleState()
     self._heldKeys={}
     if self.pointer then self:_SetWheelPose(CFG.wheel_size,CFG.wheel_x,CFG.wheel_y) end
     A.UI.HideArcadeResult(self._canvas)
-    if self._gameUI then self._gameUI:Hide(); self._wallBorder:Hide() end
+    if self._gameUI then self._gameUI:Hide() end
     if self.solutionInput then self.solutionInput:ClearFocus(); self.solutionInput:SetText("") end
     self._puzzleIdentity, self._flips = nil, nil
     self.wheel:Hide()
@@ -364,6 +370,7 @@ function R:EnterIdleState()
     self.dropdown:SetEnabled(true)
     self.spinButton:Enable()
     self.spinButton:SetLabel(Locale().btn_start)
+    self:_SetLamps("quiet")
     self:SetRotation(0)
     self:RefreshKeyboardCapture()
 end
@@ -378,61 +385,122 @@ function R:PrimaryAction()
     if E.gameState and E.gameState.phase=="ROUND_END" then return E:NextRound() end
     return E:Spin(IsDevMode() and self._diagnosticEnabled and self.selection or "random")
 end
-function R:FitPlayfield()
-    if not self._canvas or not self._borderFrame or not self._bgTex then return end
-    if not CFG.playfield_fit then
-        self._canvas:SetScale(1)
-        self._canvas:ClearAllPoints()
-        self._canvas:SetPoint("CENTER",self.frame,"CENTER",0,A.Layout.gameControls.height/2)
-        self._borderFrame:SetSize(CFG.border_w,CFG.border_h)
-        self._bgTex:SetSize(CFG.bg_w,CFG.bg_h)
-        return
-    end
-    local fallbackW,fallbackH=A.Layout.GetGamesPanelSize()
-    local width,height=self.frame:GetWidth(),self.frame:GetHeight()
-    if not width or width<=0 then width=fallbackW end
-    if not height or height<=0 then height=fallbackH end
-    local padding=math.max(0,CFG.playfield_padding)
-    local usableW=width-2*padding
-    local usableH=height-A.Layout.gameControls.height-2*padding
-    if usableW<=0 or usableH<=0 then return end
-    -- Fit the actual painted frame, not its large transparent texture reserve.
-    local visibleW=CFG.border_w*CFG.border_visible_ratio
-    local visibleH=CFG.border_h*CFG.border_visible_ratio
-    local scale=math.min(usableW/visibleW,usableH/visibleH)
-    self._canvas:SetScale(scale)
-    self._canvas:ClearAllPoints()
-    -- Anchor offsets use the scaled canvas' coordinate space.
-    self._canvas:SetPoint("CENTER",self.frame,"TOP",-CFG.border_ofs_x,
-        -(padding+usableH/2)/scale-CFG.border_ofs_y)
-    -- Only the scenery/frame stretch horizontally. Game art scales uniformly.
-    local borderW=usableW/scale/CFG.border_visible_ratio
-    local bgW=CFG.bg_w+(borderW-CFG.border_w)*CFG.border_aperture_ratio
-    self._borderFrame:SetSize(borderW,CFG.border_h)
-    self._bgTex:SetSize(bgW,CFG.bg_h)
-    self._playfieldScale=scale
-end
 function R:_CreateBackground()
     if self._bgTex then return end
-    -- Canvas background stays below the logo and every gameplay frame.
+    -- Bühne unter Logo und allen Spielteilen
     local texture=self._canvas:CreateTexture(nil,"BACKGROUND")
-    texture:SetTexture(BG_ASSET,"CLAMP","CLAMP")
-    texture:SetSize(CFG.bg_w,CFG.bg_h)
-    texture:SetPoint("CENTER",self._canvas,"CENTER",CFG.bg_ofs_x,CFG.bg_ofs_y)
-    texture:SetAlpha(CFG.bg_alpha)
+    texture:SetTexture(STAGE_ASSET,"CLAMP","CLAMP")
+    texture:SetSize(CFG.stage_w,CFG.stage_h)
+    texture:SetPoint("TOPLEFT",self._canvas,"TOPLEFT",CFG.stage_x,CFG.stage_y)
     self._bgTex=texture
+end
+-- Lampe: Fassung und darüber ihr Licht, das das Spiel färbt und dimmt. Rückgabe: das Licht.
+local function Lamp(parent,cell,x,y)
+    local light
+    for i=0,1 do
+        light=parent:CreateTexture(nil,"ARTWORK",nil,i+1)
+        light:SetTexture(LAMP_ASSET,"CLAMP","CLAMP")
+        light:SetTexCoord(i*0.5,(i+1)*0.5,0,1)
+        light:SetSize(cell,cell)
+        light:SetPoint("CENTER",parent,"TOPLEFT",x,y)
+    end
+    return light
+end
+local function Shine(light,name,strength)
+    local color=CFG.lamp_colors[name]
+    light:SetVertexColor(color[1],color[2],color[3],1)
+    light:SetAlpha(color[4]*(strength or 1))
 end
 function R:_CreateBorder()
     if self._borderFrame then return end
     local frame=CreateFrame("Frame",nil,self._canvas)
-    frame:SetSize(CFG.border_w,CFG.border_h)
-    frame:SetPoint("CENTER",self._canvas,"CENTER",CFG.border_ofs_x,CFG.border_ofs_y)
+    frame:SetSize(CFG.frame_w,CFG.frame_h)
+    frame:SetPoint("CENTER",self._canvas,"CENTER",0,0)
     frame:SetFrameLevel((self._canvas:GetFrameLevel() or 1)+2)
     frame:EnableMouse(false)
-    local texture=frame:CreateTexture(nil,"OVERLAY")
-    texture:SetTexture(BORDER_ASSET,"CLAMP","CLAMP")
-    texture:SetAllPoints(frame); texture:SetAlpha(CFG.border_alpha)
+    local texture=frame:CreateTexture(nil,"BACKGROUND")
+    texture:SetTexture(FRAME_ASSET,"CLAMP","CLAMP")
+    texture:SetAllPoints(frame)
     self._borderFrame,self._borderTex=frame,texture
+    self:_CreateLamps()
+end
+-- Lampen einzeln auf dem Rahmen, im Uhrzeigersinn: links nach oben, rechts nach unten, unten nach links.
+function R:_CreateLamps()
+    local frame=CreateFrame("Frame",nil,self._canvas)
+    frame:SetAllPoints(self._canvas)
+    frame:SetFrameLevel((self._canvas:GetFrameLevel() or 1)+3)
+    frame:EnableMouse(false)
+    self._lampFrame,self._lamps=frame,{}
+    local function add(x,y) self._lamps[#self._lamps+1]=Lamp(frame,CFG.lamp_cell,x,-y) end
+    local last=CFG.lamp_count-1
+    for i=last,0,-1 do add(CFG.lamp_side_x[1],CFG.lamp_side_y+i*CFG.lamp_side_step) end
+    for i=0,last do add(CFG.lamp_side_x[2],CFG.lamp_side_y+i*CFG.lamp_side_step) end
+    for i=last,0,-1 do add(CFG.lamp_bottom_x+i*CFG.lamp_bottom_step,CFG.lamp_bottom_y) end
+    self:_SetLamps("quiet")
+end
+-- Licht der Lampen, nur aus dem angezeigten Zustand (01_GDD.md §4): "quiet" gedämpft, "chase" Lauflicht, "pulse" hell mit
+-- dreimaligem Aufleuchten, "bright" hell, "red" dunkelrot. Nichts davon wird gespeichert oder übertragen.
+function R:_SetLamps(mode)
+    if self._lampMode==mode then return end
+    self._lampMode=mode
+    A.GameLoop.StopAnimation(self._lampFrame)
+    if mode=="chase" then
+        self._chaseStep,self._chaseTurn,self._chaseTime=0,0,nil
+        self:_PaintChase()
+        return
+    end
+    for _,light in ipairs(self._lamps) do Shine(light,mode=="pulse" and "bright" or mode) end
+    if mode~="pulse" then return end
+    local elapsed=0
+    A.GameLoop.Animate(self._lampFrame,function(dt)
+        elapsed=elapsed+dt
+        local running=elapsed<CFG.pulse_count*CFG.pulse_seconds
+        local dim=running and (1-math.cos(elapsed/CFG.pulse_seconds*2*math.pi))/2 or 0
+        for _,light in ipairs(R._lamps) do Shine(light,"bright",1-dim*(1-CFG.pulse_low)) end
+        return running
+    end)
+end
+function R:_PaintChase()
+    for i,light in ipairs(self._lamps) do Shine(light,"bright",(i-1-self._chaseStep)%CFG.chase_every==0 and 1 or 0) end
+end
+-- Das Lauflicht hängt am Rad: Wird es langsamer, wandert auch das Licht langsamer.
+function R:_ChaseLamps(degrees)
+    if self._lampMode~="chase" then return end
+    self._chaseTurn=self._chaseTurn+(degrees-(self._visualRotation or 0))%360
+    if self._chaseTurn<CFG.chase_degrees then return end
+    local now=GetTime()
+    if self._chaseTime and now-self._chaseTime<CFG.chase_seconds then return end
+    self._chaseTime,self._chaseTurn,self._chaseStep=now,0,self._chaseStep+1
+    self:_PaintChase()
+end
+function R:RefreshLamps(state)
+    if not self._lamps then return end
+    local E=A.GWX_Engine
+    local s=state or E.gameState
+    local calm=A.GWX_Settings:Get("reducedMotion")==true
+    local mode="quiet"
+    if s and E.state~="IDLE" then
+        if self._gallywixRequested then mode="red"
+        elseif s.phase=="ROUND_END" then mode=calm and "bright" or "pulse"
+        elseif s.phase=="SPINNING" and not calm then mode="chase" end
+    end
+    self:_SetLamps(mode)
+end
+-- Kopfzeile: bleibt auch beim großen Rad und beim Auftritt von Gallywix sichtbar.
+function R:_CreateHeader()
+    local hud=CreateFrame("Frame",nil,self._canvas)
+    hud:SetSize(CFG.head_w,CFG.head_h)
+    hud:SetPoint("TOPLEFT",self._canvas,"TOPLEFT",CFG.head_x,CFG.head_y)
+    hud:SetFrameLevel((self._canvas:GetFrameLevel() or 1)+4)
+    hud:EnableMouse(false)
+    self.hud=hud
+    self.hudRound=hud:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+    self.hudRound:SetPoint("LEFT",hud,"LEFT",0,0)
+    self.hudText=hud:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+    self.hudText:SetPoint("CENTER",hud,"CENTER",0,0)
+    self.hudTurn=hud:CreateFontString(nil,"OVERLAY","GameFontNormal")
+    self.hudTurn:SetPoint("RIGHT",hud,"RIGHT",0,0)
+    hud:Hide()
 end
 function R:CapturesKey(key)
     local E=A.GWX_Engine
@@ -501,61 +569,146 @@ end
 local function Call(object, method, ...)
     if object and object[method] then return pcall(object[method],object,...) end
 end
+local function SetTileState(tile,state)
+    tile.state=state
+    local left=(state-1)*CFG.tile_cell
+    tile.bg:SetTexCoord((left+CFG.tile_pad)/CFG.tile_sheet_w,(left+CFG.tile_cell-CFG.tile_pad)/CFG.tile_sheet_w,
+        CFG.tile_pad/CFG.tile_sheet_h,1-CFG.tile_pad/CFG.tile_sheet_h)
+end
+-- Gemalte Buchstabentaste mit vier Zuständen; gesperrte Tasten nehmen keine Klicks an.
+local function PaintKey(key)
+    local state=not key:IsEnabled() and KEY_LOCKED or key.down and KEY_PRESSED or key.over and KEY_HOVER or KEY_FREE
+    key.state=state
+    key.bg:SetTexCoord((state-1)/4,state/4,0,1)
+    key.text:SetPoint("CENTER",key,"CENTER",0,state==KEY_PRESSED and -1 or 0.5)
+    if state==KEY_LOCKED then key.text:SetTextColor(0.55,0.5,0.45) else key.text:SetTextColor(1,0.92,0.7) end
+end
+local function CreateKey(parent,letter)
+    local key=CreateFrame("Button",nil,parent)
+    key:SetSize(CFG.letters_w,CFG.letters_h)
+    key.bg=key:CreateTexture(nil,"BACKGROUND")
+    key.bg:SetTexture(KEY_ASSET,"CLAMP","CLAMP")
+    key.bg:SetAllPoints(key)
+    key.text=key:CreateFontString(nil,"OVERLAY","GameFontNormal")
+    key.text:SetText(letter)
+    key:SetScript("OnEnter",function(self) self.over=true; PaintKey(self) end)
+    key:SetScript("OnLeave",function(self) self.over,self.down=false,false; PaintKey(self) end)
+    key:SetScript("OnMouseDown",function(self) self.down=true; PaintKey(self) end)
+    key._padPressVisual=true -- OnMouseUp ist nur Optik, kein Gamepad-Fokusziel ohne OnClick
+    key:SetScript("OnMouseUp",function(self) self.down=false; PaintKey(self) end)
+    key:SetScript("OnHide",function(self) self.over,self.down=false,false; PaintKey(self) end)
+    key:SetScript("OnEnable",function(self) self.over=self:IsMouseOver()==true; PaintKey(self) end)
+    key:SetScript("OnDisable",function(self) self.over,self.down=false,false; PaintKey(self) end)
+    PaintKey(key)
+    return key
+end
+-- Pulte der Spieler: Name und Extradrehs oben, Runden- und Gesamtguthaben unten. Wer am Zug ist, leuchtet.
+function R:_CreateDesks()
+    self._desks={}
+    for i=1,3 do
+        local box=CreateFrame("Frame",nil,self._gameUI)
+        box:SetSize(CFG.desk_w,CFG.desk_h)
+        box:SetPoint("TOPLEFT",self._gameUI,"TOPLEFT",CFG.desk_x[3][i],CFG.desk_y)
+        local bg=box:CreateTexture(nil,"BACKGROUND")
+        bg:SetTexture(DESK_ASSET,"CLAMP","CLAMP")
+        bg:SetAllPoints(box)
+        local function text(font,point,x,y)
+            local fs=box:CreateFontString(nil,"OVERLAY",font)
+            fs:SetPoint(point,box,"TOP"..point,x,y)
+            return fs
+        end
+        local desk={box=box,bg=bg,lamp=Lamp(box,CFG.desk_lamp,14,-13)}
+        desk.name=text("GameFontNormal","LEFT",24,-13)
+        desk.name:SetWidth(110); desk.name:SetJustifyH("LEFT"); desk.name:SetWordWrap(false)
+        desk.extra=text("GameFontHighlightSmall","RIGHT",-9,-13)
+        desk.icon=box:CreateTexture(nil,"OVERLAY")
+        desk.icon:SetTexture(FACTION_ASSETS.Neutral)
+        desk.icon:SetSize(CFG.desk_icon,CFG.desk_icon)
+        desk.icon:SetPoint("RIGHT",desk.extra,"LEFT",-2,0)
+        desk.bank=text("GameFontHighlightSmall","LEFT",9,-31)
+        desk.total=text("GameFontHighlightSmall","RIGHT",-9,-31)
+        self._desks[i]=desk
+    end
+end
+function R:_RenderDesks(s)
+    local L,count=Locale(),#s.players
+    local places=CFG.desk_x[count] or CFG.desk_x[3]
+    for i,desk in ipairs(self._desks) do
+        local p=s.players[i]
+        desk.box:SetShown(p~=nil)
+        if p then
+            local active=i==s.active
+            desk.active=active
+            desk.box:ClearAllPoints()
+            desk.box:SetPoint("TOPLEFT",self._gameUI,"TOPLEFT",places[i],CFG.desk_y)
+            -- oben im Bild das ruhige Pult, unten das leuchtende
+            desk.bg:SetTexCoord(0,1,active and 0.5 or 0,active and 1 or 0.5)
+            Shine(desk.lamp,"bright",active and 1 or 0)
+            desk.name:SetText(self:PlayerName(i))
+            desk.name:SetTextColor(active and 1 or 0.7,active and 0.84 or 0.64,active and 0.35 or 0.52)
+            desk.bank:SetText(string.format(L.score_bank,A.Format.Score(p.bank)))
+            desk.total:SetText(string.format(L.score_total,A.Format.Score(p.total)))
+            desk.extra:SetText(p.extra>0 and string.format("x%d",p.extra) or "")
+            desk.icon:SetShown(p.extra>0)
+        end
+    end
+end
 function R:_CreateGameUI()
     local UI, L=A.UI,Locale()
     self._gameUI=CreateFrame("Frame",nil,self._canvas)
     self._gameUI:SetAllPoints(self._canvas)
-    self._scoreBoxes,self._scoreTexts={},{}
-    for i=1,3 do
-        local offset=CFG.score_offsets[i]
-        self._scoreBoxes[i],self._scoreTexts[i]=UI.CreateHudStatBox(self._gameUI,{
-            w=CFG.score_w,h=CFG.score_h,point="TOP",relativePoint="TOP",x=(i-2)*CFG.score_spacing+offset.x,y=CFG.score_y+offset.y,
-            font="GameFontNormalSmall",justifyH="CENTER",
-        })
-        self._scoreBoxes[i]:SetScale(CFG.score_scale*offset.scale)
-    end
+    self:_CreateDesks()
+    self._board=self._gameUI:CreateTexture(nil,"BACKGROUND")
+    self._board:SetTexture(BOARD_ASSET,"CLAMP","CLAMP")
+    self._board:SetSize(CFG.board_w,CFG.board_h)
+    self._board:SetPoint("TOPLEFT",self._gameUI,"TOPLEFT",CFG.board_x,CFG.board_y)
     self._categoryText=Text(self._gameUI,"GameFontNormal",CFG.category_x,CFG.category_y,CFG.category_w)
-    self._categoryText:SetScale(CFG.category_scale)
     self._wall=CreateFrame("Frame",nil,self._gameUI)
-    self._wall:SetSize(16*(CFG.tile_w+CFG.tile_gap_x)-CFG.tile_gap_x,4*(CFG.tile_h+CFG.tile_gap_y)-CFG.tile_gap_y)
+    self._wall:SetSize(CFG.wall_cols*(CFG.tile_w+CFG.tile_gap_x)-CFG.tile_gap_x,CFG.wall_rows*(CFG.tile_h+CFG.tile_gap_y)-CFG.tile_gap_y)
     self._wall:SetPoint("TOPLEFT",self._gameUI,"TOPLEFT",CFG.wall_x,CFG.wall_y)
-    self._wall:SetScale(CFG.wall_scale)
-    self._wallBorder=UI.CreateGoldGridFrame(self._gameUI,self._wall,{pad=CFG.wall_pad})
     self._tiles={}
-    -- Fixed 16 x 4 skeleton; new puzzles only change contents.
-    for row=1,4 do for column=1,16 do
+    -- Festes Gerüst; ein neues Rätsel ändert nur den Inhalt.
+    for row=1,CFG.wall_rows do for column=1,CFG.wall_cols do
         local cell=CreateFrame("Frame",nil,self._wall)
         cell:SetSize(CFG.tile_w,CFG.tile_h)
         cell:SetPoint("TOPLEFT",self._wall,"TOPLEFT",(column-1)*(CFG.tile_w+CFG.tile_gap_x),-(row-1)*(CFG.tile_h+CFG.tile_gap_y))
         local body=CreateFrame("Frame",nil,cell)
         body:SetSize(CFG.tile_w,CFG.tile_h); body:SetPoint("CENTER",cell,"CENTER",0,0)
         local bg=body:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(body)
-        local letter=body:CreateFontString(nil,"OVERLAY","GameFontNormal")
+        bg:SetTexture(TILES_ASSET,"CLAMP","CLAMP")
+        local letter=body:CreateFontString(nil,"OVERLAY","GameFontNormalHuge")
         letter:SetPoint("CENTER",body,"CENTER",0,0)
-        self._tiles[(row-1)*16+column]={cell=cell,body=body,bg=bg,text=letter}
+        letter:SetTextColor(0.12,0.08,0.06,1); letter:SetShadowOffset(0,0)
+        local tile={cell=cell,body=body,bg=bg,text=letter}
+        self._tiles[(row-1)*CFG.wall_cols+column]=tile
+        SetTileState(tile,TILE_EMPTY)
     end end
     self._letterButtons={}
     self._letters=CreateFrame("Frame",nil,self._gameUI)
     self._letters:SetPoint("TOPLEFT",self._gameUI,"TOPLEFT",CFG.letters_x,CFG.letters_y)
     self._letters:SetSize(13*(CFG.letters_w+CFG.letters_gap_x)-CFG.letters_gap_x,2*(CFG.letters_h+CFG.letters_gap_y)-CFG.letters_gap_y)
-    self._letters:SetScale(CFG.letters_scale)
     for i=0,25 do
         local letter=string.char(65+i)
-        local button=UI.CreateArcadiaButton(self._letters,letter,CFG.letters_w,CFG.letters_h)
+        local button=CreateKey(self._letters,letter)
         button:SetPoint("TOPLEFT",self._letters,"TOPLEFT",(i%13)*(CFG.letters_w+CFG.letters_gap_x),-math.floor(i/13)*(CFG.letters_h+CFG.letters_gap_y))
         button:SetScript("OnClick",function() A.GWX_Engine:GuessLetter(letter) end)
         self._letterButtons[letter]=button
     end
     self.vowelButton=UI.CreateArcadiaButton(self._gameUI,L.btn_vowel,CFG.vowel_w,CFG.vowel_h)
     self.vowelButton:SetPoint("TOPLEFT",self._gameUI,"TOPLEFT",CFG.vowel_x,CFG.vowel_y)
-    self.vowelButton:SetScale(CFG.vowel_scale)
     self.vowelButton:SetScript("OnClick",function() A.GWX_Engine:BuyVowel() end)
-    self._actionHint=Text(self._gameUI,"GameFontNormalSmall",CFG.hint_x,CFG.hint_y,CFG.hint_w)
-    self._actionHint:SetScale(CFG.hint_scale)
+    -- Anzeige: oben klein der Bedienhinweis, darunter die Meldung
+    self._sign=CreateFrame("Frame",nil,self._gameUI)
+    self._sign:SetSize(CFG.sign_w,CFG.sign_h)
+    self._sign:SetPoint("TOPLEFT",self._gameUI,"TOPLEFT",CFG.sign_x,CFG.sign_y)
+    local signArt=self._sign:CreateTexture(nil,"BACKGROUND")
+    signArt:SetTexture(SIGN_ASSET,"CLAMP","CLAMP")
+    signArt:SetAllPoints(self._sign)
+    local signWidth=CFG.sign_w-2*CFG.sign_pad
+    self._actionHint=Text(self._sign,"GameFontDisableSmall",CFG.sign_pad,CFG.hint_y,signWidth)
     self.solutionInput=CreateFrame("EditBox",nil,self._gameUI,"InputBoxTemplate")
     self.solutionInput:SetSize(CFG.solution_w,CFG.solution_h)
     self.solutionInput:SetPoint("TOPLEFT",self._gameUI,"TOPLEFT",CFG.solution_x,CFG.solution_y)
-    self.solutionInput:SetScale(CFG.solution_scale)
     self.solutionInput:SetAutoFocus(false); self.solutionInput:SetMaxLetters(64)
     self.solutionInput:SetScript("OnEscapePressed",function(box) box:ClearFocus() end)
     self.solutionInput:SetScript("OnEditFocusGained",function() R:RefreshKeyboardCapture() end)
@@ -568,10 +721,9 @@ function R:_CreateGameUI()
     self.solutionInput:SetScript("OnEnterPressed",submit)
     self.solveButton=UI.CreateArcadiaButton(self._gameUI,L.btn_solve,CFG.solve_w,CFG.solve_h)
     self.solveButton:SetPoint("TOPLEFT",self._gameUI,"TOPLEFT",CFG.solve_x,CFG.solve_y)
-    self.solveButton:SetScale(CFG.solve_scale)
     self.solveButton:SetScript("OnClick",submit)
-    self._eventText=Text(self._gameUI,"GameFontNormalSmall",CFG.event_x,CFG.event_y,CFG.event_w)
-    self._eventText:SetHeight(CFG.event_h); self._eventText:SetScale(CFG.event_scale)
+    self._eventText=Text(self._sign,"GameFontHighlight",CFG.sign_pad,CFG.event_y,signWidth)
+    self._eventText:SetHeight(CFG.event_h); self._eventText:SetJustifyV("MIDDLE")
     self:_CreatePresenter()
 end
 function R:_CreatePresenter()
@@ -585,7 +737,6 @@ function R:_CreatePresenter()
     if not scene then return end
     scene:SetSize(CFG.presenter_w,CFG.presenter_h)
     scene:SetPoint("TOPLEFT",self._gameUI,"TOPLEFT",CFG.presenter_x,CFG.presenter_y)
-    scene:SetScale(CFG.presenter_scale)
     scene:SetFrameLevel((self._gameUI:GetFrameLevel() or 1)+25)
     scene:EnableMouse(false)
     local good, actor=Call(scene,"CreateActor","GWX_Presenter","ModelSceneActorTemplate")
@@ -608,7 +759,6 @@ function R:_CreatePresenter()
     Call(actor,"SetPosition",CFG.presenter_model_x,CFG.presenter_model_y,CFG.presenter_model_z)
     Call(actor,"SetYaw",CFG.presenter_yaw); Call(actor,"Show")
     self._presenterName=Text(self._gameUI,"GameFontNormalSmall",CFG.presenter_name_x,CFG.presenter_name_y,CFG.presenter_name_w)
-    self._presenterName:SetScale(CFG.presenter_name_scale)
 end
 -- Meldepunkt: Modell-, Ton- oder Animationsstatus hat sich geändert. Die Anzeige liegt im Dev-Addon (liest DevView).
 function R:RefreshGallywixStatus() end
@@ -659,8 +809,8 @@ function R:PlayGallywixLaugh(forced)
     if not PlaySoundFile then
         self._gallywixSoundStatus="failed"; self:RefreshGallywixStatus(); return nil
     end
-    -- Match the other arcade games' channel. WoW's master mute still applies.
-    local ok,played,handle=pcall(PlaySoundFile,CFG.gallywix_laugh_file,"Master")
+    local ok,played,handle=pcall(PlaySoundFile,CFG.gallywix_laugh_file,"SFX")
+    A.GWX_Sounds:Touch()
     self._gallywixSoundStatus=ok and played and "played" or "failed"
     self:RefreshGallywixStatus()
     return ok and played and handle or nil
@@ -669,6 +819,7 @@ function R:SetGallywixVisible(visible)
     self._gallywixRequested=visible==true
     self._gallywixVisible=false
     self._gallywixDancing=false
+    self:RefreshLamps()
     local model=self._gallywixScene
     if not model then
         if visible then self._gallywixModelStatus="failed" end
@@ -794,11 +945,13 @@ function R:_RenderWall(s)
         self._puzzleIdentity=s.puzzle; self._tileForIndex={}; self._flips=nil
         for _,tile in ipairs(self._tiles) do
             tile.index=nil; tile.body:SetWidth(CFG.tile_w); tile.text:SetText(""); tile.text:SetAlpha(1)
-            tile.bg:SetColorTexture(0.08,0.16,0.17,1)
+            SetTileState(tile,TILE_EMPTY)
         end
-        local cells=A.GWX_GameLogic:LayoutPuzzle(s.puzzle.answer,16)
+        local cells,rows=A.GWX_GameLogic:LayoutPuzzle(s.puzzle.answer,CFG.wall_cols)
+        -- Kurze Lösungen mittig: eine Zeile steht in der mittleren.
+        local shift=math.max(0,math.floor((CFG.wall_rows-rows)/2))
         for _,item in ipairs(cells) do
-            local tile=self._tiles[(item.row-1)*16+item.column]
+            local tile=self._tiles[(item.row+shift-1)*CFG.wall_cols+item.column]
             if tile then tile.index=item.index; self._tileForIndex[item.index]=tile end
         end
         self:_RefreshPresenter()
@@ -815,9 +968,8 @@ function R:_RenderWall(s)
         if self._flips then for _,position in ipairs(self._flips.positions) do if position==index then pending=true end end end
         tile.body:SetWidth(CFG.tile_w)
         local revealed=s.puzzle.revealed[index] and not pending
-        tile.bg:SetColorTexture(revealed and 0.88 or 0.2,revealed and 0.82 or 0.46,revealed and 0.59 or 0.45,1)
+        SetTileState(tile,revealed and TILE_OPEN or TILE_COVERED)
         tile.text:SetText(revealed and s.puzzle.answer:sub(index,index) or "")
-        tile.text:SetTextColor(0.1,0.1,0.08,1)
     end
 end
 function R:AnimateWall(dt)
@@ -831,7 +983,7 @@ function R:AnimateWall(dt)
             tile.body:SetWidth(math.max(1,CFG.tile_w*math.abs(math.cos(progress*math.pi))))
             if progress>=0.5 then
                 tile.text:SetText(self._puzzleIdentity.answer:sub(index,index))
-                tile.bg:SetColorTexture(0.88,0.82,0.59,1)
+                SetTileState(tile,TILE_OPEN)
             end
             tile.text:SetAlpha(math.abs(math.cos(progress*math.pi)))
         end
@@ -847,7 +999,7 @@ function R:RenderGame(s)
     local L, rules=Locale(),A.GWX_GameLogic
     A.GWX_Sounds:Observe(s)
     if not terminal then A.UI.HideArcadeResult(self._canvas) end
-    self.logo:Hide(); self._gameUI:Show(); self._wallBorder:Show()
+    self.logo:Hide(); self._gameUI:Show()
     self.wheel:Show(); self.pointer:Show(); self.hud:Show(); self.exitButton:Show()
     self._wheelPresented=true
     self:SetDiagnosticEnabled(self._diagnosticEnabled)
@@ -860,19 +1012,18 @@ function R:RenderGame(s)
     local roundEnd=not terminal and s.phase=="ROUND_END"
     self.spinButton:SetEnabled(choice or roundEnd)
     self.spinButton:SetLabel(roundEnd and L.btn_next or s.phase=="SPINNING" and L.btn_spinning or L.btn_spin)
-    self.hudText:SetText(string.format(L.hud_round,s.round,rules.ROUND_COUNT,self:PlayerName(s.active)) .. (s.unranked and "  |  "..L.unranked or ""))
-    for i,p in ipairs(s.players) do
-        self._scoreTexts[i]:SetText(string.format(L.score_card,self:PlayerName(i),p.total,p.bank,p.extra))
-    self._scoreTexts[i]:SetTextColor(i==s.active and 1 or 0.7,i==s.active and 0.83 or 0.7,i==s.active and 0.2 or 0.7)
-    end
-    for i=1,3 do self._scoreBoxes[i]:SetShown(s.players[i]~=nil) end
+    self.hudRound:SetText(string.format(L.hud_round,s.round,rules.ROUND_COUNT))
+    self.hudText:SetText(s.unranked and L.unranked or "")
+    self.hudTurn:SetText(string.format(L.hud_turn,self:PlayerName(s.active)))
+    self:_RenderDesks(s)
+    self:RefreshLamps(s)
     self._categoryText:SetText(L["category_"..s.puzzle.category])
     self:_RenderWall(s)
     if A.GWX_Engine._restoring and self._flips then self:AnimateWall(0) end
     for letter,button in pairs(self._letterButtons) do
         local available=not terminal and s.active==seat and not s.puzzle.guessed[letter] and
             ((s.phase=="LETTER" and not rules:IsVowel(letter)) or (s.phase=="VOWEL" and rules:IsVowel(letter)))
-        button:SetEnabled(available)
+        button:SetEnabled(available); PaintKey(button)
         button:SetAlpha(s.puzzle.guessed[letter] and 0.35 or 1)
     end
     self.vowelButton:SetEnabled(choice and s.players[seat].bank>=rules.VOWEL_COST and #rules:Available(s,true)>0)
@@ -890,7 +1041,7 @@ function R:RenderGame(s)
     if event.protected then message=message.."\n"..L.event_protected end
     self._eventText:SetText(message)
     if A.GWX_Engine._intervention then self._actionHint:SetText(L.hint_gallywix) end
-    if self._spotlight or self._gallywixVisible then self._gameUI:Hide(); self._wallBorder:Hide(); self.hud:Hide() end
+    if self._spotlight or self._gallywixVisible then self._gameUI:Hide() end
     self:RefreshKeyboardCapture()
 end
 function R:ShowResult(s,result,data)

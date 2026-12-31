@@ -272,13 +272,8 @@ local function AddRow(view, labelText, valueText, color)
 end
 
 local function RenderTopScores(view, section, entry)
-    local hs = entry[section.field or "highscores"] or {}
     for rank = 1, section.count or 3 do
-        local text
-        if hs[rank] then
-            local value = section.resultField and hs[rank].value or hs[rank]
-            text = LR.FormatValue(value, { format = section.format or "score" })
-        end
+        local text = LR.GetTopText(entry, section, rank)
         AddRow(view, string.format("#%d", rank), text, text and RANK_COLORS[rank])
     end
 end
@@ -376,16 +371,9 @@ local function BlockHasData(SM, gameId, block)
 end
 
 --- #1 der ersten Top-Liste des Modus als Text, sonst nil (E-BR6).
-local function BlockSummary(SM, gameId, block)
-    for _, section in ipairs(block.sections) do
-        if section.type == "top_scores" then
-            local hs = GetScoreEntry(SM, gameId, block.id)[section.field or "highscores"] or {}
-            if not hs[1] then return nil end
-            local value = section.resultField and hs[1].value or hs[1]
-            return "#1  " .. tostring(LR.FormatValue(value, { format = section.format or "score" }))
-        end
-    end
-    return nil
+local function BlockSummary(gameId, block)
+    local text = LR.GetRecord(gameId, block)
+    return text and "#1  " .. text
 end
 
 local function GetState(gameId)
@@ -662,7 +650,7 @@ function LB.ShowGame(gameId)
         local function RenderBlock(block, isMember, labelKey)
             local expanded = LB.IsExpanded(gameId, block.id)
             local hasData = BlockHasData(SM, gameId, block)
-            MakeHeader(sc, yOff, isMember, gameId, block, labelKey, expanded, hasData, BlockSummary(SM, gameId, block))
+            MakeHeader(sc, yOff, isMember, gameId, block, labelKey, expanded, hasData, BlockSummary(gameId, block))
             yOff = yOff + HEADER_HEIGHT
             if expanded then
                 yOff = RenderSections(sc, gameId, block.sections, block.id, SM, yOff, true, isMember and MEMBER_INDENT or 0)

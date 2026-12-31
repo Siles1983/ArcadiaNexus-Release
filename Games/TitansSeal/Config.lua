@@ -85,9 +85,6 @@ R.CFG = {
     -- Protokoll
     log_w = 140, log_h = 280, log_ofs_x = 230, log_ofs_y = 40, log_head = 36, log_row_h = 22, log_rune = 16,
     log_alpha = 1, log_fade = 0.2, log_rows = 10,
-    -- Sounds: Setzen/Prüfen/Verriegelung/Niederlage spielt die Engine beim Ereignis; Ring und Tor spielt die
-    -- Öffnungssequenz über TS_Engine:PlayCue (Schalter soundOnWin). Werte hier zur Übersicht.
-    snd_place = 166308, snd_submit = 115358, snd_bolt = 115314, snd_spin = 146819, snd_open = 116233, snd_lose = 847,
     -- Auswertung: "position" (Grün/Gelb/Rot je Position, Auftrag) oder "greenCount" (nur Grün je Position, Gelb
     -- als Anzahl; Ingame-Probe E-TS25)
     feedback_mode = "position",

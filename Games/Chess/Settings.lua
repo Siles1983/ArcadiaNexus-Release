@@ -11,10 +11,13 @@ local S = ArcadiaNexus.Chess_Settings
 S.Defaults = {
     difficulty           = "easy",
     soundEnabled         = true,
+    soundOnMove          = true,
     soundOnCaptureEnemy  = true,
     soundOnCaptureOwn    = true,
+    soundOnCheck         = true,
     soundOnWin           = true,
     soundOnLoss          = true,
+    soundOnDraw          = true,
 }
 
 local DB_KEY = "CHESS"

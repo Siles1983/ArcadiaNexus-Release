@@ -1,3 +1,189 @@
+### Arcadia Nexus 1.3.2 Changelog
+
+### English
+
+#### Highlights
+
+- New **Arcadia Mailbox**: characters from your games write you letters
+- Make your **profile** your own: five themes, boxes you can rearrange, and a showcase for trophies, achievements and personal bests
+- **Argus – Final Assault** remastered: no more waiting between waves, Exarch Haaveth on the radio, a new shipyard, new artwork and new music
+- **New sounds** in almost every game and in the hub, many with a switch of their own
+- **Gallywix - Wheel of Fortune** in a new look: a show stage of velvet and brass, with running lights
+- **Nether Bound** tidied up: a smaller window, larger letter keys and a clear view of the portal
+
+#### All changes
+
+- New **Arcadia Mailbox** in your profile: twelve characters write to you now and then, among them Gallywix, Grumm, Sir Finley, the Mother Sheep, a two-headed ogre and a seer who always knew it. 65 letters in all.
+- Arcadia Mailbox: guardians from Azeroth's Tiny Guardians send you mail from their retirement.
+- Arcadia Mailbox: at most one letter arrives per day. Only the number on the “Profile” tab tells you about it, without a window, sound or chat message.
+- Arcadia Mailbox: letters are just for fun. They give no XP and no Tavern Gold, and ignoring them costs you nothing.
+- Arcadia Mailbox: you answer some letters with a stamp. Your reply can change the next letter from this character.
+- Arcadia Mailbox: there is room for 30 letters. The star pins up to 10 of them, the trash can deletes a letter after you confirm.
+- Arcadia Mailbox: turn off the whole mailbox or single senders in the settings under “Notifications”.
+- Arcadia Mailbox: can be used with a gamepad; the compendium has a page about it.
+- Your profile now uses the full width of the window.
+- Profile: click the title at the top to choose another one. “Always the highest title” switches by itself as soon as you unlock the next one.
+- Profile: the overview and the history can now be used with a gamepad, and Circle takes you back to the overview.
+- Profile: the new “Customize” button lets you swap the four boxes, show or hide their entries, and choose what the top of your profile shows.
+- Profile: choose one of five themes under “Customize”. “Arcadia Classic” looks like before, “Ironforge” brings copper, stone and glowing embers, “Emerald Dream” brings branches, leaves and soft gold, “Darkmoon Faire” brings violet lacquer and golden stars, “Icecrown” brings frosted steel and ice crystals.
+- Profile: choose the watermark of the game statistics: your most played game, the Arcadia logo, or none.
+- Profile: every Arcadia profile keeps a look of its own. “Defaults” restores the original one.
+- Profile: the fourth box is now your showcase. It can show your titles, one to three revealed trophies, up to four achievements, up to four personal bests, or a pet from Azeroth's Tiny Guardians.
+- Gallywix - Wheel of Fortune has a new look: frame, stage, puzzle board, tiles, letter keys and message board are newly painted. The wheel stays as you know it.
+- Gallywix - Wheel of Fortune: every player has a desk of their own with round money, total and extra spins. The desk of the player whose turn it is lights up.
+- Gallywix - Wheel of Fortune: the lamps on the frame run along with the wheel and slow down with it. They light up when a puzzle is solved and turn red when Gallywix meddles.
+- Gallywix - Wheel of Fortune: round and current player stay visible at the top, even while the wheel spins.
+- Gallywix - Wheel of Fortune: the window is smaller and the tiles are larger.
+- Gallywix - Wheel of Fortune: with the new setting “Reduced motion” the lamps burn steadily.
+- Argus – Final Assault: reinforcements now fly in when you clear a wave early, so the pauses between waves are much shorter. The levels do not take longer.
+- Argus – Final Assault: the faster you shoot down the reinforcements, the tougher the next group gets. Their points count for the leaderboard, but not for the star. They give no Argunite and no matrix charge.
+- Argus – Final Assault: if strong enemies are still on the field when the next wave is due, that wave waits for up to ten seconds.
+- Argus – Final Assault: Exarch Haaveth, a very old draenei with very cold tea, now leads the briefings. He tells you what is new in a level and warns you about bosses over the radio.
+- Argus – Final Assault: you can turn off the exarch's remarks during levels in the settings. His warnings always stay.
+- Argus – Final Assault: the hangar is now the Vindicaar Shipyard. Ranks appear as crystals, and all weapon modules, variants and abilities are laid out for you to click. A panel shows what an upgrade changes before you buy it, and “Next level” takes you straight into the next battle.
+- Argus – Final Assault: new window. Score, time, waves, power-ups, hull, shield and matrix are now next to the playing field, and the boss bar no longer covers it.
+- Argus – Final Assault: all artwork is newly painted: the Vindicaar, the Legion, five bosses with faces, a separate sky for each chapter, the campaign map, projectiles and explosions. Hit areas, health and prices stay the same.
+- Argus – Final Assault: a target marker now shows where elite enemies will jump and where enemies will enter from below.
+- Argus – Final Assault: new music for all five chapters. The mothership and the credits now have their own pieces, and the other bosses keep theirs. All music is equally loud and loops without a break.
+- Argus – Final Assault: 32 new sounds in five groups that you can turn off separately. Your sound settings stay.
+- Argus – Final Assault: four new achievements, one of them secret, and two new trophies. Four of the existing trophies have new artwork.
+- Argus – Final Assault: your campaigns, upgrades, achievements and best scores stay.
+- Nether Bound: the window is smaller, the letter keys are larger, and the letters of the word are spaced further apart.
+- Nether Bound: the portal now stands clear in the middle. Your wrong letters are on its left, the number of errors on its right.
+- Nether Bound: difficulty and category are at the top, the hint is directly below the word.
+- BlockDrop has new sounds for moving, rotating, landing blocks, cleared lines, a BlockDrop and level up. The end of a game can be heard now, too. Your sound settings stay; landing and game over have switches of their own, and there is now one switch for all sounds. The volume now follows the effects slider in the WoW sound options.
+- The hub now plays its own sounds for achievements, challenges, trophies, Tavern Gold and Arcade level ups. You can turn the sounds for pop-ups and level ups off separately under Settings > Notifications.
+- Azeroth Conquest has new sounds for hits, misses and sunk ships, shorter and quieter than before, plus new ones for victory and defeat. Your sound settings stay.
+- BlockBreaker has new, quieter sounds for bounces, crystals, power-ups, lost lives, victory and defeat. Damaged blocks, blasts and opening gates now have their own sounds and their own switches. Your sound settings stay.
+- Solitaire has new sounds for drawing and placing cards, undo, invalid moves and victory. Cards moved to the foundations play a note that rises the closer you are to winning. Your sound settings stay.
+- Alchemist's Sort has new sounds for pouring, invalid moves and victory. A finished bottle now makes a sound when it is corked, with its own switch. Your sound settings stay.
+- Azeroth Gambit has new sounds for moves, captured and lost pieces, check, victory, defeat and draw. Moves, check and draws now have their own switches. Your sound settings stay.
+- Tavern Cards has new sounds for playing, drawing and shuffling cards, special cards, Last Call, penalties, victory and defeat. Shuffling, Last Call and penalty cards now have their own switches. Your sound settings stay, and the volume now follows the effects slider in the WoW sound options.
+- Mosaic of Azeroth has new sounds for sliding tiles and victory. The picture breaking up at the start now has its own sound and its own switch. Your sound settings stay, and the volume now follows the effects slider in the WoW sound options.
+- Nonogram and Shadows Conquest have new sounds. Filling and marking a cell now sound different, and so do lighting and putting out a lantern. Your sound settings stay, and the volume now follows the effects slider in the WoW sound options.
+- Gadgetzan Cup Shuffle has new sounds for revealing the ball, shuffling, winning, losing and going bankrupt. Lifting your chosen cup now makes a sound; its switch had no effect before. Your sound settings stay, and the volume now follows the effects slider in the WoW sound options.
+- Reaction Strike has new sounds for the signal, strikes, false starts and the result. The imp now blows his whistle when the star or the skull appears. Your sound settings stay, and the volume now follows the effects slider in the WoW sound options.
+- Nether Bound has new sounds for the start of a round, correct and wrong letters, victory and defeat. Each of them now has its own switch.
+- 2048 now has sounds for sliding, merging and reaching 2048, each with its own switch, and a new one for defeat. Turning all sounds off no longer changes the individual switches.
+- Snake has new sounds for the start, eating and the end of a game. Filling the whole field now plays a victory sound. Your sound settings stay.
+- Starweaver has new sounds for placing a star, blocked moves and solved puzzles. Each of them now has its own switch.
+- Backgammon now has sounds for rolling, moving, hitting and bearing off, victory and defeat, each with its own switch. In multiplayer you now hear your opponent's moves too.
+- Azeroth Intelligence now has different sounds for clues, passing, correct and wrong words, victory and defeat, each with its own switch. They now play in multiplayer too.
+- Ludo of Azeroth has new sounds for rolling, moving, capturing, reaching home and victory. The dice sound now matches the rolling die. Your sound settings stay.
+- Rune Puzzle has new sounds for selecting and placing shapes, clearing lines, combos, a new highscore and the end of a game. Your sound settings stay.
+- Titan's Seal has new sounds for placing runes, checking the seal, opening locks, the gate and defeat. The turning rune ring now has its own sound that matches its movement, and its own switch. Your sound settings stay.
+- Argus Orbit Defense has new sounds for boss warnings, cleared levels, victory and defeat. The boss warning now has its own switch, and you can now turn off the sound for losing a life in the settings. Your sound settings stay, and the volume now follows the effects slider in the WoW sound options.
+- Alien Defense has new sounds for cleared waves, victory and defeat, and a switch that turns all its sounds off at once. Your sound settings stay, and the volume now follows the effects slider in the WoW sound options.
+- Arcadia's Echo has new sounds for completed rounds and mistakes, and a new click if you turn the rune tones off. The sound for a completed round now follows the last rune instead of playing over it. Your sound settings stay.
+- Azeroth's Tiny Guardians: The ball now spins, faster the faster it flies. Where you hit it decides the direction. Falling food sways.
+- Azeroth's Tiny Guardians: The volume now follows the effects slider in the WoW sound options.
+- Azeroth Jewels has new sounds for clearing jewels, PowerUps, few moves left, victory and defeat. Each step of a chain reaction plays a higher note, and each PowerUp has its own sound. Turning all sounds off no longer changes the individual switches. The volume now follows the effects slider in the WoW sound options.
+- Goblin Blast has new sounds for explosions, power-ups, a lost life, victory and defeat. Dropping a bomb now makes a sound, and so does the last explosion of a level. Game start, bombs, the shield and defeat now have their own switches. Your sound settings stay.
+- Kegfall has new sounds for levers, valves, walls, hops, barrels, hits and victory. Jumping, the opening exit and defeat now make a sound, each with its own switch, and the game start has one too. Your sound settings stay.
+- Work, Work! has new sounds for hammer strikes, finished workpieces, purchases, the courier and rush orders. Milestones and new forge stages now make a sound; their switch had no effect before. Finished workpieces and the door now have their own switches. Your sound settings stay.
+- Arcane Barrage has new sounds for the shot, bounces, popping and falling orbs, powers, Overcharge, victory and defeat. They now play one after the other, in time with the picture. Game start and bounces now have their own switches. Your sound settings stay.
+- Mrgl-Bash has new sounds for extra time, bombs, misses, Cookie and Finley appearing, the flood, the last seconds and the end of a round. The murlocs sound as they always did. Your sound settings stay.
+- Gallywix - Fistful of Fortune: pulling the lever, placing a bet and the end of a game now make a sound, each with its own switch. All other sounds and your sound settings stay.
+- Gallywix - Wheel of Fortune: a new puzzle, the start of your turn and a draw now make a sound, each with its own switch. All other sounds and your sound settings stay. The volume now follows the effects slider in the WoW sound options.
+- Darkmoon Pinball: ramps, the lock, the kicker, a ball lost in multiball and a failed mission now make a sound. The end of a game has its own sounds for victory (a new high score) and defeat. Each of them has its own switch. All other sounds and your sound settings stay. The volume now follows the effects slider in the WoW sound options.
+- These games have new sounds, and your sound settings stay: Tic Tac Toe, Arcadia Rows, Sudoku, Blackjack, Higher or Lower, Minesweeper, Arcadia Pairs.
+- “What's new?” now also shows the highlights of the previous updates, back to 1.3.0. Click a version to expand or collapse it. Flitz the courier now delivers the news in person.
+- The Arcadia logo now also sparkles in the library grid and in “What's new?”.
+- Settings > Controls: two newly painted controllers show your gamepad bindings, with larger buttons and a proper D-pad.
+- Fixed an error message that appeared after using a dropdown or right-click menu while WoW's gamepad interface was enabled.
+
+### Deutsch
+
+#### Höhepunkte
+
+- Neu: das **Arcadia-Postfach**. Figuren aus deinen Spielen schreiben dir Briefe
+- Dein **Profil** gestaltest du jetzt selbst: fünf Themes, frei tauschbare Boxen und eine Vitrine für Trophäen, Erfolge und Bestleistungen
+- **Argus – Final Assault** überarbeitet: keine Wartezeit mehr zwischen den Wellen, Exarch Haaveth am Funk, eine neue Werft, neue Bilder und neue Musik
+- **Neue Klänge** in fast allen Spielen und im Hub, viele davon einzeln abschaltbar
+- **Gallywix - Wheel of Fortune** im neuen Look: eine Showbühne aus Samt und Messing, mit Lauflicht
+- **Nether Bound** aufgeräumt: kleineres Fenster, größere Buchstabentasten und freier Blick auf das Portal
+
+#### Alle Änderungen
+
+- Neues **Arcadia-Postfach** im Profil: Zwölf Figuren schreiben dir ab und zu, darunter Gallywix, Grumm, Sir Finley, das Mutterschaf, ein zweiköpfiger Oger und ein Seher, der es immer schon wusste. Insgesamt sind es 65 Briefe.
+- Arcadia-Postfach: Tiere aus Azeroth's Tiny Guardians schreiben dir aus dem Ruhestand.
+- Arcadia-Postfach: Es kommt höchstens ein Brief am Tag. Nur die Zahl am Reiter „Profil“ weist darauf hin, ohne Fenster, Klang oder Chatzeile.
+- Arcadia-Postfach: Die Briefe sind nur zum Vergnügen. Sie bringen weder XP noch Tavern Gold, und wer sie ignoriert, verliert nichts.
+- Arcadia-Postfach: Manche Briefe beantwortest du mit einem Stempel. Deine Antwort kann den nächsten Brief dieser Figur verändern.
+- Arcadia-Postfach: Es ist Platz für 30 Briefe. Mit dem Stern heftest du bis zu 10 davon an, der Papierkorb löscht einen Brief nach Rückfrage.
+- Arcadia-Postfach: In den Einstellungen unter „Einblendungen“ schaltest du das ganze Postfach oder einzelne Absender ab.
+- Arcadia-Postfach: mit dem Gamepad bedienbar, im Kompendium steht eine Seite dazu.
+- Dein Profil nutzt jetzt die volle Breite des Fensters.
+- Profil: Mit einem Klick auf den Titel oben wählst du einen anderen. „Immer der höchste Titel“ wechselt von selbst, sobald du den nächsten freischaltest.
+- Profil: Übersicht und Verlauf lassen sich jetzt mit dem Gamepad bedienen, mit Kreis geht es zurück zur Übersicht.
+- Profil: Mit dem neuen Knopf „Anpassen“ tauschst du die vier Boxen, blendest ihre Einträge ein oder aus und wählst, was oben im Profil steht.
+- Profil: Unter „Anpassen“ wählst du eines von fünf Themes. „Arcadia Classic“ sieht aus wie bisher, „Eisenschmiede“ bringt Kupfer, Stein und Glut, „Smaragdtraum“ Äste, Blätter und helles Gold, „Dunkelmond-Jahrmarkt“ violetten Lack und goldene Sterne, „Eiskrone“ Froststahl und Eiskristalle.
+- Profil: Das Wasserzeichen der Spielstatistik ist wählbar: dein meistgespieltes Spiel, das Arcadia-Logo oder keins.
+- Profil: Jedes Arcadia-Profil behält sein eigenes Aussehen. „Standard“ stellt das ursprüngliche wieder her.
+- Profil: Die vierte Box ist jetzt deine Präsentationsbox. Sie zeigt deine Titel, eine bis drei enthüllte Trophäen, bis zu vier Erfolge, bis zu vier Bestleistungen oder ein Tier aus Azeroth's Tiny Guardians.
+- Gallywix - Wheel of Fortune sieht neu aus: Rahmen, Bühne, Rätseltafel, Kacheln, Buchstabentasten und Anzeige sind neu gemalt. Das Rad bleibt, wie du es kennst.
+- Gallywix - Wheel of Fortune: Jeder Spieler hat ein eigenes Pult mit Rundenguthaben, Gesamtsumme und Extradrehs. Das Pult des Spielers am Zug leuchtet.
+- Gallywix - Wheel of Fortune: Die Lampen am Rahmen laufen mit dem Rad und werden mit ihm langsamer. Bei einem gelösten Rätsel leuchten sie auf, und wenn Gallywix sich einmischt, werden sie rot.
+- Gallywix - Wheel of Fortune: Runde und Spieler am Zug bleiben oben sichtbar, auch während das Rad sich dreht.
+- Gallywix - Wheel of Fortune: Das Fenster ist kleiner, die Kacheln sind größer.
+- Gallywix - Wheel of Fortune: Mit der neuen Einstellung „Reduzierte Bewegung“ brennen die Lampen ruhig.
+- Argus – Final Assault: Räumst du eine Welle früh ab, fliegt jetzt Nachschub ein. Die Pausen zwischen den Wellen sind dadurch viel kürzer. Die Level dauern nicht länger.
+- Argus – Final Assault: Je schneller du den Nachschub abschießt, desto stärker wird die nächste Gruppe. Die Punkte zählen für die Bestenliste, aber nicht für den Stern. Argunit und Matrixladung gibt es dafür nicht.
+- Argus – Final Assault: Sind beim Start der nächsten Welle noch starke Gegner im Feld, wartet diese Welle bis zu zehn Sekunden.
+- Argus – Final Assault: Exarch Haaveth, ein sehr alter Draenei mit sehr kaltem Tee, leitet jetzt die Besprechungen. Er sagt dir, was in einem Level neu ist, und warnt dich über Funk vor Bossen.
+- Argus – Final Assault: Die Bemerkungen des Exarchen im Level kannst du in den Einstellungen abschalten. Seine Warnungen bleiben immer.
+- Argus – Final Assault: Aus dem Hangar ist die Werft der Vindikaar geworden. Stufen siehst du als Kristalle, und alle Waffenmodule, Varianten und Fähigkeiten liegen zum Anklicken bereit. Eine Tafel zeigt vor dem Kauf, was ein Ausbau verändert, und „Nächstes Level“ bringt dich direkt in den nächsten Kampf.
+- Argus – Final Assault: neues Fenster. Punkte, Zeit, Wellen, Power-ups, Hülle, Schild und Matrix stehen jetzt neben dem Spielfeld, und der Bossbalken verdeckt es nicht mehr.
+- Argus – Final Assault: Alle Bilder sind neu gemalt: die Vindikaar, die Legion, fünf Bosse mit Gesicht, ein eigener Himmel für jedes Kapitel, die Feldzugskarte, Geschosse und Explosionen. Trefferflächen, Lebenspunkte und Preise bleiben gleich.
+- Argus – Final Assault: Eine Zielmarke zeigt jetzt, wohin Elitegegner springen und wo Gegner von unten einfliegen.
+- Argus – Final Assault: neue Musik für alle fünf Kapitel. Das Mutterschiff und der Abspann haben jetzt eigene Stücke, die übrigen Bosse behalten ihre. Alle Stücke sind gleich laut und laufen ohne Bruch weiter.
+- Argus – Final Assault: 32 neue Klänge in fünf Gruppen, die du einzeln abschalten kannst. Deine Klangeinstellungen bleiben.
+- Argus – Final Assault: vier neue Erfolge, einer davon geheim, und zwei neue Trophäen. Vier der bisherigen Trophäen haben neue Bilder.
+- Argus – Final Assault: Deine Feldzüge, Ausbauten, Erfolge und Bestwerte bleiben.
+- Nether Bound: Das Fenster ist kleiner, die Buchstabentasten sind größer, und die Buchstaben des Lösungsworts stehen weiter auseinander.
+- Nether Bound: Das Portal steht jetzt frei in der Mitte. Links davon stehen deine falschen Buchstaben, rechts die Zahl der Fehler.
+- Nether Bound: Schwierigkeit und Kategorie stehen ganz oben, der Hinweis direkt unter dem Lösungswort.
+- BlockDrop hat neue Klänge für Bewegen, Drehen, Aufsetzen, gelöschte Reihen, einen BlockDrop und den Levelaufstieg. Auch das Spielende ist jetzt zu hören. Deine Klangeinstellungen bleiben, Aufsetzen und Spielende haben eigene Schalter, dazu gibt es jetzt einen Schalter für alle Klänge. Die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Der Hub hat eigene Klänge für Erfolge, Challenges, Trophäen, Tavern Gold und den Aufstieg des Arcade-Levels. Unter Einstellungen > Einblendungen schaltest du den Klang bei Einblendungen und den beim Levelaufstieg getrennt ab.
+- Azeroth Conquest hat neue Klänge für Treffer, Fehlschüsse und versenkte Schiffe, kürzer und leiser als bisher, dazu neue für Sieg und Niederlage. Deine Klangeinstellungen bleiben.
+- BlockBreaker hat neue, leisere Klänge für Abpraller, Kristalle, Power-Ups, verlorene Leben, Sieg und Niederlage. Beschädigte Blöcke, Sprengungen und sich öffnende Tore haben jetzt eigene Klänge und eigene Schalter. Deine Klangeinstellungen bleiben.
+- Solitaire hat neue Klänge für Ziehen und Ablegen, Rückgängig, ungültige Züge und den Sieg. Karten auf der Ablage spielen einen Ton, der höher wird, je näher du dem Sieg bist. Deine Klangeinstellungen bleiben.
+- Alchemist's Sort hat neue Klänge für das Gießen, ungültige Züge und den Sieg. Eine fertige Flasche ist jetzt beim Verkorken zu hören, mit eigenem Schalter. Deine Klangeinstellungen bleiben.
+- Azeroth Gambit hat neue Klänge für Züge, geschlagene und verlorene Figuren, Schach, Sieg, Niederlage und Remis. Züge, Schach und Remis haben jetzt eigene Schalter. Deine Klangeinstellungen bleiben.
+- Tavern Cards hat neue Klänge für Ablegen, Ziehen und Mischen, Sonderkarten, „Letzte Runde!“, Strafkarten, Sieg und Niederlage. Mischen, „Letzte Runde!“ und Strafkarten haben jetzt eigene Schalter. Deine Klangeinstellungen bleiben, und die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Mosaic of Azeroth hat neue Klänge für das Verschieben der Kacheln und den Sieg. Das Zerfallen des Bilds zu Beginn hat jetzt einen eigenen Klang und einen eigenen Schalter. Deine Klangeinstellungen bleiben, und die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Nonogram und Shadows Conquest haben neue Klänge. Füllen und Markieren klingen jetzt verschieden, ebenso das Anzünden und Löschen einer Laterne. Deine Klangeinstellungen bleiben, und die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Gadgetzan Cup Shuffle hat neue Klänge für das Zeigen der Kugel, Mischen, Sieg, Niederlage und Bankrott. Das Anheben deines Bechers ist jetzt zu hören, der Schalter dafür hatte bisher keine Wirkung. Deine Klangeinstellungen bleiben, und die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Reaction Strike hat neue Klänge für Signal, Treffer, Fehlstart und Ergebnis. Der Wichtel pfeift jetzt, sobald Stern oder Schädel erscheint. Deine Klangeinstellungen bleiben, und die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Nether Bound hat neue Klänge für den Rundenstart, richtige und falsche Buchstaben, Sieg und Niederlage. Jeder davon hat jetzt einen eigenen Schalter.
+- 2048 hat jetzt Klänge für Schieben, Verschmelzen und das Erreichen von 2048, jeder mit eigenem Schalter, dazu einen neuen für die Niederlage. Wer alle Klänge abschaltet, behält seine Einzelschalter.
+- Snake hat neue Klänge für Spielstart, Fressen und das Ende. Ein volles Feld spielt jetzt einen Siegklang. Deine Klangeinstellungen bleiben.
+- Starweaver hat neue Klänge für das Ablegen eines Sterns, blockierte Züge und gelöste Rätsel. Jeder davon hat jetzt einen eigenen Schalter.
+- Backgammon hat jetzt Klänge für Würfeln, Ziehen, Schlagen und Abtragen, Sieg und Niederlage, jeder mit eigenem Schalter. Im Mehrspieler hörst du jetzt auch die Züge deines Gegners.
+- Azeroth Intelligence hat jetzt verschiedene Klänge für Hinweise, Passen, richtige und falsche Begriffe, Sieg und Niederlage, jeder mit eigenem Schalter. Sie sind jetzt auch im Mehrspieler zu hören.
+- Ludo of Azeroth hat neue Klänge für Würfeln, Ziehen, Schlagen, das Erreichen des Ziels und den Sieg. Der Würfelklang passt jetzt zum rollenden Würfel. Deine Klangeinstellungen bleiben.
+- Rune Puzzle hat neue Klänge für das Wählen und Platzieren von Formen, aufgelöste Reihen, Combos, einen neuen Highscore und das Spielende. Deine Klangeinstellungen bleiben.
+- Titan's Seal hat neue Klänge für das Setzen der Runen, das Prüfen des Siegels, die Verriegelung, das Tor und die Niederlage. Der Runenring hat jetzt einen eigenen Klang, der zu seiner Drehung passt, und einen eigenen Schalter. Deine Klangeinstellungen bleiben.
+- Argus Orbit Defense hat neue Klänge für die Boss-Warnung, geschaffte Level, Sieg und Niederlage. Die Boss-Warnung hat jetzt einen eigenen Schalter, und der Klang für ein verlorenes Leben lässt sich jetzt in den Einstellungen abschalten. Deine Klangeinstellungen bleiben, und die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Alien Defense hat neue Klänge für geschaffte Wellen, Sieg und Niederlage, dazu einen Schalter, der alle Klänge auf einmal abschaltet. Deine Klangeinstellungen bleiben, und die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Arcadia's Echo hat neue Klänge für geschaffte Runden und Fehler, dazu ein neues Klicken, wenn du die Runentöne abschaltest. Der Klang für eine geschaffte Runde folgt jetzt auf die letzte Rune, statt sie zu überdecken. Deine Klangeinstellungen bleiben.
+- Azeroth's Tiny Guardians: Der Ball dreht sich jetzt, je schneller er fliegt, desto schneller. Wo du ihn triffst, bestimmt die Richtung. Fallendes Futter schwenkt hin und her.
+- Azeroth's Tiny Guardians: Die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Azeroth Jewels hat neue Klänge für aufgelöste Juwelen, PowerUps, die letzten Züge, Sieg und Niederlage. Jede Stufe einer Kettenreaktion klingt einen Ton höher, und jedes PowerUp hat seinen eigenen Klang. Wer alle Klänge abschaltet, behält seine Einzelschalter. Die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Goblin Blast hat neue Klänge für Explosionen, Power-Ups, ein verlorenes Leben, Sieg und Niederlage. Das Legen einer Bombe ist jetzt zu hören, ebenso die letzte Explosion eines Levels. Spielstart, Bomben, Schild und Niederlage haben jetzt eigene Schalter. Deine Klangeinstellungen bleiben.
+- Kegfall hat neue Klänge für Hebel, Ventile, Wände, Hopfen, Fässer, Treffer und den Sieg. Springen, der offene Ausgang und die Niederlage sind jetzt zu hören, jeweils mit eigenem Schalter; auch der Spielstart hat einen. Deine Klangeinstellungen bleiben.
+- Arbeit, Arbeit! hat neue Klänge für Hammerschläge, fertige Werkstücke, Käufe, Kurier und Eilaufträge. Meilensteine und neue Schmiedestufen sind jetzt zu hören, der Schalter dafür hatte bisher keine Wirkung. Fertige Werkstücke und die Tür haben jetzt eigene Schalter. Deine Klangeinstellungen bleiben.
+- Arcane Barrage hat neue Klänge für Schuss, Abpraller, platzende und fallende Kugeln, Kräfte, Overcharge, Sieg und Niederlage. Sie klingen jetzt nacheinander und passend zum Bild. Spielstart und Abprallen haben jetzt eigene Schalter. Deine Klangeinstellungen bleiben.
+- Mrgl-Bash hat neue Klänge für Extrazeit, Bomben, Fehlschläge, das Auftauchen von Cookie und Finley, die Flut, die letzten Sekunden und das Rundenende. Die Murlocs klingen wie immer. Deine Klangeinstellungen bleiben.
+- Gallywix - Fistful of Fortune: Der Zug am Hebel, der Einsatz und das Ende einer Partie sind jetzt zu hören, jeweils mit eigenem Schalter. Alle anderen Klänge und deine Klangeinstellungen bleiben.
+- Gallywix - Wheel of Fortune: Ein neues Rätsel, der Beginn deines Zugs und ein Unentschieden sind jetzt zu hören, jeweils mit eigenem Schalter. Alle anderen Klänge und deine Klangeinstellungen bleiben. Die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Darkmoon Pinball: Rampen, Lock, Kicker, ein im Multiball verlorener Ball und eine gescheiterte Mission sind jetzt zu hören. Das Ende einer Partie hat eigene Klänge für Sieg (neuer Highscore) und Niederlage. Jeder davon hat einen eigenen Schalter. Alle anderen Klänge und deine Klangeinstellungen bleiben. Die Lautstärke folgt jetzt dem Regler für Effekte in den Soundoptionen von WoW.
+- Diese Spiele haben neue Klänge, deine Klangeinstellungen bleiben: Tic Tac Toe, Arcadia Rows, Sudoku, Blackjack, Higher or Lower, Minesweeper, Arcadia Pairs.
+- „Was gibt's Neues?“ zeigt jetzt auch die Höhepunkte der vorherigen Updates, zurück bis 1.3.0. Ein Klick auf eine Version klappt sie auf oder zu. Flitz, der Kurier, überbringt die Neuigkeiten jetzt persönlich.
+- Das Arcadia-Logo funkelt jetzt auch in der Rasteransicht der Bibliothek und in „Was gibt's Neues?“.
+- Einstellungen > Steuerung: Zwei neu gemalte Controller zeigen deine Gamepad-Belegung, mit größeren Tasten und einem richtigen Steuerkreuz.
+- Behoben: Bei eingeschalteter Gamepad-Oberfläche von WoW erschien nach der Benutzung eines Auswahlfelds oder Rechtsklick-Menüs eine Fehlermeldung.
+
 ### Arcadia Nexus 1.3.1 Changelog
 
 ### English

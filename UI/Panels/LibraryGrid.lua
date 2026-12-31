@@ -63,7 +63,6 @@ local TILE_SPECS = {
     [6] = { h = 98,  foot = 30, small = true },
 }
 local HDR_H, HDR_GAP, HINT_H = 24, 6, 22
-local LOGO = "Interface/AddOns/ArcadiaNexus/UI/Assets/Logo/an01.tga"
 local DEBOUNCE_SEC = 0.05
 
 local function L(key)
@@ -321,10 +320,8 @@ end
 -- AUFBAU
 -- ============================================================
 local function BuildHead(root)
-    local logo = root:CreateTexture(nil, "ARTWORK")
-    logo:SetSize(math.floor(HEAD_H * 223 / 142), HEAD_H)
+    local logo = UI.WelcomeLogo:Create(root, math.floor(HEAD_H * 223 / 142), HEAD_H)
     logo:SetPoint("TOPLEFT", root, "TOPLEFT", 4, 0)
-    logo:SetTexture(LOGO)
 
     local gotdBtn = UI.CreateArcadiaButton(root, "…")
     gotdBtn:SetPoint("TOPRIGHT", root, "TOPRIGHT", -4, -22)

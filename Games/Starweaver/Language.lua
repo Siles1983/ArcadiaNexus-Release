@@ -108,6 +108,9 @@ ArcadiaNexus.RegisterLocale("STARWEAVER", "deDE", {
     btn_new_puzzle  = "Neues Rätsel",
 
     sound_enabled   = "Soundeffekte aktiv",
+    sound_drop      = "Stern ablegen",
+    sound_blocked   = "Ablegen nicht möglich",
+    sound_solved    = "Rätsel gelöst",
     box_lines       = "Darstellung",
     opt_glow        = "Linien-Glow",
     opt_glow_hint   = "Leuchtender Schein hinter den Linien.",
@@ -225,6 +228,9 @@ ArcadiaNexus.RegisterLocale("STARWEAVER", "enUS", {
     btn_new_puzzle  = "New puzzle",
 
     sound_enabled   = "Sound effects on",
+    sound_drop      = "Placing a star",
+    sound_blocked   = "Can't be placed here",
+    sound_solved    = "Puzzle solved",
     box_lines       = "Display",
     opt_glow        = "Line glow",
     opt_glow_hint   = "Soft glow behind the lines.",

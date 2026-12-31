@@ -3,8 +3,8 @@ local ArcadiaNexus = _G.ArcadiaNexus
     Argus – Final Assault – Kapitelkarten (Phase 4.4)
     Games/ArgusFinalAssault/CampaignMap.lua
 
-    Fünf Seiten, eine je Kapitel (O-12), mit den gelieferten Bildern AFA-UI-05-1…5 (1024 × 512, Assetvertrag §6.4).
-    Je Seite vier Knoten: Level 1–3 des Kapitels und der Boss. Positionen in Texturpixeln wie im Assetvertrag, für den
+    Fünf Seiten, eine je Kapitel (O-12), mit den gelieferten Bildern AFA-UI-05-1…5 (1400 × 880, Assetvertrag §6.4).
+    Je Seite vier Knoten: Level 1–3 des Kapitels und der Boss. Positionen im Raster 1024 × 512 des Assetvertrags, für den
     Karten-Helper (UI.CreateCampaignMap, Format "wide") auf 0…1 normiert. Geprüft von _tools/check_afa_assets.py.
 ]]
 

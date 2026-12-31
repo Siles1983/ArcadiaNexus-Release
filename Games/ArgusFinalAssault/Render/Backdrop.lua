@@ -5,7 +5,7 @@ local ArcadiaNexus = _G.ArcadiaNexus
 
     Umsetzungsvertrag §8.1/§8.3: ferne Ebene (L0), Einzelstück (Planet Argus, L1), mittlere Ebene (L1), Deko (L2).
     Ferne und mittlere Ebene sind je EINE Textur mit SetTexture(pfad, "REPEAT", "REPEAT") und TexCoord-Versatz (PR-05);
-    Hintergründe haben ≈ 1 Texturpixel je WE (Assetvertrag §3), also zeigt das Feld 480 × 540 von 512 × 512 Pixeln.
+    Hintergründe haben ≈ 1 Texturpixel je WE (Assetvertrag §3), also zeigt das Feld 480 × 540 von 512 × 512 oder 512 × 1024 Pixeln.
     Alles läuft in Simulationszeit (Pause friert ein, Verlangsamung verlangsamt mit) und rein optisch: nichts hier
     wirkt auf die Simulation. Deko-Objekte entstehen zustandslos aus der Zeit (Fenster k, eigener Hash), damit sie
     nach Pause/Fortsetzen an derselben Stelle stehen; die Effektstufe [E O-20] wählt, wie viele gezeigt werden.

@@ -2,7 +2,7 @@ local ArcadiaNexus = _G.ArcadiaNexus
 -- ArcadiaNexus – Games/RunePuzzle/Engine.lua
 -- Ablauf von Rune Puzzle (docs/GDD/RunePuzzle/02_Umsetzungsvertrag.md §3): ein Lauf, gespeichert nach jedem Zug
 -- (immer der finale Zustand, nie ein Animationsschritt), genau ein lokales Ergebnis je Lauf. Beim Spielende wird das
--- Ergebnis erst gesichert, dann der Spielstand gelöscht (V4). Keine Frames, keine Timer.
+-- Ergebnis erst gesichert, dann der Spielstand gelöscht (V4). Keine Frames; der einzige Timer verzögert den Ergebniston.
 
 local A = _G.ArcadiaNexus
 local GAME_ID = "RUNEPUZZLE"
@@ -11,28 +11,41 @@ A.RP_Engine = E
 
 E.MAX_SEGMENT = 6 * 3600   -- höchstens 6 h je Spielabschnitt (02 §3)
 
--- Native SoundKits (GDD §9). Höchstens ein Ton je Zug; der Renderer spielt nur „Select“ und „Invalid“ über E:PlayCue.
-E.SOUNDS = { Select = 166309, Place = 166308, Invalid = 847, Clear = 115314, Multi = 146819, Combo = 146821,
-    Highscore = 116233, GameOver = 168065 }
-local SWITCH = { Select = "soundOnPlace", Place = "soundOnPlace", Invalid = "soundOnPlace", Clear = "soundOnClear",
-    Multi = "soundOnClear", Combo = "soundOnCombo", Highscore = "soundOnGameOver", GameOver = "soundOnGameOver" }
+-- Eigene Klänge aus _tools/gen_rp_sounds.py, alles andere aus dem gemeinsamen Satz. Höchstens ein Ton je Zug.
+local sounds = A.UI.Sounds.New({
+    dir      = "Games\\RunePuzzle\\assets\\sounds\\",
+    settings = function() return A.RP_Settings end,
+    cues = {
+        select    = { shared = "click",    switch = "soundOnPlace" },
+        place     = { shared = "place",    switch = "soundOnPlace" },
+        invalid   = { shared = "invalid",  switch = "soundOnPlace" },
+        clear     = { file   = "rp_clear", switch = "soundOnClear" },
+        multi     = { file   = "rp_multi", switch = "soundOnClear" },
+        combo     = { file   = "rp_combo", switch = "soundOnCombo" },
+        highscore = { shared = "win",      switch = "soundOnGameOver" },
+        gameOver  = { shared = "lose",     switch = "soundOnGameOver" },
+    },
+})
+-- Erst der letzte Zug, dann das Ergebnis (der Dialog kommt frühestens 0,75 s nach dem Zug). Verlassen bricht es ab, und jede
+-- neue Partie geht über SaveAndPause.
+local RESULT_DELAY = 0.35
+local soundGuard = A.TimerGuard.New()
 
-local function Sound(key)
-    local S = A.RP_Settings
-    if S:Get("soundEnabled") and S:Get(SWITCH[key]) then PlaySound(E.SOUNDS[key], "SFX") end
+local function PlayResult(data)
+    if data.localReplay then return end
+    local cue = data.newHighscore and "highscore" or "gameOver"
+    soundGuard:After(RESULT_DELAY, function() sounds:Play(cue) end)
 end
 
---- Ton aus der Bedienung (Form wählen, ungültig abgelegt) mit den Schaltern der Einstellungen.
-function E:PlayCue(key)
-    if key == "Select" or key == "Invalid" then Sound(key) end
-end
+--- Ton aus der Bedienung: Form wählen („select“) oder ungültig abgelegt („invalid“).
+function E:PlayCue(name) sounds:Play(name) end
 
 --- Ton eines Zugs nach GDD §9: Mehrfachauflösung vor Combo vor Auflösung vor Platzieren.
 function E.MoveSound(ev)
-    if ev.k >= 2 then return "Multi" end
-    if ev.k == 1 and ev.combo >= 3 then return "Combo" end
-    if ev.k == 1 then return "Clear" end
-    return "Place"
+    if ev.k >= 2 then return "multi" end
+    if ev.k == 1 and ev.combo >= 3 then return "combo" end
+    if ev.k == 1 then return "clear" end
+    return "place"
 end
 
 -- ── Spielzeit ────────────────────────────────────────────────
@@ -164,11 +177,11 @@ function E:HandlePlace(slot, row, col)
     self._lastEvent = ev
     if not ev.over then
         self:_Snapshot()
-        Sound(E.MoveSound(ev))
+        sounds:Play(E.MoveSound(ev))
         A.Engine:Emit("RP_PLACED", ev, self:GetView())
         return true
     end
-    Sound(E.MoveSound(ev))
+    sounds:Play(E.MoveSound(ev))
     A.Engine:Emit("RP_PLACED", ev, self:GetView())
     self:_Finish()
     return true
@@ -196,7 +209,7 @@ function E:_Finish()
     self._pendingData = nil
     self._lastResult = data
     self.state = "FINISHED"
-    if not data.localReplay then Sound(data.newHighscore and "Highscore" or "GameOver") end
+    PlayResult(data)
     A.Engine:Emit("RP_GAME_OVER", self:GetView(), data)
     return true
 end
@@ -215,7 +228,7 @@ function E:RetryResult()
     if data.processed then S:ClearPending(self.runId); S:DeleteSlot(1) end
     self._pendingData, self._lastResult = nil, data
     self.state = "FINISHED"
-    if not data.localReplay then Sound(data.newHighscore and "Highscore" or "GameOver") end
+    PlayResult(data)
     A.Engine:Emit("RP_GAME_OVER", self:GetView(), data)
     return true
 end
@@ -224,6 +237,7 @@ function E:GetLastResult() return self._lastResult end
 
 --- Speichern (nur laufende Partie), Sitzung pausieren und beenden. false, wenn das Speichern scheitert.
 function E:SaveAndPause()
+    soundGuard:Cancel()
     if not self.board then
         self:_EndSession(false)
         self.state = "IDLE"

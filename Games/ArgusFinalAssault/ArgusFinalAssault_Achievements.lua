@@ -1,9 +1,9 @@
 local ArcadiaNexus = _G.ArcadiaNexus
 --[[
-    Argus – Final Assault – Erfolge (Phase 4.6)
+    Argus – Final Assault – Erfolge (Phase 4.6, vier neue im Remaster)
     Games/ArgusFinalAssault/ArgusFinalAssault_Achievements.lua
 
-    GDD §12: zwölf Gruppen mit Blizzard-Icons (O-17). Die Bedingungen lesen nur die Bestenlisten-Einträge, die
+    GDD §12 und Remaster/04_EXARCH.md §5: sechzehn Gruppen mit Blizzard-Icons (O-17). Die Bedingungen lesen nur die Bestenlisten-Einträge, die
     score.aggregate in Results.lua schreibt (je Schwierigkeit easy/normal/hard). Dadurch wirken sie rückwirkend und
     Dev-Läufe zählen nie (ohne runId keine Buchung, kein Eintrag).
     Ausnahme „Vollendete Vindikaar“: der Hangar meldet den letzten Kauf sofort (AM:Trigger mit afaFullUpgrade);
@@ -49,19 +49,21 @@ local function campaignRank(data, db)
     return n
 end
 
---- Verschiedene Kapitelbosse ohne Hüllentreffer (über alle Schwierigkeiten).
-local function noHitBosses(data, db)
-    if not eligible(data) then return 0 end
-    local seen, n, e = {}, 0, entries(db)
-    for _, d in ipairs(DIFFS) do
-        local set = (e[d] or {}).noHitBosses
-        if type(set) == "table" then
-            for ch in pairs(set) do
-                if not seen[ch] then seen[ch], n = true, n + 1 end
+--- Verschiedene Merker einer Menge (Kapitel, Level, Variante) über alle Schwierigkeiten.
+local function distinct(field)
+    return function(data, db)
+        if not eligible(data) then return 0 end
+        local seen, n, e = {}, 0, entries(db)
+        for _, d in ipairs(DIFFS) do
+            local set = (e[d] or {})[field]
+            if type(set) == "table" then
+                for key in pairs(set) do
+                    if not seen[key] then seen[key], n = true, n + 1 end
+                end
             end
         end
+        return n
     end
-    return n
 end
 
 local function fullUpgrade(data, db)
@@ -123,7 +125,7 @@ ArcadiaNexus.RegisterAchievements({
         tiers("GRAZE", { 100, 200, 300 }, "Streife %d Geschosse in einem Level.", "Graze %d projectiles in one level.")),
     group("NOHIT_BOSS", "Unberührt", "Untouched",
         "Besiege Kapitelbosse ohne Hüllentreffer.", "Defeat chapter bosses without a hull hit.",
-        "Spell_Holy_PowerWordShield", noHitBosses,
+        "Spell_Holy_PowerWordShield", distinct("noHitBosses"),
         tiers("NOHIT_BOSS", { 1, 3, 5 }, "Besiege %d verschiedene Kapitelbosse ohne Hüllentreffer.",
             "Defeat %d different chapter bosses without a hull hit.")),
     group("PRECISION", "Ruhige Hand", "Steady Hand",
@@ -155,4 +157,27 @@ ArcadiaNexus.RegisterAchievements({
         "Spell_Holy_BlessingOfProtection", best("perfectChapters"),
         tiers("PERFECT_CHAPTER", { 1, 3, 5 }, "Erfülle alle Sternkriterien in %d Kapiteln eines Feldzugs.",
             "Fulfil all star criteria in %d chapters of one campaign.")),
+    -- Remaster, Schritt E2 (Exarch Haaveth)
+    group("BRIEFED", "Gut zugehört", "Good Listener",
+        "Schließe Level gleich beim ersten Anflug samt Auftrag ab.",
+        "Complete levels on your very first run, mission included.",
+        "INV_Misc_Book_09", distinct("firstTry"),
+        tiers("BRIEFED", { 1, 5, 12 }, "Schließe %d verschiedene Level beim allerersten Anflug samt Auftrag ab.",
+            "Complete %d different levels on the very first run, mission included.")),
+    group("RESERVE", "Nachschub unerwünscht", "Reinforcements Unwelcome",
+        "Schieße Gegner aus dem Nachschub ab.", "Shoot down enemies from the reinforcements.",
+        "Ability_Warrior_BattleShout", sum("reserveKills"),
+        tiers("RESERVE", { 250, 1000, 3000 }, "Schieße %d Gegner aus dem Nachschub ab.",
+            "Shoot down %d enemies from the reinforcements.")),
+    group("ARSENAL", "Für alles gerüstet", "Ready for Anything",
+        "Gewinne Level mit verschiedenen Waffenvarianten an Bord.", "Win levels with different weapon variants on board.",
+        "INV_Misc_Gear_01", distinct("variantWins"),
+        tiers("ARSENAL", { 2, 4, 6 }, "Gewinne Level mit %d verschiedenen Waffenvarianten.",
+            "Win levels with %d different weapon variants.")),
+    group("TEA", "Tee wird kalt", "Your Tea Is Getting Cold",
+        "Drücke die Besprechung sofort weg und verliere das Level.", "Skip the briefing at once and lose the level.",
+        "INV_Drink_04", sum("hastyLosses"),
+        single("TEA", "Drücke die Besprechung im ersten möglichen Moment weg und verliere dann das Level.",
+            "Skip the briefing the moment you can, then lose the level."),
+        true),
 })

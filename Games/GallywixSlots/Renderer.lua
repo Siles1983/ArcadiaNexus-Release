@@ -842,6 +842,10 @@ end
 
 function R:_Cue(key) return Engine():PlayCue(key) end
 
+function R:_Laugh()
+    if self._host:Laugh() then Engine().own:Touch() end
+end
+
 function R:_StopReelSound()
     if self._reelSound then
         Engine():StopCue(self._reelSound)
@@ -963,7 +967,7 @@ function R:RenderView(view, event, roundView)
     if ph == "BANKRUPT" and (not prev or prev.phase ~= "BANKRUPT") then
         self._host:Say("bankrupt")
         self._host:Mood("laugh")
-        self._host:Laugh()
+        self:_Laugh()
         self:_Cue("Bankrupt")
     end
 end
@@ -1177,11 +1181,15 @@ function R:_LeverAnim()
     end)
 end
 
---- Walzenlauf auf `grid`; onDone nach dem letzten Stopp.
-function R:_SpinReels(grid, base, onDone)
+--- Walzenlauf auf `grid`; onDone nach dem letzten Stopp. quiet = Sekunden bis zum Klang der Walzen.
+function R:_SpinReels(grid, base, onDone, quiet)
     local o = Opts(base)
     self:_StopReelSound()
-    self._reelSound = self:_Cue("ReelLoop")
+    if quiet then
+        self:_At(quiet, function() if R._reels:IsActive() then R._reelSound = R:_Cue("ReelLoop") end end)
+    else
+        self._reelSound = self:_Cue("ReelLoop")
+    end
     o.onStop = function(col)
         R:_Cue("ReelStop")
         if col == 3 then R:_StopReelSound() end
@@ -1199,7 +1207,7 @@ function R:_PresentPull(view)
     self:_LeverAnim()
     self._host:Say("pull")
     self._host:Mood(nil)
-    self:_SpinReels(view.grid, CFG.spin, function() R:_Reveal(seq) end)
+    self:_SpinReels(view.grid, CFG.spin, function() R:_Reveal(seq) end, CFG.lever_sound)
 end
 
 --- Mitte des Walzenfensters und eines Feldes (Design-Punkte der Szene).
@@ -1245,7 +1253,7 @@ function R:_PresentStrike(view, prev)
             R:_BustFx(cx, cy)
             R._host:Say(lostJackpot and "jackpot_lost" or "bust")
             R._host:Mood("rage", "laugh")
-            R._host:Laugh()
+            R:_Laugh()
         end)
         self:_Jolt(CFG.jolt_bust, pu.hit)
         self:_Tween("bust", 0.35, function(p)
@@ -1755,6 +1763,7 @@ function R:OnPartieDone(view, data)
             hideHighscore = true, buttons = self:_ResultButtons() })
         return
     end
+    Engine().own:Follow(data.result, 0.35)
     local st = data.stats
     local title = (st.brokeEarly == 1 and L.result_broke)
         or (data.result == "WIN" and L.result_win) or (data.result == "LOSS" and L.result_loss) or L.result_draw

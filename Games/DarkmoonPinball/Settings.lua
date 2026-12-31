@@ -24,6 +24,13 @@ S.Defaults = {
     soundOnJackpot = true,
     soundOnMultiball = true,
     soundOnSave    = true,
+    soundOnRamp = true,
+    soundOnLock = true,
+    soundOnKicker = true,
+    soundOnMissionFail = true,
+    soundOnBallLost = true,
+    soundOnWin = true,
+    soundOnLose = true,
 }
 
 local DB_KEY = "DARKMOON_PINBALL"
@@ -33,6 +40,15 @@ local function GetDB()
     local db = P:GetGameSettings(DB_KEY)
     -- Collider-Schalter (bis 1.2.6 `debugOverlay`) liegt im Dev-Addon (PLAN_DEVMODE Schritt 7); Altwert wegräumen.
     db.debugOverlay = nil
+    -- Bis 1.3.1 galt „Drain“ auch für das Ende der Partie. Wer ihn abgeschaltet hatte, behält das Ende einmalig stumm;
+    -- danach sind die Schalter unabhängig.
+    if not db.drainSoundSplit then
+        if db.soundOnDrain == false then
+            if db.soundOnWin == nil then db.soundOnWin = false end
+            if db.soundOnLose == nil then db.soundOnLose = false end
+        end
+        db.drainSoundSplit = true
+    end
     return db
 end
 

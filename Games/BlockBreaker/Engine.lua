@@ -5,31 +5,18 @@ A.BB_Engine={state="IDLE",gameState=nil,_sessionId=nil,_generation=0}
 local E=A.BB_Engine
 local GAME_ID="BLOCKBREAKER"
 local loop=A.GameLoop.Create("ArcadiaNexus_BB_LoopFrame")
-local SND_PATH      = "Interface\\AddOns\\ArcadiaNexus\\Games\\BlockBreaker\\assets\\sounds\\"
-local SND_BLOCK_HIT = SND_PATH .. "block_hit.ogg"
-local SND_PADDLE    = SND_PATH .. "paddle_side_hit.ogg"
-local SND_POWERUP   = SND_PATH .. "power_up.ogg"
-local SND_WALL_HIT  = SND_PATH .. "wall_hit.ogg"
-
--- SOUNDKIT-IDs für Sounds ohne eigene Datei
-local SND_LIFELOST = 847   -- INTERFACE_SOUND_LOST_TARGET_UNIT
-local SND_WIN      = 8959  -- UI_ACHIEVEMENT_TOAST_SPARK
-local SND_LOSE     = 847   -- IG_QUEST_ABANDON
-
--- Eigene Sound-Datei abspielen (nur wenn Sound aktiviert)
-local function PlayBBFile(Settings, key, path)
-    if Settings and Settings:Get("soundEnabled") and Settings:Get(key) then
-        PlaySoundFile(path, "Master")
-    end
-end
-
--- SOUNDKIT-Sound abspielen
-local function PlayBBSound(Settings, key, soundId)
-    if Settings and Settings:Get("soundEnabled") and Settings:Get(key) then
-        PlaySound(soundId, "Master")
-    end
-end
-
+-- Eigene Klänge aus _tools/gen_bb_sounds.py. gap: Mehrere Bälle treffen oft fast gleichzeitig, das klingt dann nur einmal.
+local sounds=A.UI.Sounds.New({
+    dir="Games\\BlockBreaker\\assets\\sounds\\", settings=function() return A.BB_Settings end,
+    cues={
+        wall={file="bb_wall",switch="soundOnBounce",gap=.06}, paddle={file="bb_paddle",switch="soundOnBounce",gap=.06},
+        crystal={file={"bb_crystal1","bb_crystal2","bb_crystal3","bb_crystal4"},switch="soundOnBreak",gap=.07},
+        iron={file="bb_iron",switch="soundOnDamage",gap=.07}, blast={file="bb_blast",switch="soundOnBlast",gap=.15},
+        gate={file="bb_gate",switch="soundOnGate"}, powerup={file="bb_powerup",switch="soundOnPowerUp",gap=.1},
+        life={file="bb_life",switch="soundOnLifeLost"},
+        win={shared="win",switch="soundOnWin"}, lose={shared="lose",switch="soundOnLose"},
+    },
+})
 
 local function Call(method,...)
     local R=A.BB_Renderer
@@ -274,7 +261,7 @@ function E:_HandleLevelWin()
     gs.clearReady=true; gs.transitionRemaining=0
     if gs.clearPresented then return end
     gs.clearPresented=true
-    PlayBBSound(A.BB_Settings,"soundOnWin",SND_WIN)
+    sounds:Play("win")
     Call(gs.practice and "ShowPracticeResult" or "ShowLevelWin",gs)
 end
 function E:ContinueToNextLevel(expected)
@@ -288,6 +275,7 @@ function E:ContinueToNextLevel(expected)
     Call("OnLevelAdvanced",gs); self:_StartLoop(); return true
 end
 function E:RetryLevel() return false end
+-- defer: Der Aufrufer (_Tick) spielt den Klang und zeigt das Ergebnis selbst.
 function E:_HandleGameOver(_,defer)
     local gs=self.gameState
     if not gs or gs.runClosed then return end
@@ -297,8 +285,7 @@ function E:_HandleGameOver(_,defer)
         self:_StopLoop(); self:_NeutralizeInput()
         if self._sessionId then A.Lifecycle:EndGame(GAME_ID,self._sessionId); self._sessionId=nil end
         if self.gameState~=gs then return end
-        PlayBBSound(A.BB_Settings,"soundOnLose",SND_LOSE)
-        if not defer then Call("ShowPracticeResult",gs) end
+        if not defer then sounds:Play("lose"); Call("ShowPracticeResult",gs) end
         return
     end
     gs.runClosed=true; gs.phase="GAMEOVER"; gs.gameOver=true; self.state="GAMEOVER"
@@ -306,8 +293,7 @@ function E:_HandleGameOver(_,defer)
     if self._sessionId then A.Lifecycle:EndGame(GAME_ID,self._sessionId); self._sessionId=nil end
     self:_Book(gs)
     if self.gameState~=gs then return end
-    PlayBBSound(A.BB_Settings,"soundOnLose",SND_LOSE)
-    if not defer then Call("ShowGameOver",gs) end
+    if not defer then sounds:Play("lose"); Call("ShowGameOver",gs) end
 end
 function E:_Tick(dt)
     local gs=self.gameState
@@ -338,18 +324,21 @@ function E:_Tick(dt)
     if self.gameState~=gs or self._generation~=gen then return end
     local S=A.BB_Settings
     for _,act in ipairs(actions) do
-        if act.type=="bounce_wall" then PlayBBFile(S,"soundOnBounce",SND_PADDLE); Call("OnWallHit",act.side,gs)
-        elseif act.type=="bounce_paddle" then PlayBBFile(S,"soundOnBounce",SND_PADDLE); Call("OnPaddleHit",gs)
+        if act.type=="bounce_wall" then sounds:Play("wall"); Call("OnWallHit",act.side,gs)
+        elseif act.type=="bounce_paddle" then sounds:Play("paddle"); Call("OnPaddleHit",gs)
         elseif act.type=="break_block" then
-            if act.wave==0 then PlayBBFile(S,"soundOnBreak",SND_BLOCK_HIT) end   -- eine Sprengung klingt einmal, nicht je Block
+            if act.wave==0 then sounds:Play("crystal") end   -- eine Sprengung klingt einmal, nicht je Block
             Call("OnBlockBroken",act,gs)
-        elseif act.type=="blast" then if act.wave==0 then PlayBBFile(S,"soundOnBreak",SND_WALL_HIT) end; Call("OnBlast",act,gs)
-        elseif act.type=="gate_open" then PlayBBFile(S,"soundOnBreak",SND_POWERUP); Call("OnGateOpen",gs)
-        elseif act.type=="damage_block" then PlayBBFile(S,"soundOnBreak",SND_WALL_HIT); Call("OnBlockDamaged",act.row,act.col,act.newTyp,gs)
+        elseif act.type=="blast" then if act.wave==0 then sounds:Play("blast") end; Call("OnBlast",act,gs)
+        elseif act.type=="gate_open" then sounds:Play("gate"); Call("OnGateOpen",gs)
+        elseif act.type=="damage_block" then sounds:Play("iron"); Call("OnBlockDamaged",act.row,act.col,act.newTyp,gs)
         elseif act.type=="powerup_drop" then Call("OnPowerUpDropped",act.puType,act.x,act.y,gs)
-        elseif act.type=="powerup_collect" then PlayBBFile(S,"soundOnPowerUp",SND_POWERUP); Call("OnPowerUpCollected",act.puType,gs)
+        elseif act.type=="powerup_collect" then sounds:Play("powerup"); Call("OnPowerUpCollected",act.puType,gs)
         elseif act.type=="powerup_expired" then Call("OnPowerUpExpired",act.puType,gs)
-        elseif act.type=="life_lost" then PlayBBSound(S,"soundOnLifeLost",SND_LIFELOST); if S:Get("screenFlash") then Call("FlashScreen",1,0.1,0.1) end; Call("OnLifeLost",gs)
+        elseif act.type=="life_lost" then
+            -- Letztes Leben: nur die Niederlage; ist sie abgeschaltet, das verlorene Leben.
+            if not (ended and sounds:Play("lose")) then sounds:Play("life") end
+            if S:Get("screenFlash") then Call("FlashScreen",1,0.1,0.1) end; Call("OnLifeLost",gs)
         -- Letzter Ball verloren: Level neu mit 1 Ball. Sofort sichern, dann Feld neu aufbauen.
         elseif act.type=="level_restart" then self:_Save(); Call("OnLevelAdvanced",gs) end
         if self.gameState~=gs or self._generation~=gen then return end

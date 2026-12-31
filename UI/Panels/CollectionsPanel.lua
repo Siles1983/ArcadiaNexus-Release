@@ -16,7 +16,7 @@ local ArcadiaNexus = _G.ArcadiaNexus
     Enthüllen: Gespeichert wird sofort beim Klick, die Animation ist nur Schau. `anims` hängt an der Trophäe,
     nicht am Rahmen: Neuaufbau und Scrollen stören sie nicht. Klick auf die Vitrine oder ins Freie springt ans Ende,
     Klick auf ein anderes Fragezeichen beendet die laufende und startet die neue. Schließen verliert nichts.
-    Bilder: Vitrine, Fragezeichen und je Seltenheit ein Beschlag über der enthüllten Trophäe, nie vorher.
+    Bilder: Vitrine, Fragezeichen und je Seltenheit ein Beschlag über der enthüllten Trophäe, nie vorher (UI/Core/TrophyCase.lua).
 
     Gamepad: Das sichtbare Tab meldet sich als Quelle „collections“ bei UI.GamepadInput an. Kreuz klickt (enthüllen, Jubelpose,
     Gruppe klappen), Kreis überspringt das Enthüllen und leert sonst die Suche. Der Größenregler bleibt der Maus vorbehalten.
@@ -33,13 +33,14 @@ local ArcadiaNexus = _G.ArcadiaNexus
 
 local A  = ArcadiaNexus
 local UI = A.UI
+local TC = UI.TrophyCase -- Zeichnen der Vitrine, gemeinsam mit dem Profil
 
 local CP = {}
 UI.CollectionsPanel = CP
 
 local COLUMNS = { KEY = "collectionColumns", MIN = 4, MAX = 8, DEFAULT = 6 }
 local GROUP_PREFIX = "col_" -- Klappzustand in ClientSettingsStore categoryGroupState
-local GLOBAL_GROUP = "ARCADIA"
+local GLOBAL_GROUP = TC.GLOBAL_GROUP
 
 local INSET_X, TOP_Y, BOTTOM_Y = 14, 12, 12
 local HEAD_H, HEAD_GAP = 28, 10
@@ -50,34 +51,12 @@ local HINT_H = 40
 local SEARCH_W, FILTER_W, REVEAL_W = 170, 120, 170
 local DEBOUNCE_SEC = 0.05
 local ASSET = "Interface\\AddOns\\ArcadiaNexus\\UI\\Assets\\Collections\\"
--- Maße im Vitrinenbild (docs/GDD/Sammlungen/bau_vorlagen.py): Feld der Trophäe, ihre Standlinie auf dem Brett, Fragezeichen
-local CASE = { W = 384, H = 512, FIELD = 288, FOOT = 420, QUESTION = 192, MIDDLE = 276 }
-local WHOLE = { 1, 1, 0, 0, 1, 1 } -- Trophäe ohne box: das ganze Bild, quadratisch
--- Büste (trophy.bust): kleiner und hinter dem Sockel, der ihre abgeschnittene Unterkante verdeckt
-local BUST = { FIELD = 240, FOOT = 372, SOCKLE = { 48, 348, 288, 72 } }
-local HANG = { FIELD = 220, TOP = 52 } -- hängt von hier herab, die Oberkante knapp vor dem Holz des Bogens
 local FRAMES_PER_SEC = 8
--- Beschlag je Seltenheit; Gewöhnlich bleibt blankes Holz.
-local RIM = { rare = ASSET .. "col_rim_rare", epic = ASSET .. "col_rim_epic", legendary = ASSET .. "col_rim_legendary" }
--- Schmuck auf dem Brett in jeder dritten Vitrine: { Bild, x, y, Breite, Höhe }
-local DECO = {
-    [0] = { ASSET .. "col_deco_books", 36, 356, 88, 60 },
-    [3] = { ASSET .. "col_deco_candle", 300, 332, 48, 84 },
-    [6] = { ASSET .. "col_deco_ink", 36, 316, 68, 100 },
-}
 local DURATION = { reveal = 1.2, cheer = 1.0 }
 local STAGGER = 0.12 -- „Alle enthüllen“: Abstand zwischen zwei Vitrinen
 
 local FILTERS = { "all", "ready", "revealed", "missing" }
 local STATE_OF_FILTER = { ready = "ready", revealed = "revealed", missing = "locked" }
--- Farbe der Seltenheit im Tooltip, wie bei Gegenständen in WoW
-local RARITY = {
-    common    = { 0.78, 0.74, 0.66 },
-    rare      = { 0.00, 0.44, 0.87 },
-    epic      = { 0.64, 0.21, 0.93 },
-    legendary = { 1.00, 0.50, 0.00 },
-}
-
 local filter = "all"
 local items = {}              -- Plätze von oben nach unten: { kind, group|trophy, state, x, y, h }
 local shown = {}              -- [platz] = Rahmen
@@ -96,12 +75,6 @@ local function ViewHeight()
     return select(2, A.Layout.GetContentSize(false)) - TOP_Y - HEAD_H - HEAD_GAP - BOTTOM_Y
 end
 
---- Text der Trophäe in der aktiven Sprache; Englisch ist Pflicht und damit der Rückfall.
-local function Text(trophy, field)
-    local de = A.ActiveLocale == "deDE" and trophy[field .. "_de"]
-    return type(de) == "string" and de ~= "" and de or trophy[field .. "_en"]
-end
-
 -- ============================================================
 -- GRÖSSE
 -- ============================================================
@@ -113,7 +86,7 @@ local function LoadColumns()
     local n = A.ClientSettingsStore.GetNumber(COLUMNS.KEY, COLUMNS.DEFAULT)
     columns = ValidColumns(n) and n or COLUMNS.DEFAULT
     tileW = math.floor((GridWidth() - GAP * (columns - 1)) / columns)
-    tileH = math.floor(tileW * 4 / 3) -- S3: Vitrine im Verhältnis 3:4
+    tileH = TC.Height(tileW)
 end
 
 -- ============================================================
@@ -129,16 +102,13 @@ local function ShowTip(tile)
     if IsRevealing(trophy) then
         UI.HideFrameTooltip() -- der Name kommt erst mit dem Bild
     elseif tile._state == "locked" then
-        UI.ShowFrameTooltip(tile, nil, Text(trophy, "hint"))
+        UI.ShowFrameTooltip(tile, nil, TC.Text(trophy, "hint"))
     elseif tile._state == "ready" then
         UI.ShowFrameTooltip(tile, nil, L("collections_ready_tt"))
     else
-        local c = RARITY[trophy.rarity]
-        local text = ("|cff%02x%02x%02x%s|r\n%s"):format(c[1] * 255, c[2] * 255, c[3] * 255,
-            L("collections_rarity_" .. trophy.rarity), Text(trophy, "desc"))
-        local day = A.Format.Date(A.CollectionStore.Get().unlocked[trophy.id], { year4 = true })
-        if day ~= "" then text = text .. "\n|cff999999" .. L("collections_earned"):format(day) .. "|r" end
-        UI.ShowFrameTooltip(tile, Text(trophy, "title"), text)
+        local text, day = TC.RarityText(trophy) .. "\n" .. TC.Text(trophy, "desc"), TC.EarnedText(trophy)
+        if day then text = text .. "\n|cff999999" .. day .. "|r" end
+        UI.ShowFrameTooltip(tile, TC.Text(trophy, "title"), text)
     end
 end
 
@@ -157,28 +127,10 @@ end
 
 local function CreateTile(poolParent)
     local tile = CreateFrame("Button", nil, poolParent)
-    local case = tile:CreateTexture(nil, "BACKGROUND")
-    case:SetAllPoints(tile)
-    case:SetTexture(ASSET .. "col_case")
-    tile._deco = tile:CreateTexture(nil, "BORDER")
+    TC.AddBack(tile)
     tile._glow = UI.CreateGoldActive(tile, 3, 3, 3, 3)
     UI.CreateGoldHover(tile, 3, 3, 3, 3)
-
-    -- Trophäen externer Addons können Client-Symbole sein: Die nie mit Wrap- oder Filterangaben laden.
-    local question = tile:CreateTexture(nil, "ARTWORK", nil, 1)
-    question:SetTexture(ASSET .. "col_question")
-    tile._question = question
-
-    local art = tile:CreateTexture(nil, "ARTWORK", nil, 2)
-    tile._art = art
-    local shine = tile:CreateTexture(nil, "ARTWORK", nil, 3) -- dasselbe Bild noch einmal als Licht (flackern)
-    shine:SetAllPoints(art)
-    shine:SetBlendMode("ADD")
-    tile._shine = shine
-    tile._sockle = tile:CreateTexture(nil, "ARTWORK", nil, 4)
-    tile._sockle:SetTexture(ASSET .. "col_sockle")
-    tile._rim = tile:CreateTexture(nil, "ARTWORK", nil, 5)
-    tile._rim:SetAllPoints(tile)
+    TC.AddArt(tile)
 
     -- Rauch und Glanz über den Nachbarn
     local fx = CreateFrame("Frame", nil, tile)
@@ -187,7 +139,7 @@ local function CreateTile(poolParent)
     tile._fx, tile._smoke = fx, {}
     for i = 1, 2 do
         local smoke = fx:CreateTexture(nil, "ARTWORK", nil, i)
-        smoke:SetPoint("CENTER", question, "CENTER", 0, 0)
+        smoke:SetPoint("CENTER", tile._question, "CENTER", 0, 0)
         smoke:SetTexture(ASSET .. "col_fx_smoke")
         tile._smoke[i] = smoke
     end
@@ -213,78 +165,24 @@ end
 --- Fortschritt 0 bis 1 zwischen den Zeitpunkten a und b
 local function Progress(t, a, b) return math.max(0, math.min(1, (t - a) / (b - a))) end
 
---- Rechteck x, y, Breite, Höhe im Vitrinenbild
-local function PlacePart(tile, tex, x, y, w, h)
-    local k = tileW / CASE.W
-    tex:SetSize(w * k, h * k)
-    tex:SetPoint("TOPLEFT", tile, "TOPLEFT", x * k, -y * k)
-end
-
---- Fest nach Gruppe und Nummer, damit sich beim Scrollen und Umschalten nichts ändert. Büsten haben keinen Platz dafür.
-local function PlaceDeco(tile, trophy)
-    local deco = not trophy.bust and DECO[(trophy.nr + #trophy.group) % 9]
-    tile._deco:SetShown(deco and true or false)
-    if deco then
-        tile._deco:SetTexture(deco[1])
-        PlacePart(tile, tile._deco, deco[2], deco[3], deco[4], deco[5])
-    end
-end
-
---- Das Motiv (trophy.box) füllt das Trophäenfeld und steht auf dem Brett; beim Vergrößern wächst es von dort nach oben.
---- Hängendes wächst vom Bogen nach unten, Schwebendes hält sich in der Mitte des Felds.
-local function PlaceArt(tile, scale, y)
-    local box = tile._trophy.box or WHOLE
-    local w, h, left, top, bottom = box[1], box[2], box[3], box[4], box[6]
-    local k = tileW / CASE.W
-    local place = tile._trophy.hang and HANG or tile._trophy.bust and BUST or CASE
-    local px = place.FIELD * k / math.max(box[5] - left, bottom - top) * scale
-    local foot = place.FOOT and place.FOOT * k or HANG.TOP * k + (bottom - top) * px
-    if tile._trophy.motion == "float" then foot = foot - (place.FIELD * k * scale - (bottom - top) * px) / 2 end
-    tile._art:SetSize(w * px, h * px)
-    tile._art:SetPoint("CENTER", tile, "CENTER", (w - left - box[5]) / 2 * px, CASE.H / 2 * k - foot + (bottom - h / 2) * px + y)
-end
-
-local function PlaceQuestion(tile, scale, angle)
-    local k = tileW / CASE.W
-    tile._question:SetSize(CASE.QUESTION * k * scale, CASE.QUESTION * k * scale)
-    tile._question:SetPoint("CENTER", tile, "CENTER", 0, (CASE.H / 2 - CASE.MIDDLE) * k)
-    tile._question:SetRotation(angle)
-end
-
-local function SetArtPath(tile, path)
-    if tile._artPath == path then return end
-    tile._artPath = path
-    tile._art:SetTexture(path)
-end
-
-local function ShowArt(tile, on)
-    tile._art:SetShown(on)
-    tile._question:SetShown(not on)
-    tile._shine:SetShown(on and tile._trophy.motion == "flicker" and not tile._trophy.frames)
-    tile._sockle:SetShown(on and tile._trophy.bust == true)
-    local rim = on and RIM[tile._trophy.rarity]
-    if rim then tile._rim:SetTexture(rim) end
-    tile._rim:SetShown(rim ~= nil and rim ~= false)
-end
-
 --- Bereit: alle drei Sekunden kurz wackeln, jede Vitrine zu ihrer eigenen Zeit; dazu ruhig leuchten.
 local function DrawReady(tile)
     local t = (clock + tile._trophy.nr * 0.73) % 3
-    PlaceQuestion(tile, 1, t < 0.6 and math.sin(t / 0.6 * math.pi * 4) * 0.22 * (1 - t / 0.6) or 0)
+    TC.PlaceQuestion(tile, 1, t < 0.6 and math.sin(t / 0.6 * math.pi * 4) * 0.22 * (1 - t / 0.6) or 0)
     tile._glow:SetAlpha(0.7 + 0.3 * math.sin(clock * 2.5))
 end
 
 --- Fragezeichen bläht sich auf, Rauch quillt, bei 0,4 s erscheint die Trophäe mit kurzem Glanz.
 local function DrawReveal(tile, t)
     local out = t >= 0.4
-    ShowArt(tile, out)
+    TC.ShowArt(tile, out)
     tile._glow:SetAlpha(out and 0 or 1)
     if t < 0 then return DrawReady(tile) end
     if out then
         local p = Progress(t, 0.4, 0.8)
-        PlaceArt(tile, 0.6 + 0.4 * p + 0.12 * math.sin(p * math.pi), 0)
+        TC.PlaceArt(tile, 0.6 + 0.4 * p + 0.12 * math.sin(p * math.pi), 0)
     else
-        PlaceQuestion(tile, 1 + 0.6 * Progress(t, 0, 0.35), 0)
+        TC.PlaceQuestion(tile, 1 + 0.6 * Progress(t, 0, 0.35), 0)
     end
     local alpha = Progress(t, 0.18, 0.4) * (1 - Progress(t, 0.55, 1.2))
     local size = tileW * (0.6 + 0.8 * Progress(t, 0.18, 1.2))
@@ -301,7 +199,7 @@ end
 local function DrawFlicker(tile)
     local trophy = tile._trophy
     if trophy.frames then
-        SetArtPath(tile, trophy.frames[math.floor(clock * FRAMES_PER_SEC) % #trophy.frames + 1])
+        TC.SetArtPath(tile, trophy.frames[math.floor(clock * FRAMES_PER_SEC) % #trophy.frames + 1])
     else
         tile._shine:SetAlpha(0.18 + 0.10 * math.sin(clock * 9 + trophy.nr) + 0.08 * math.sin(clock * 23))
     end
@@ -324,10 +222,10 @@ local function DrawTile(tile)
         if trophy.motion == "flicker" then
             DrawFlicker(tile)
         else
-            SetArtPath(tile, anim and trophy.cheer or trophy.art)
+            TC.SetArtPath(tile, anim and trophy.cheer or trophy.art)
         end
         if anim or trophy.motion == "float" then
-            PlaceArt(tile, 1, y)
+            TC.PlaceArt(tile, 1, y)
             return true
         end
         return trophy.motion == "flicker"
@@ -340,19 +238,13 @@ local function FillTile(tile, item)
     local trophy, state = item.trophy, item.state
     local revealed, ready = state == "revealed", state == "ready"
     tile._trophy, tile._state = trophy, state
-    tile:SetSize(tileW, tileH)
-    if revealed then
-        SetArtPath(tile, trophy.art)
-        if trophy.motion == "flicker" and not trophy.frames then tile._shine:SetTexture(trophy.art) end
-        PlaceArt(tile, 1, 0)
-    end
-    PlaceQuestion(tile, 1, 0)
-    PlacePart(tile, tile._sockle, unpack(BUST.SOCKLE))
-    PlaceDeco(tile, trophy)
+    TC.Fit(tile, trophy, tileW)
+    if revealed then TC.SetArt(tile, trophy) end
+    TC.PlaceQuestion(tile, 1, 0)
     local lit = ready or IsRevealing(trophy)
     tile._question:SetDesaturated(not lit)
     tile._question:SetAlpha(lit and 1 or 0.45)
-    ShowArt(tile, revealed)
+    TC.ShowArt(tile, revealed)
     tile._glow:SetAlpha(ready and 1 or 0)
     tile._fx:Hide()
     DrawTile(tile)
@@ -415,7 +307,7 @@ end
 -- ============================================================
 --- Gruppen in Anzeigereihenfolge: Arcadia, Spiele wie in der Bibliothek, danach ausgeblendete alphabetisch.
 local function SortedGroups()
-    local GR, order, n = A.GameRegistry, { [GLOBAL_GROUP] = 0 }, 0
+    local order, n = { [GLOBAL_GROUP] = 0 }, 0
     for _, category in ipairs(UI.GetCategoryGroups(false)) do
         if not category.isFavGrp then
             for _, game in ipairs(category.games) do
@@ -426,7 +318,7 @@ local function SortedGroups()
     end
     local out = {}
     for _, group in ipairs(A.CollectionManager:GetGroups()) do
-        local label = group.id == GLOBAL_GROUP and "Arcadia" or GR.GetLabel(group.id) or group.id
+        local label = TC.GroupLabel(group.id)
         out[#out + 1] = { id = group.id, label = label, trophies = group.trophies,
             open = A.ClientSettingsStore.GetGroupOpen(GROUP_PREFIX .. group.id, true) }
     end
@@ -450,7 +342,7 @@ local function Matching(group, query)
     for _, trophy in ipairs(group.trophies) do
         local state = A.CollectionManager:GetState(trophy.id)
         local hit = byGroup
-            or state == "revealed" and string.find(string.lower(Text(trophy, "title")), query, 1, true) ~= nil
+            or state == "revealed" and string.find(string.lower(TC.Text(trophy, "title")), query, 1, true) ~= nil
         -- Was gerade enthüllt wird, bleibt auch im Filter „Bereit“ bis zum Ende stehen
         if hit and (filter == "all" or STATE_OF_FILTER[filter] == state or IsRevealing(trophy)) then
             list[#list + 1] = { trophy = trophy, state = state }

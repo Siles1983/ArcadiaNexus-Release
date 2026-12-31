@@ -36,6 +36,22 @@ local STONES = {"bgm_stone_ivory","bgm_stone_obsidian"}
 local OFF_STONES = {"bgm_off_ivory","bgm_off_obsidian"}
 local PRELOAD = {"bgm_board_midnight","bgm_trader_cheer","bgm_trader_wince","bgm_fx_dust","bgm_fx_glow","bgm_shadow","bgm_ring","bgm_target","bgm_target_hit",
     "bgm_die_1","bgm_die_2","bgm_die_3","bgm_die_4","bgm_die_5","bgm_die_6"}
+-- Alles aus dem gemeinsamen Satz. Die Klänge hängen an der Anzeige, nicht an der Engine: Ein Stein klingt, wenn er aufsetzt,
+-- und Züge der KI wie die des Partners im Mehrspieler klingen genau dann, wenn man sie sieht. Ein Sprung (Laden,
+-- Wiederverbinden) hat keinen Weg und bleibt still.
+local sounds = UI.Sounds.New({
+    settings = function() return A.BG_Settings end,
+    cues = {
+        roll = { shared = "dice",    switch = "soundOnRoll" },
+        move = { shared = "place",   switch = "soundOnMove" },
+        hit  = { shared = "capture", switch = "soundOnHit" },
+        off  = { shared = "chip",    switch = "soundOnBearOff" },
+        win  = { shared = "win",     switch = "soundOnWin" },
+        lose = { shared = "lose",    switch = "soundOnLose" },
+    },
+})
+local RESULT_GAP = 0.35                                -- s zwischen dem letzten Stein und dem Ergebnis
+local soundGuard = A.TimerGuard.New()                  -- wartendes Ergebnis; Verlassen, Lobby und neue Partie brechen es ab
 local function Loc() return A.GetLocaleTable("BACKGAMMON") end
 local function Engine() return A.BG_Engine end
 local function SetArt(tex, name) tex:SetTexture(ASSETS .. name, "CLAMP", "CLAMP", "TRILINEAR") end
@@ -111,6 +127,7 @@ function R:Init()
     self.frame:SetScript("OnShow", function() self:Render() end)
     self.frame:SetScript("OnHide", function()
         if A.HasMultiplayer() and A.Match.IsPresentingBoard() then return end
+        soundGuard:Cancel()
         A.GameSession:HandleRendererHide("BACKGAMMON", Engine(), function(e)
             if e.mode ~= "solo" then e:HideView() else e:SaveAndPause() end
         end)
@@ -397,6 +414,23 @@ local function Count(board, seat, point, bar)
     if point > 0 then return math.abs(board.points[point]) end
     return bar and board.bar[seat] or board.off[seat]
 end
+function R:_Play(name) if self.frame:IsVisible() then sounds:Play(name) end end
+--- Aufsetzen: ein Klang für alles, was zwischen den beiden Ständen geschah (beim Abkürzen mehrere Schritte).
+function R:_PlayLanding(before, after, seat)
+    local foe = 3 - seat
+    self._landedAt = GetTime()
+    self:_Play(after.bar[foe] > before.bar[foe] and "hit" or after.off[seat] > before.off[seat] and "off" or "move")
+end
+--- Ergebnis, wenn alle Steine liegen. Im Mehrspieler kommt der Dialog schon, während der Partner noch zieht.
+function R:_PlayResult(won)
+    local M, wait = self._motion, 0
+    if M then
+        for i = M.i, #M.steps do wait = wait + M.steps[i].time end
+        wait = wait - M.t + RESULT_GAP
+    elseif self._landedAt then wait = RESULT_GAP - (GetTime() - self._landedAt) end
+    local name = won and "win" or "lose"
+    if wait > 0 then soundGuard:After(wait, function() self:_Play(name) end) else self:_Play(name) end
+end
 --- Regung und Effekt eines Schritts; board ist der Stand davor.
 function R:_StepEffect(step, board, quiet)
     local m, me = step.move, step.seat == self._me
@@ -432,6 +466,7 @@ function R:_EndStep(M)
     local step = M.steps[M.i]
     local m, seat, board = step.move, step.seat, M.board
     self.flyers[1]:Hide()
+    if not step.back then self:_PlayLanding(board, M.after, seat) end
     if not step.back and self:_StepEffect(step, board) then
         local foe = 3 - seat
         M.hit = { seat = foe, t = 0, from = StonePos(self._flip, "point", m.to, foe, 1),
@@ -474,15 +509,17 @@ function R:_FinishMotion()
     self._motion = nil
     A.GameLoop.StopAnimation(self.motionFrame)
     for _, f in ipairs(self.flyers) do f:Hide() end
-    local board = M.board
+    local board, seat = M.board, nil
     for i = math.max(1, M.i), #M.steps do
         local step = M.steps[i]
-        if not step.back then self:_StepEffect(step, board, true); board = A.BG_Logic.Step(board, step.seat, step.move) end
+        if not step.back then self:_StepEffect(step, board, true); board, seat = A.BG_Logic.Step(board, step.seat, step.move), step.seat end
     end
+    if seat then self:_PlayLanding(M.board, board, seat) end
     for _, b in ipairs(self.dice) do b.tex:SetRotation(0) end
 end
 function R:_Skip() if self._motion then self:_FinishMotion(); self:Render() end end
 function R:_StopMotion()
+    soundGuard:Cancel()
     self._motion, self._shown = nil, nil
     A.GameLoop.StopAnimation(self.motionFrame)
     for _, f in ipairs(self.flyers) do f:Hide() end
@@ -507,7 +544,7 @@ function R:_Plan(old, v)
             for i, m in ipairs(e:StepsTo(old.revision, v.board) or {}) do
                 steps[i] = { move = m, seat = old.turn, time = CFG.foe_t }
             end
-            if steps[1] then plan.dice, plan.used = old.dice, {} end
+            if steps[1] then plan.dice, plan.used = old.dice, {} else self:_PlayLanding(old.board, v.board, old.turn) end
         end
     end
     if s.winner ~= 0 and not v.mp and not e._dialogShown then plan.tail = CFG.result_t end
@@ -527,10 +564,12 @@ function R:_Follow(v)
     local draft, dice = {}, {}
     for i, m in ipairs(v.draft) do draft[i] = m end
     for i, d in ipairs(s.dice) do dice[i] = d end
+    self._live = old and s.revision == old.revision + 1    -- dabei gewesen, nicht erst geladen oder wiederverbunden
     self._shown = { key = key, revision = s.revision, phase = s.phase, turn = s.turn, draft = draft, dice = dice,
         board = A.BG_Logic.Copy(v.board) }
     if not plan then return end
     self._motion = plan
+    if plan.roll then self:_Play("roll") end
     if plan.steps[1] then self:_BeginStep(plan) else plan.i = 1; self:_DrawBoard(plan.roll and plan.board or v.board, self._flip) end
     A.GameLoop.Animate(self.motionFrame, function(dt) self:_Tick(dt) end)
 end
@@ -723,6 +762,7 @@ function R:Render()
     Enabled(self.undo,v.canAct and v.draftCount>0)
     if s.winner~=0 and v.state=="FINISHED" and e._resultEmitted and not e._dialogShown and (v.mp or not M) and self.frame:IsShown() then
         e._dialogShown=true; self:ShowGameOver(v)
+        if self._live then self:_PlayResult(s.winner==v.seat) end
     end
 end
 function R:ShowGameOver(v)

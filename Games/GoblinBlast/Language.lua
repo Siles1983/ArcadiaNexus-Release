@@ -121,10 +121,14 @@ ArcadiaNexus.RegisterLocale("GOBLINBLAST", "deDE", {
 
     -- Settings-Panel: Sounds
     sound_enabled   = "Sounds aktiviert",
+    sound_start     = "Spielstart",
+    sound_bomb      = "Bombe legen",
     sound_explode   = "Explosion",
     sound_powerup   = "Power-up",
-    sound_die       = "Treffer / Spiel vorbei",
+    sound_shield    = "Schild hält",
+    sound_die       = "Leben verloren",
     sound_win       = "Sieg",
+    sound_lose      = "Niederlage",
 
     -- Settings-Panel: Spielanleitung
     guide_goal      = "|cffffff00Ziel:|r Die Kampagne hat vier Hallen mit je zehn Leveln. Jedes Level hat einen Auftrag: alle Gegner besiegen, den Ausgang finden, Tresore und Kessel sprengen, vor der Zündschnur fliehen oder den Boss besiegen. Im Endlos-Modus räumst du 12 Stufen mit Zufallsfeldern in einem Durchlauf.",
@@ -263,10 +267,14 @@ ArcadiaNexus.RegisterLocale("GOBLINBLAST", "enUS", {
 
     -- Sounds
     sound_enabled   = "Sounds enabled",
+    sound_start     = "Game start",
+    sound_bomb      = "Drop a bomb",
     sound_explode   = "Explosion",
     sound_powerup   = "Power-up",
-    sound_die       = "Hit / Game Over",
+    sound_shield    = "Shield holds",
+    sound_die       = "Life lost",
     sound_win       = "Victory",
+    sound_lose      = "Defeat",
 
     -- Guide
     guide_goal      = "|cffffff00Goal:|r The campaign has four halls of ten levels each. Every level has a job: defeat all enemies, find the exit, blow up safes and boilers, outrun the fuse or beat the boss. Endless mode is a single run through 12 stages with random layouts.",

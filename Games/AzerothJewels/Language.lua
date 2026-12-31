@@ -106,10 +106,10 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "deDE", {
     lbl_reduced_motion  = "Weniger Bewegung",
     lbl_impact_fx       = "Fliegende Punkte und Bildruck",
     sound_enabled       = "Sound aktiviert",
-    sound_match         = "Match-Sound",
-    sound_powerup       = "PowerUp-Sound",
-    sound_gameover      = "Spiel-Ende-Sound",
-    sound_lowmoves      = "Warn-Tick bei wenigen Zügen",
+    sound_match         = "Juwelen auflösen",
+    sound_powerup       = "PowerUp einsetzen",
+    sound_gameover      = "Sieg und Niederlage",
+    sound_lowmoves      = "Nur noch wenige Züge",
 
     -- Spielanleitung
     guide_1             = "Ziel: Erfülle das Level-Ziel (Punkte oder Juwelen sammeln) bevor die Züge ausgehen. Sammelziele zeigen Fortschritt als Balken; hinterherhinkende Zielfarben erscheinen etwas häufiger.",
@@ -227,10 +227,10 @@ ArcadiaNexus.RegisterLocale("AZEROTHJEWELS", "enUS", {
     lbl_reduced_motion  = "Reduce motion",
     lbl_impact_fx       = "Flying scores and screen shake",
     sound_enabled       = "Sound enabled",
-    sound_match         = "Match sound",
-    sound_powerup       = "PowerUp sound",
-    sound_gameover      = "Game over sound",
-    sound_lowmoves      = "Warning tick at low moves",
+    sound_match         = "Clearing jewels",
+    sound_powerup       = "Using a PowerUp",
+    sound_gameover      = "Victory and defeat",
+    sound_lowmoves      = "Few moves left",
 
     -- How to play
     guide_1             = "Goal: Meet the level goal (score or collect jewels) before you run out of moves. Collect goals show a progress bar; lagging target colors spawn a bit more often.",

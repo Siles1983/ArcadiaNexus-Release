@@ -16,15 +16,22 @@ local ArcadiaNexus = _G.ArcadiaNexus
     Von Hand (Kompendium → Changelog → „Was gibt's Neues?“) immer, ohne die Sitzungsregel zu berühren.
     Häkchen speichert die Version in ClientSettingsStore `whatsNewSeenVersion` (accountweit), Abwählen löscht sie;
     übernommen wird beim Schließen (auch wenn der Hub geschlossen wird). Esc schließt nur das Fenster.
+    Versionen (Siles, 2026-12-30): Unter der gezeigten Version stehen die früheren derselben Reihe (1.3.x) mit neuen Spielen
+    oder Höhepunkten, je eine Kopfzeile zum Auf- und Zuklappen. Die neueste ist offen, es ist höchstens eine offen.
+    Bei nur einer Version entfällt die Kopfzeile. Die Höhe folgt dem Inhalt; der obere Rand bleibt dabei stehen.
+    Kopf: Logo mit Funkeln (UI.WelcomeLogo), darunter die Sprechblase mit Titel und Spruch, rechts die Figur aus
+    MailManager:GetAnnouncer() (ein Klick bringt den nächsten Spruch). Ohne Figur nimmt die Sprechblase die ganze Breite.
     Höhe (Audit 1.3.0, N-017): höchstens Hub bzw. Bildschirm minus Rand. Logo, Titel, Häkchen und Knöpfe stehen fest,
     neue Spiele und Höhepunkte liegen in einem Bildlauf (Leiste nur, wenn der Text nicht passt).
     Gamepad (Schritt 6): meldet sich als Quelle „whatsnew“ der Ansicht „Bibliothek“ an (UI.GamepadInput), auch in
-    der Listenansicht; Start auf „Weiter“, Kreis schließt, hoch/runter scrollt über den Knöpfen hinaus den Text.
+    der Listenansicht; Start auf „Weiter“, Kreis schließt, hoch/runter scrollt über den Knöpfen hinaus den Text. Auf der Kopfzeile einer
+    offenen Version blättert runter zuerst durch ihren Text (_padRead), dann erst weiter zur nächsten.
 
     Exportiert (ArcadiaNexus.UI.WhatsNew):
         WN.GetCurrentVersion() → string|nil
         WN.GetEntry(version)   → Eintrag aus ChangelogData oder nil
         WN.GetDisplayEntry(version) → Eintrag, den das Fenster zeigt (Zwischenupdate: letzte Version mit Höhepunkten)
+        WN.GetDisplayEntries(version) → Liste: dieser Eintrag und die früheren seiner Reihe mit Inhalt, neueste zuerst
         WN.ShouldAutoShow()    → bool, grund ("session"|"noentry"|"seen"|"combat"|"tour"|nil)
         WN.OnHubShown()
         WN.Show(version?)      → Fenster für version (Standard: TOC-Version, sonst neueste); false ohne Daten/Hub
@@ -40,11 +47,14 @@ local WN = {}
 UI.WhatsNew = WN
 
 local SEEN_KEY = "whatsNewSeenVersion"
-local LOGO = "Interface/AddOns/ArcadiaNexus/UI/Assets/Logo/an01.tga"
+local BUBBLE = "Interface/AddOns/ArcadiaNexus/UI/Assets/WhatsNew/wn_bubble" -- 344 × 84 für ein Schriftfeld von 324 × 74
 local WIN_W, PAD = 490, 18
-local LOGO_W, LOGO_H = 160, 102
-local BAR_W = 26          -- Platz rechts neben dem Text für die Bildlaufleiste
+local LOGO_W, LOGO_H = 146, 93
+local FIGURE_H, NOTE_H = 132, 74 -- Figur und Pergament stehen auf einer Linie
+local TOP_H = PAD + LOGO_H + 6 + NOTE_H + 14
+local SIDE = 26           -- Rand links und rechts; rechts liegt darin die Bildlaufleiste
 local EDGE = 20           -- Mindestabstand des Fensters zum Rand von Hub und Bildschirm
+local HEAD_H, HEAD_GAP = 26, 4 -- Kopfzeile einer Version (roter Balken der Bibliothek)
 local FOOT_H = 14 + 32 + 22 + PAD -- Abstand, Häkchen, Knöpfe, Rand
 
 WN._shownThisSession = false
@@ -80,6 +90,21 @@ function WN.GetDisplayEntry(version)
         if reached and (e.newGames or e.highlights) then return e end
     end
     return nil
+end
+
+local function Series(version) return version:match("^%d+%.%d+") end
+
+function WN.GetDisplayEntries(version)
+    local first = WN.GetDisplayEntry(version)
+    if not first then return nil end
+    local list, reached = {}, false
+    for _, e in ipairs(A.ChangelogData) do
+        reached = reached or e == first
+        if reached and Series(e.version) == Series(first.version) and (e.newGames or e.highlights) then
+            list[#list + 1] = e
+        end
+    end
+    return list
 end
 
 local function IsSeen(version)
@@ -150,46 +175,101 @@ local function Build(main)
 
     local win = CreateFrame("Frame", nil, cover, "BackdropTemplate")
     win:SetWidth(WIN_W)
-    win:SetPoint("CENTER", cover, "CENTER", 0, 0)
     win:EnableMouse(true)
     win:SetClampedToScreen(true)
     win:SetBackdrop({
-        bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = true, tileEdge = true, tileSize = 16, edgeSize = 16,
-        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+        tileEdge = true, edgeSize = 16,
     })
-    win:SetBackdropColor(0.05, 0.05, 0.08, 0.97)
+    -- Deckend: Die Bibliothek dahinter darf nicht durchscheinen.
+    local solid = win:CreateTexture(nil, "BACKGROUND", nil, -8)
+    solid:SetPoint("TOPLEFT", win, "TOPLEFT", 3, -3)
+    solid:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -3, 3)
+    solid:SetColorTexture(0.04, 0.03, 0.03, 1)
+    local bg = UI.CreateHubBackground(win)
+    bg:SetDrawLayer("BACKGROUND", -7)
     win:SetBackdropBorderColor(0.90, 0.75, 0.30, 1)
     cover._win = win
 
-    local logo = win:CreateTexture(nil, "ARTWORK")
-    logo:SetSize(LOGO_W, LOGO_H)
-    logo:SetTexture(LOGO)
+    -- Figur rechts (nil, wenn kein Absender eine stellt)
+    local MM = A.MailManager
+    local who = MM and MM.GetAnnouncer and MM:GetAnnouncer()
+    local figure, figureW
+    if who then
+        local b = who.box
+        figureW = math.floor(FIGURE_H * (b[5] - b[3]) / (b[6] - b[4]) + 0.5)
+        figure = CreateFrame("Button", nil, win)
+        figure:SetSize(figureW, FIGURE_H)
+        figure:SetPoint("TOPRIGHT", win, "TOPRIGHT", -SIDE + 6, -(TOP_H - 14 - FIGURE_H))
+        figure._tex = figure:CreateTexture(nil, "ARTWORK")
+        figure._tex:SetAllPoints(figure)
+        figure:SetScript("OnClick", function() cover:Speak(1) end)
+        cover._figure = figure
+    end
+    local noteW = WIN_W - SIDE * 2 - (figure and figureW + 8 or 0)
 
-    local title = win:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    local logo = UI.WelcomeLogo:Create(win, LOGO_W, LOGO_H)
+    logo:SetPoint("TOP", win, "TOPLEFT", SIDE + noteW / 2, -PAD)
+    cover._logo = logo
+
+    -- Schriftfeld: Titel und Spruch
+    local note = CreateFrame("Frame", nil, win)
+    note:SetSize(noteW, NOTE_H)
+    note:SetPoint("TOPLEFT", win, "TOPLEFT", SIDE, -(TOP_H - 14 - NOTE_H))
+    -- Gemalte Sprechblase; das Bild ragt rundum etwas über das Schriftfeld, rechts mit der Spitze zur Figur.
+    local bubble = note:CreateTexture(nil, "BACKGROUND")
+    bubble:SetPoint("TOPLEFT", note, "TOPLEFT", -4, 5)
+    bubble:SetPoint("BOTTOMRIGHT", note, "BOTTOMRIGHT", 16, -5)
+    bubble:SetTexture(BUBBLE)
+    cover._bubble = bubble
+    local title = note:CreateFontString(nil, "OVERLAY", "QuestTitleFont")
+    title:SetPoint("TOP", note, "TOP", 0, -9)
+    title:SetWidth(noteW - 8)
+    title:SetWordWrap(false)
     title:SetJustifyH("CENTER")
+    title:SetTextColor(0.30, 0.10, 0.04)
     cover._title = title
+    local line = note:CreateFontString(nil, "OVERLAY", "QuestFont")
+    line:SetPoint("TOP", note, "TOP", 0, -32)
+    line:SetSize(noteW - 24, NOTE_H - 38)
+    line:SetJustifyH("CENTER")
+    line:SetJustifyV("TOP")
+    line:SetWordWrap(true)
+    line:SetTextColor(0.21, 0.13, 0.06)
+    cover._line = line
+
+    --- Nächster Spruch der Figur (step) oder ein zufälliger (nil); die Haltung wechselt beim Klick mit.
+    function cover:Speak(step)
+        if not who then return end
+        self._said = step and self._said % #who.lines + 1 or math.random(#who.lines)
+        self._pose = step and self._pose % #who.textures + 1 or 1
+        line:SetText(who.lines[self._said])
+        local b = who.box
+        figure._tex:SetTexture(who.textures[self._pose])
+        figure._tex:SetTexCoord(b[3] / b[1], b[5] / b[1], b[4] / b[2], b[6] / b[2])
+    end
 
     -- Bildlauf für die Texte
     local sf = CreateFrame("ScrollFrame", nil, win)
     local sc = CreateFrame("Frame", nil, sf)
-    sc:SetSize(WIN_W - PAD * 2 - BAR_W, 1)
+    local textW = WIN_W - SIDE * 2
+    sc:SetSize(textW, 1)
     sf:SetScrollChild(sc)
     local bar = UI.CreateNexusScrollbar(sf, win)
     bar:ClearAllPoints()
-    bar:SetPoint("TOPLEFT", sf, "TOPRIGHT", 8, 0)
-    bar:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 8, 0)
+    bar:SetPoint("TOPLEFT", sf, "TOPRIGHT", 5, 0)
+    bar:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 5, 0)
     cover._sf, cover._sc = sf, sc
     local function Scroll(delta) UI.ScrollByWheel(sf, delta) end
     -- Mausrad überall auf der Abdeckung, sonst scrollte der Hub dahinter.
     cover:EnableMouseWheel(true)
     cover:SetScript("OnMouseWheel", function(_, delta) Scroll(delta) end)
 
-    local function Section()
+    local function Part(headKey)
         local head = sc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         head:SetJustifyH("LEFT")
         head:SetTextColor(1, 0.82, 0)
+        head:SetText(L(headKey))
         local body = sc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         body:SetJustifyH("LEFT")
         body:SetJustifyV("TOP")
@@ -197,11 +277,30 @@ local function Build(main)
         body:SetTextColor(0.90, 0.84, 0.70)
         return { head = head, body = body }
     end
-    cover._games, cover._highlights = Section(), Section()
-    cover._games.head:SetText(L("whatsnew_new_games"))
-    cover._highlights.head:SetText(L("whatsnew_highlights"))
 
-    local cb = UI.CreateCheckbox(win, L("whatsnew_dont_show"), PAD, 0)
+    -- Abschnitte je Version, wiederverwendet: Kopfzeile wie im Kompendium, darunter neue Spiele und Höhepunkte.
+    cover._sections = {}
+    local function Section(i)
+        local sec = cover._sections[i]
+        if sec then return sec end
+        local btn = CreateFrame("Button", nil, sc)
+        btn:SetHeight(HEAD_H)
+        UI.CreateRedBar(btn)
+        UI.CreateGoldHover(btn, 3, 4, 3, 2)
+        local arrow = btn:CreateTexture(nil, "ARTWORK")
+        arrow:SetSize(14, 14)
+        arrow:SetPoint("LEFT", btn, "LEFT", 10, -1)
+        local label = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        label:SetPoint("CENTER", btn, "CENTER", 0, -1)
+        label:SetTextColor(1, 0.82, 0)
+        sec = { btn = btn, arrow = arrow, label = label,
+            games = Part("whatsnew_new_games"), highlights = Part("whatsnew_highlights") }
+        btn:SetScript("OnClick", function() cover:Toggle(sec) end)
+        cover._sections[i] = sec
+        return sec
+    end
+
+    local cb = UI.CreateCheckbox(win, L("whatsnew_dont_show"), SIDE, 0)
     cover._check = cb
 
     local cont = UI.CreatePanelButton(win, L("whatsnew_continue"))
@@ -220,6 +319,17 @@ local function Build(main)
     cover._padStart = cont
     cover._padBack = function() WN.Close() end
     cover._padScroll = Scroll
+    cover._padRead = function(cmd, focus)
+        for i = 1, cover._count or 0 do
+            local sec = cover._sections[i]
+            if sec.btn == focus and sec.open then
+                local at = sf:GetVerticalScroll()
+                if cmd == "DOWN" and sec.bottom > at + cover._viewH + 1 then Scroll(-1); return true end
+                if cmd == "UP" and sec.top < at - 1 then Scroll(1); return true end
+            end
+        end
+        return false
+    end
 
     -- Esc schließt nur das Fenster; andere Tasten gehen weiter (kampfsicher über UI.SetKeyPropagation).
     cover:EnableKeyboard(true)
@@ -243,48 +353,102 @@ local function Build(main)
     end)
 
     cb:ClearAllPoints()
-    cb:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", PAD, PAD + 32)
+    cb:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", SIDE, PAD + 32)
     cont:ClearAllPoints()
-    cont:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -PAD, PAD)
+    cont:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -SIDE, PAD)
     full:ClearAllPoints()
     full:SetPoint("RIGHT", cont, "LEFT", -8, 0)
-    logo:SetPoint("TOP", win, "TOP", 0, -PAD)
-    title:SetPoint("TOP", win, "TOP", 0, -(PAD + LOGO_H + 8))
-    title:SetWidth(WIN_W - PAD * 2)
 
-    -- Kopf und Fuß fest, dazwischen der Text: Höhe aus dem Text, höchstens MaxHeight.
-    function cover:Layout(entry)
-        title:SetText(L("whatsnew_title"):format(entry.version))
-        local top = PAD + LOGO_H + 8 + math.max(18, title:GetStringHeight()) + 14
-        local textW, y = WIN_W - PAD * 2 - BAR_W, 0
-        for _, part in ipairs({ { self._games, entry.newGames }, { self._highlights, entry.highlights } }) do
-            local sec, list = part[1], part[2]
-            if list and #list > 0 then
-                if y > 0 then y = y + 14 end
-                sec.head:ClearAllPoints()
-                sec.head:SetPoint("TOPLEFT", sc, "TOPLEFT", 0, -y)
-                sec.head:Show()
-                y = y + 18
-                sec.body:ClearAllPoints()
-                sec.body:SetPoint("TOPLEFT", sc, "TOPLEFT", 6, -y)
-                sec.body:SetWidth(textW - 6)
-                sec.body:SetText(Format(list))
-                sec.body:Show()
-                y = y + sec.body:GetStringHeight()
-            else
-                sec.head:Hide()
-                sec.body:Hide()
-                sec.body:SetText("")
+    -- Überschrift und Text eines Blocks ab Höhe y; Rückgabe: Höhe darunter. shown = false versteckt ihn.
+    local function PlacePart(part, shown, y, filled)
+        part.head:SetShown(shown)
+        part.body:SetShown(shown)
+        if not shown then return y end
+        if filled then y = y + 14 end
+        part.head:ClearAllPoints()
+        part.head:SetPoint("TOPLEFT", sc, "TOPLEFT", 0, -y)
+        y = y + 18
+        part.body:ClearAllPoints()
+        part.body:SetPoint("TOPLEFT", sc, "TOPLEFT", 6, -y)
+        return y + part.body:GetStringHeight()
+    end
+
+    -- Abschnitte untereinander setzen; Rückgabe: Höhe des Inhalts.
+    function cover:Arrange()
+        local y, several = 0, self._count > 1
+        for i, sec in ipairs(self._sections) do
+            local used = i <= self._count
+            local open = used and (sec.open or not several)
+            sec.btn:SetShown(used and several)
+            if used and i > 1 then y = y + HEAD_GAP end
+            sec.top = y
+            if used and several then
+                sec.btn:ClearAllPoints()
+                sec.btn:SetPoint("TOPLEFT", sc, "TOPLEFT", 0, -y)
+                sec.btn:SetWidth(textW)
+                UI.SetPlusMinus(sec.arrow, open)
+                y = y + HEAD_H + (open and 8 or 0)
             end
+            y = PlacePart(sec.games, open and sec.hasGames, y, false)
+            y = PlacePart(sec.highlights, open and sec.hasHighlights, y, sec.hasGames)
+            if open and several then y = y + 8 end
+            sec.bottom = y
         end
         local contentH = math.max(1, math.ceil(y))
-        local viewH = math.max(1, math.min(contentH, MaxHeight(main) - top - FOOT_H))
         sc:SetHeight(contentH)
+        return contentH
+    end
+
+    -- Fenster auf den Inhalt einstellen, höchstens MaxHeight; darüber hinaus rollt der Text.
+    local function Fit(contentH)
+        cover._viewH = math.max(1, math.min(contentH, MaxHeight(main) - TOP_H - FOOT_H))
+        sf:SetSize(textW, cover._viewH)
+        local h = TOP_H + cover._viewH + FOOT_H
+        win:SetHeight(h)
+        -- Ausschnitt im Maßstab des Hubs: Das Muster steht beim Klappen still und verzerrt sich nicht.
+        bg:SetTexCoord(0, math.min(1, WIN_W / main:GetWidth()), 0, math.min(1, h / main:GetHeight()))
+    end
+
+    --- Version auf- oder zuklappen. Eine andere offene schließt sich, die Kopfzeile rückt nach oben ins Bild.
+    function cover:Toggle(sec)
+        local open = not sec.open
+        for _, other in ipairs(self._sections) do other.open = false end
+        sec.open = open
+        local contentH = self:Arrange()
+        Fit(contentH)
+        sf:SetVerticalScroll(open and math.max(0, math.min(sec.top, contentH - self._viewH)) or 0)
+        UI.UpdateScrollbar(sf, sc)
+    end
+
+    -- Kopf und Fuß fest, dazwischen der Text (neueste Version offen).
+    function cover:Layout(entries)
+        title:SetText(L("whatsnew_title"):format(entries[1].version))
+        self:Speak()
+        self._count = #entries
+        for i, entry in ipairs(entries) do
+            local sec = Section(i)
+            sec.label:SetText("Version " .. entry.version)
+            sec.hasGames = entry.newGames ~= nil and #entry.newGames > 0
+            sec.hasHighlights = entry.highlights ~= nil and #entry.highlights > 0
+            sec.games.body:SetWidth(textW - 6)
+            sec.games.body:SetText(sec.hasGames and Format(entry.newGames) or "")
+            sec.highlights.body:SetWidth(textW - 6)
+            sec.highlights.body:SetText(sec.hasHighlights and Format(entry.highlights) or "")
+        end
+        -- Der obere Rand steht so, dass auch der längste Abschnitt mittig ins Fenster passt; zuletzt ist die neueste offen.
+        local tallest, contentH = 0, 0
+        for i = #entries, 1, -1 do
+            for j, sec in ipairs(self._sections) do sec.open = j == i end
+            contentH = self:Arrange()
+            tallest = math.max(tallest, contentH)
+        end
+        Fit(tallest)
+        win:ClearAllPoints()
+        win:SetPoint("TOP", cover, "TOP", 0, -(main:GetHeight() - win:GetHeight()) / 2)
+        Fit(contentH)
         sf:ClearAllPoints()
-        sf:SetPoint("TOPLEFT", win, "TOPLEFT", PAD, -top)
-        sf:SetSize(textW, viewH)
+        sf:SetPoint("TOPLEFT", win, "TOPLEFT", SIDE, -TOP_H)
         sf:SetVerticalScroll(0)
-        win:SetHeight(top + viewH + FOOT_H)
         UI.UpdateScrollbar(sf, sc)
     end
 
@@ -295,14 +459,14 @@ function WN.Show(version)
     local main = UI.GetF and UI.GetF().main
     if not main or not main:IsVisible() then return false end
     local newest = (A.ChangelogData or {})[1]
-    local entry = WN.GetDisplayEntry(version or WN.GetCurrentVersion()) or (newest and WN.GetDisplayEntry(newest.version))
-    if not entry then return false end
+    local entries = WN.GetDisplayEntries(version or WN.GetCurrentVersion()) or (newest and WN.GetDisplayEntries(newest.version))
+    if not entries then return false end
     if not WN._frame then WN._frame = Build(main) end
     local cover = WN._frame
     WN.Close() -- schließt eine laufende Anzeige ab (Häkchen übernommen)
-    cover:Layout(entry)
-    cover._version = entry.version
-    cover._check:SetChecked(IsSeen(entry.version))
+    cover:Layout(entries)
+    cover._version = entries[1].version
+    cover._check:SetChecked(IsSeen(cover._version))
     cover:Show()
     cover:Raise()
     UI.PushInputOverlay(cover)

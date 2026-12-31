@@ -12,10 +12,18 @@ local function UI(name,...)
     if not ok and GH_LogError then GH_LogError("Mosaic",name..": "..tostring(err)) end
     return ok
 end
-function E:PlayEffect(key,sound)
-    local S=A.SLP_Settings
-    if S:Get("soundEnabled") and S:Get(key) and C_Sound and C_Sound.PlaySound then pcall(C_Sound.PlaySound,sound or 1,"Master") end
-end
+-- Eigene Klänge aus _tools/gen_moa_sounds.py, der Sieg aus dem gemeinsamen Satz.
+local sounds=A.UI.Sounds.New({
+    dir="Games\\SlidingPuzzle\\assets\\sounds\\", settings=function() return A.SLP_Settings end,
+    cues={
+        move={file="moa_slide",switch="soundOnMove"}, loosen={file="moa_loosen",switch="soundOnLoosen"},
+        win={shared="win",switch="soundOnWin"},
+    },
+})
+local WIN_SOUND_AT=0.25         -- s; dann liegt die letzte Platte (Renderer.lua, CFG.drop_time) und der letzte Zug ist verklungen
+--- Das Bild zerfällt: Der Renderer startet den Klang mit der Bewegung und beendet ihn, wenn sie endet oder abbricht.
+function E:PlayLoosen() sounds:Play("loosen") end
+function E:StopLoosen() sounds:Stop("loosen",150) end
 function E:IsConfigLocked() return self.state~="IDLE" and self.state~="SLOT_MENU" end
 function E:_SetState(state) self.state=state; UI("OnStateChanged",state); UI("UpdateHUD") end
 function E:GetElapsed() return (self._elapsed or 0)+(self._startTime and GetTime()-self._startTime or 0) end
@@ -132,7 +140,7 @@ function E:OnTileClicked(pos)
     local target=L.emptyPos; local tile=L.board[pos]; local before=L:Copy(L.board)
     if not L:ExecuteMove(pos) then return false end
     self._moveCount=L.moves; self._revision=self._revision+1
-    self:PlayEffect("soundOnMove",SOUNDKIT and SOUNDKIT.IG_ABILITY_ICON_DROP)
+    sounds:Play("move")
     local terminal=L:IsSolved()
     if terminal then self:_OnWin() else self:_SetState("SLIDING") end
     local run,rev=self._runId,self._revision; local done=false
@@ -173,7 +181,7 @@ function E:_PresentWin()
         done=true; loop:Stop(); UI("ShowWinResult",self._result)
     end
     local elapsed=0; loop:Start(function(dt) elapsed=elapsed+dt; if elapsed>=1.5 then ready() end end)
-    self:PlayEffect("soundOnWin",SOUNDKIT and SOUNDKIT.UI_SCENARIO_STAGE_END)
+    guard:After(WIN_SOUND_AT,function() sounds:Play("win") end)
     if not UI("StartWinReveal",ready) then ready() end
 end
 function E:RetryPuzzle()

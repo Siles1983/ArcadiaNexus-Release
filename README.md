@@ -10,6 +10,8 @@ Die veröffentlichte Version kann über CurseForge installiert werden. Bei einer
 manuellen Installation muss der Ordner `ArcadiaNexus` nach
 `World of Warcraft/_retail_/Interface/AddOns/` kopiert werden.
 
+Für WoW Forever gilt `_forever_` statt `_retail_`. Das Paket ist für beide dasselbe.
+
 ## Fehler melden
 
 Fehlerberichte und Vorschläge sind über die GitHub Issues dieses Projekts

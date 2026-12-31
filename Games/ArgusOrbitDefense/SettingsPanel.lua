@@ -20,10 +20,12 @@ local function BuildArgusOrbitDefenseSettingsPanel(parent)
             items = {
                 { key = "soundOnShoot",         label = L.sound_shoot          },
                 { key = "soundOnExplode",       label = L.sound_explode        },
+                { key = "soundOnWarn",          label = L.sound_warn           },
                 { key = "soundOnPowerUpBomb",   label = L.sound_powerup_bomb   },
                 { key = "soundOnPowerUpLife",   label = L.sound_powerup_life   },
                 { key = "soundOnPowerUpShield", label = L.sound_powerup_shield },
                 { key = "soundOnEngine",        label = L.sound_engine         },
+                { key = "soundOnLifeLost",      label = L.sound_life_lost      },
                 { key = "soundOnWaveClear",     label = L.sound_waveclear      },
                 { key = "soundOnWin",           label = L.sound_win            },
                 { key = "soundOnLose",          label = L.sound_lose           },

@@ -14,7 +14,9 @@ local function Build(parent)
   if A.HGM_Renderer and A.HGM_Renderer.RefreshPet then A.HGM_Renderer:RefreshPet() end
  end
  GS.Build(parent,{settings=S,locale=L,layout='standard',
-  sound={single=true,masterLabel=L.sound_enabled},
+  sound={masterLabel=L.sound_enabled,rowSpacing=28,items={
+   {key='soundOnStart',label=L.sound_start},{key='soundOnHit',label=L.sound_hit},{key='soundOnError',label=L.sound_error},
+   {key='soundOnWin',label=L.sound_win},{key='soundOnLose',label=L.sound_lose}}},
   theme={dropdown={key='petChoice',label=L.pet_choice,options=A.HGM_Pets:GetOptions(),onChange=Refresh},
    build=function(content,width,settings,y,measure)
     if measure then return CFG.content_h end

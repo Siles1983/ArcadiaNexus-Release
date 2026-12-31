@@ -9,12 +9,14 @@ local P = ArcadiaNexus.Persistence
 local DEFAULTS = {
     difficulty   = "NORMAL",
     theme        = "CARGO",
+    soundEnabled = true,
     snd_move     = true,
     snd_rotate   = true,
     snd_land     = true,
     snd_line     = true,
     snd_blockdrop = true,
     snd_levelup  = true,
+    snd_gameover = true,
 }
 
 local function GetDB()

@@ -19,22 +19,42 @@ local RESULT_DELAY = 0.8      -- das letzte Bild bleibt kurz stehen
 local loop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_KF_LoopFrame")
 local guard = ArcadiaNexus.TimerGuard.New()
 
-local SOUNDS = {      -- Ereignis = { Schalter, Klang }
-    start = { nil, "IG_MAINMENU_OPTION_CHECKBOX_ON", 856 },
-    lever = { "soundOnGear", "IG_MAINMENU_OPTION_CHECKBOX_OFF", 857 },
-    valve = { "soundOnGear", "IG_MAINMENU_OPTION_CHECKBOX_ON", 856 },
-    wall  = { "soundOnGear", "IG_QUEST_ABANDON", 846 },
-    hops  = { "soundOnScore", "IG_MAINMENU_OPTION_CHECKBOX_ON", 856 },
-    load  = { "soundOnScore", "IG_MAINMENU_OPTION_CHECKBOX_ON", 856 },
-    jumped = { "soundOnScore", "IG_MAINMENU_OPTION_CHECKBOX_OFF", 857 },
-    smashed = { "soundOnScore", "IG_QUEST_ABANDON", 846 },
-    hit   = { "soundOnHit", "INTERFACE_SOUND_LOST_TARGET_UNIT", 684 },
-    won   = { "soundOnWin", "READY_CHECK", 8960 },
-}
-local function Play(event)
-    local sound, S = SOUNDS[event], ArcadiaNexus.KF_Settings
-    if not sound or not S:Get("soundEnabled") or sound[1] and not S:Get(sound[1]) then return end
-    PlaySound(SOUNDKIT and SOUNDKIT[sound[2]] or sound[3], "SFX")
+-- Eigene Klänge aus _tools/gen_kf_sounds.py; offener Ausgang, geschafftes Level und Niederlage aus dem gemeinsamen Satz.
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\Kegfall\\assets\\sounds\\",
+    settings = function() return ArcadiaNexus.KF_Settings end,
+    cues = {
+        start   = { file = "kf_start",   switch = "soundOnStart" },
+        jump    = { file = "kf_jump",    switch = "soundOnJump" },
+        lever   = { file = "kf_lever",   switch = "soundOnGear" },
+        valve   = { file = "kf_valve",   switch = "soundOnGear" },
+        wall    = { file = "kf_wall",    switch = "soundOnGear" },
+        hops    = { file = "kf_hops",    switch = "soundOnScore" },
+        load    = { file = "kf_load",    switch = "soundOnScore" },
+        jumped  = { file = "kf_jumped",  switch = "soundOnScore" },
+        smashed = { file = "kf_smashed", switch = "soundOnScore", gap = 0.1 },     -- zwei Fässer prallen zusammen: ein Klang
+        hit     = { file = "kf_hit",     switch = "soundOnHit" },
+        open    = { shared = "notice",   switch = "soundOnOpen" },
+        cleared = { shared = "reward",   switch = "soundOnWin" },      -- Level im Endlos-Modus
+        won     = { shared = "win",      switch = "soundOnWin" },
+        lost    = { shared = "lose",     switch = "soundOnLose" },
+    },
+})
+-- Ereignisse eines Bilds: das erste klingt sofort, weitere kurz danach, was der Spieler wissen muss mit mehr Abstand.
+local TICK_ORDER = { "hit", "lever", "valve", "jump", "wall", "load", "smashed", "hops", "jumped" }
+local TICK_GAP, RESULT_GAP = 0.15, 0.35      -- s
+
+local function PlayEvents(b, events)
+    local seen, played = {}, nil
+    for _, event in ipairs(events) do seen[event.type] = true end
+    for _, name in ipairs(TICK_ORDER) do
+        if seen[name] then
+            if played then sounds:Follow(name, TICK_GAP) else played = sounds:Play(name) end
+        end
+    end
+    if seen.open then sounds:Follow("open", RESULT_GAP) end
+    if seen.won then sounds:Follow(b.run and "cleared" or "won", RESULT_GAP) end
+    if seen.lost then sounds:Follow("lost", RESULT_GAP) end
 end
 
 local function Call(method, ...)
@@ -91,7 +111,7 @@ end
 
 function E:_Begin(slot, board, paused)
     self:RetryPending()
-    self:_SaveProgress(); loop:Stop(); self:_Neutralize(); guard:Cancel()
+    self:_SaveProgress(); loop:Stop(); self:_Neutralize(); guard:Cancel(); sounds:Cancel()
     local previous = self._sessionId
     self._sessionId = ArcadiaNexus.Lifecycle:RestartGame(GAME_ID, previous)
     if not self._sessionId then self._sessionId = previous; return false end
@@ -213,7 +233,7 @@ function E:EndBriefing()
     end
     local gen = self._generation
     Call("OnBriefingEnd", self.board)
-    if self._generation == gen and self.state == "PLAYING" then self:_StartLoop(); Play("start") end
+    if self._generation == gen and self.state == "PLAYING" then self:_StartLoop(); sounds:Play("start") end
     return true
 end
 
@@ -228,8 +248,8 @@ function E:_Tick(dt)
     local events = ArcadiaNexus.KF_Logic:Update(b, dt)
     for _, event in ipairs(events) do
         if event.type == "hit" then self:_Neutralize() end
-        Play(event.type)
     end
+    PlayEvents(b, events)
     Call("OnFrame", b, events, dt)
     if self.board == b and self.state == "PLAYING" and b.state ~= "RUNNING" then
         if b.run and b.state == "LEVEL_WON" then self:_NextEndless(); return end
@@ -319,7 +339,7 @@ end
 function E:TogglePause() if self.state == "PAUSED" then self:Resume() else self:Pause() end end
 
 function E:SaveAndPause()
-    guard:Cancel()
+    guard:Cancel(); sounds:Cancel()
     self:_SaveProgress(); loop:Stop(); self:_Neutralize()
     if self._sessionId then
         ArcadiaNexus.Lifecycle:PauseGame(GAME_ID, self._sessionId)

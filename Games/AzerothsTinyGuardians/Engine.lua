@@ -22,13 +22,20 @@ E.unreadable = 0
 
 local _gameLoop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_ATG_LoopFrame")
 
--- Eigene Klänge aus _tools/gen_atg_sounds.py: Ereignis → Schalter in den Einstellungen, Datei
-local SOUND_PATH = "Interface\\AddOns\\ArcadiaNexus\\Games\\AzerothsTinyGuardians\\assets\\sound\\"
-local SOUNDS = {
-    eat = { "soundOnInteract", "eat" },     scrub = { "soundOnInteract", "scrub" }, ball = { "soundOnInteract", "ball" },
-    joy = { "soundOnInteract", "joy" },     sleep = { "soundOnInteract", "sleep" },
-    evolve = { "soundOnEvolve", "evolve" }, comment = { "soundOnComment", "chirp" },
-}
+-- Eigene Klänge aus _tools/gen_atg_sounds.py
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\AzerothsTinyGuardians\\assets\\sound\\",
+    settings = function() return ArcadiaNexus.ATG_Settings end,
+    cues = {
+        eat     = { file = "atg_eat",    switch = "soundOnInteract" },
+        scrub   = { file = "atg_scrub",  switch = "soundOnInteract" },   -- Abstand regelt WashGame (RUB_EVERY)
+        ball    = { file = "atg_ball",   switch = "soundOnInteract" },
+        joy     = { file = "atg_joy",    switch = "soundOnInteract" },
+        sleep   = { file = "atg_sleep",  switch = "soundOnInteract" },
+        evolve  = { file = "atg_evolve", switch = "soundOnEvolve" },
+        comment = { file = "atg_chirp",  switch = "soundOnComment" },
+    },
+})
 -- Was in den Pflege-Spielen klingt; Fehler bleiben stumm.
 local GAME_SOUNDS = { food = "eat", treat = "eat", rub = "scrub", clean = "joy", hit = "ball", perfect = "joy", good = "ball" }
 
@@ -45,10 +52,7 @@ function E:Day()
     return ArcadiaNexus.DayClock.DayOf(self:Now())
 end
 
-function E:PlaySoundEvent(event)
-    local S, sound = Settings(), SOUNDS[event]
-    if S:Get("soundEnabled") and S:Get(sound[1]) then PlaySoundFile(SOUND_PATH .. "atg_" .. sound[2] .. ".ogg", "Master") end
-end
+function E:PlaySoundEvent(event) sounds:Play(event) end
 
 -- ── Buchung (Results.lua) ─────────────────────────────────────
 --- Adoption als STATS, Ruhestand als WIN, Pflege als STATS mit care = 1. Jede Buchung hat eine eigene Lauf-ID und
@@ -64,7 +68,8 @@ function E:RetryPending()
     return next(S:GetPending()) == nil
 end
 
-function E:_Book(result, care)
+--- petType: Art des Tiers im Ruhestand, für seine Briefe (Letters.lua).
+function E:_Book(result, care, petType)
     local S = Settings()
     local clear = self:RetryPending()
     if care and not clear then return end      -- eine offene Adoption oder ein Ruhestand geht vor
@@ -72,6 +77,7 @@ function E:_Book(result, care)
         gameId = GAME_ID, difficulty = "default", runId = ArcadiaNexus.LocalResults:NewRun(GAME_ID), ruleVersion = 1,
         result = result, score = 0,
         stats = { adoptions = S:EnsureStats().adoptions or 0, care = care and 1 or nil },
+        petType = petType,
     }
     S:SavePending(data)
     ArcadiaNexus.Engine:Emit("GAME_RESULT", data)
@@ -341,7 +347,7 @@ function E:Retire(petId)
     S:SavePet(pet)
     if S:GetHomeId() == pet.id then S:BringHome(nil, self:Now()) end
     -- Ein per Dev-Sprung hochgestuftes Tier bucht kein Ergebnis (PLAN_DEVMODE Schritt 7).
-    if not pet.devTouched then self:_Book("WIN") end
+    if not pet.devTouched then self:_Book("WIN", nil, pet.petType) end
     self:_CheckAchievements()
     self:OpenStall()
 end

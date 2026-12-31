@@ -385,7 +385,7 @@ function GS.BuildSoundSection(content, settings, locale, soundCfg)
         if soundCfg.masterInverted then v=not v end
         settings:Set(masterKey, v)
         -- Die Haken zeigen immer die gespeicherten Werte (N-082): Meist bleiben sie stehen und werden nur ausgegraut;
-        -- 2048 und Azeroth Conquest schalten Einzelklänge mit aus, dort verschwinden sie.
+        -- Azeroth Conquest schaltet Einzelklänge mit aus, dort verschwinden sie.
         for _, cb in ipairs(subCBs) do cb:SetChecked(ItemChecked(cb._item)) end
         RefreshSubs(v)
     end)

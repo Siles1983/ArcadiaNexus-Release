@@ -152,31 +152,31 @@ end
 -- ============================================================
 -- Sound
 -- ============================================================
--- 16 Dateien aus _tools/gen_ae_sounds.py; _tools/test_arcadiasecho.py prüft, dass alle da sind.
-local TONE = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArcadiasEcho\\assets\\sound\\" .. "ae_rune_%02d.ogg"
+-- Je Rune ein eigener Ton (16 Dateien aus _tools/gen_ae_sounds.py), der Rest aus dem gemeinsamen Satz.
+-- rune und click haben hier keinen Schalter, weil dieselben Klänge für Vorführung und Eingabe gelten (PlayRune).
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\ArcadiasEcho\\assets\\sound\\",
+    settings = function() return ArcadiaNexus.AE_Settings end,
+    cues = {
+        rune  = { file = {
+            "ae_rune_01", "ae_rune_02", "ae_rune_03", "ae_rune_04",
+            "ae_rune_05", "ae_rune_06", "ae_rune_07", "ae_rune_08",
+            "ae_rune_09", "ae_rune_10", "ae_rune_11", "ae_rune_12",
+            "ae_rune_13", "ae_rune_14", "ae_rune_15", "ae_rune_16",
+        } },
+        click = { shared = "click" },
+        round = { shared = "notice", switch = "soundOnWin" },
+        lose  = { shared = "lose",   switch = "soundOnLose" },
+    },
+})
+local ROUND_SOUND_DELAY = 0.35   -- s nach der letzten Rune; der Klang (0,8 s) ist vor der nächsten Folge (NEXT_ROUND) vorbei
+local NEXT_ROUND = 1.2
 
---- Rune leuchtet (flash) oder wurde richtig angetippt (input): eigener Ton je Rune (runeTones), sonst das Klicken.
-local function PlayRune(S, symIdx)
-    if S:Get("runeTones") ~= false and symIdx then
-        PlaySoundFile(string.format(TONE, symIdx), "SFX")
-    else
-        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 774, "SFX")
-    end
-end
-
-local function PlaySS(event, symIdx)
+--- Rune leuchtet (soundOnFlash) oder wurde richtig angetippt (soundOnInput): eigener Ton je Rune (runeTones), sonst ein Klicken.
+local function PlayRune(switch, symIdx)
     local S = ArcadiaNexus.AE_Settings
-    if not S or not S:Get("soundEnabled") then return end
-    -- Nur Fallback-IDs nutzen die sicher in WotLK/Midnight existieren
-    if event == "flash" and S:Get("soundOnFlash") then
-        PlayRune(S, symIdx)
-    elseif event == "input" and S:Get("soundOnInput") then
-        PlayRune(S, symIdx)
-    elseif event == "win" and S:Get("soundOnWin") then
-        PlaySound(SOUNDKIT.UI_GARRISON_MISSION_COMPLETE or 888, "SFX")
-    elseif event == "lose" and S:Get("soundOnLose") then
-        PlaySound(SOUNDKIT.IG_QUEST_ABANDON or 847, "SFX")
-    end
+    if not S:Get(switch) then return end
+    if S:Get("runeTones") then sounds:Play("rune", symIdx) else sounds:Play("click") end
 end
 
 -- ============================================================
@@ -322,7 +322,7 @@ function E:PlaySequence(board, step)
     local R = ArcadiaNexus.AE_Renderer
     if R then R:FlashSymbol(symIdx, true) end
     ArcadiaNexus.Engine:Emit("AE_SEQUENCE_SHOW", board, step)
-    PlaySS("flash", symIdx)
+    PlayRune("soundOnFlash", symIdx)
 
     _timerGuard:After(flashOn, function()
         if not self._running then return end
@@ -362,25 +362,25 @@ function E:HandleInput(symIdx)
     local result = ArcadiaNexus.AE_Logic:HandleInput(board, symIdx)
 
     if result == "wrong" then
-        PlaySS("lose")
+        sounds:Play("lose")
         self:FinishRun("error")
         if R then R:OnGameFinished(board) end
         ArcadiaNexus.Engine:Emit("AE_INPUT_WRONG", board, symIdx)
 
     elseif result == "correct" then
-        PlaySS("input", symIdx)
+        PlayRune("soundOnInput", symIdx)
         if R then R:OnInputCorrect(board) end
         ArcadiaNexus.Engine:Emit("AE_INPUT_CORRECT", board)
 
     elseif result == "round_complete" then
         self._flashes = {}
-        PlaySS("input", symIdx)
-        PlaySS("win")
+        PlayRune("soundOnInput", symIdx)
+        _timerGuard:After(ROUND_SOUND_DELAY, function() sounds:Play("round") end)
         self._inputBlock = true
         if R then R:OnRoundComplete(board) end
         ArcadiaNexus.Engine:Emit("AE_ROUND_COMPLETE", board)
         -- Kurze Pause, dann nächste Runde
-        _timerGuard:AfterHold(1.2, Held, function()
+        _timerGuard:AfterHold(NEXT_ROUND, Held, function()
             if not self._running then return end
             self:StartNextRound()
         end)

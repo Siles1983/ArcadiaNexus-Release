@@ -61,10 +61,31 @@ function S:Reset()
     if R and R.RefreshControls then R:RefreshControls() end
 end
 
---- Sound nur, wenn Master und Einzelschalter an sind.
---- sound = SoundKit-Nummer oder { file = FileDataID } (CFG.sounds).
-function S:PlaySound(group, sound)
-    if not sound or self:Get("soundEnabled") == false then return end
-    if group and self:Get(group) == false then return end
-    if type(sound) == "table" then PlaySoundFile(sound.file, "SFX") else PlaySound(sound, "SFX") end
+local own = ArcadiaNexus.UI.Sounds.New({
+    dir = "Games\\MrglBash\\assets\\sounds\\", settings = function() return S end,
+    cues = {
+        timer    = { file = "mbh_timer",  switch = "soundOnTimer" },
+        bomb     = { file = "mbh_bomb",   switch = "soundOnBomb" },
+        fail     = { file = "mbh_fail",   switch = "soundOnFail" },
+        cookie   = { file = "mbh_cookie", switch = "soundOnEvent" },
+        finley   = { file = "mbh_finley", switch = "soundOnEvent" },
+        overflow = { file = "mbh_flood",  switch = "soundOnEvent" },
+        tick     = { file = "mbh_tick",   switch = "soundOnRound" },
+        finish   = { file = "mbh_finish", switch = "soundOnRound" },
+    },
+})
+
+--- Klang nach Namen: Murloc-Klänge aus CFG.sounds, alle übrigen eigene.
+--- @param gap number|nil  eigener Klang frühestens so viele Sekunden nach dem vorigen
+function S:PlaySound(name, gap)
+    local call = ArcadiaNexus.MBH_Config.sounds[name]
+    if not call then
+        if gap then own:Follow(name, gap) else own:Play(name) end
+    elseif self:Get("soundEnabled") and self:Get(call.switch) then
+        PlaySoundFile(call.file, "SFX")
+        own:Touch()
+    end
 end
+
+--- Wartende Klänge verwerfen (Verlassen, Neustart).
+function S:CancelSounds() own:Cancel() end

@@ -15,6 +15,7 @@ Data.Levels.L14 = {
     schemaVersion = 1, id = "L14", chapter = 4, index = 14, scroll = 30, duration = 260,
     complete = { kind = "flag", name = "through" },
     mission = { kind = "flagWithin", from = "wall_stop", seconds = 90, to = "breach" }, starRatio = 0.7,
+    waveHold = false,
     notes = [[
 Argus – Final Assault – Level 14 „Bollwerk der Legion“ (Phase 8.2)
 

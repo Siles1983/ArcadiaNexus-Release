@@ -100,7 +100,7 @@ R.CFG = {
     free_spin = { spin = 0.45, gap = 0.22, speed = 16, land_min = 0.12, land_max = 0.28 },
     fast_factor = 0.5,
     -- Atlas: 1 oben, 2 halb, 3 unten, 4 zurückfedernd; danach wieder 1 (kein Rückweg über 3/2, sonst Zittern)
-    lever_frames = { 2, 3, 3, 4 }, lever_frame_time = 0.07,
+    lever_frames = { 2, 3, 3, 4 }, lever_frame_time = 0.07, lever_sound = 0.25,   -- s: so lange klingt der Hebel allein
     punch = { windup = 0.08, hit = 0.18, back = 0.34 },      -- Boxhandschuh: Ausholen, Treffer, zurück
     -- Automat: Ruck zur Seite beim Treffer (px je Stufe, Ausfall), Zittern in Schüben ab Stufe 2 (px)
     jolt = { 5, 8, 11 }, jolt_bust = 14, jolt_time = 0.45,

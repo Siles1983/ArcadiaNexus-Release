@@ -97,6 +97,7 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "deDE", {
     box_guide        = "Anleitung",
     sound_enabled    = "Sound aktiviert",
     sound_pour       = "Gießen",
+    sound_cork       = "Flasche verkorkt",
     sound_win        = "Sieg",
     sound_invalid    = "Ungültiger Zug",
 
@@ -215,6 +216,7 @@ ArcadiaNexus.RegisterLocale("ALCHEMISTSSORT", "enUS", {
     box_guide        = "Guide",
     sound_enabled    = "Sound enabled",
     sound_pour       = "Pouring",
+    sound_cork       = "Bottle corked",
     sound_win        = "Victory",
     sound_invalid    = "Invalid move",
 

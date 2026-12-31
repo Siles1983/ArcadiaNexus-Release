@@ -108,6 +108,48 @@ function V.Run(data, opts)
         end
     end
 
+    --- Nachschub und Warteschleife (Remaster, Data/Reserve.lua): Zahlen, Gegner, Pfade, je Stufe mindestens ein Einflug.
+    local function CheckReserve()
+        local D = data.Reserve
+        if D == nil then return end
+        for _, k in ipairs({ "minGap", "bossGap", "bossLead", "quiet", "left", "leftHp", "beatenPerStage", "stages",
+                             "scoreShare", "holdMax", "holdHp" }) do
+            if type(D[k]) ~= "number" or D[k] <= 0 then err("Nachschub: " .. k .. " keine Zahl > 0") end
+        end
+        if type(D.scoreShare) == "number" and D.scoreShare > 0.25 then err("Nachschub: scoreShare > 0.25") end
+        local stages = type(D.stages) == "number" and D.stages or 0
+        for ch, groups in Each(D.chapters or {}) do
+            if #groups == 0 then err("Nachschub Kapitel " .. ch .. ": keine Gruppen") end
+            for g, group in ipairs(groups) do
+                local where = ("Nachschub Kapitel %s Gruppe %d"):format(tostring(ch), g)
+                for stage = 1, stages do
+                    local n = 0
+                    for _, s in ipairs(group) do
+                        if stage >= (s.from or 1) and stage <= (s.to or stages) then n = n + 1 end
+                    end
+                    if n == 0 then err(where .. ": Stufe " .. stage .. " ohne Einflug") end
+                end
+                for _, s in ipairs(group) do
+                    local def = data.Enemies[s.enemy]
+                    if not def then err(where .. ": Gegner unbekannt " .. tostring(s.enemy))
+                    elseif def.ground or def.site or def.dieAfterAttack or def.beam then
+                        err(where .. ": Gegner nicht für Nachschub geeignet " .. s.enemy)
+                    end
+                    if not data.Paths[s.path] then err(where .. ": Pfad unbekannt " .. tostring(s.path)) end
+                    local c = s.count or 1
+                    if type(c) ~= "number" or c < 1 or c % 1 ~= 0 then err(where .. ": count ungültig") end
+                    if c ~= 1 and not (type(s.interval) == "number" and s.interval > 0) then
+                        err(where .. ": count > 1 ohne interval")
+                    end
+                    if s.delay ~= nil and (type(s.delay) ~= "number" or s.delay < 0) then err(where .. ": delay < 0") end
+                    for _, off in ipairs(s.formation or {}) do
+                        if type(off[1]) ~= "number" or type(off[2]) ~= "number" then err(where .. ": Formation ungültig") end
+                    end
+                end
+            end
+        end
+    end
+
     -- Schema
     if data.schemaVersion ~= 1 then err("Daten: schemaVersion " .. tostring(data.schemaVersion) .. " ≠ 1") end
     if not R or R.schemaVersion ~= 1 then err("Regeln: schemaVersion fehlt oder ≠ 1") return { ok = false, errors = errors, warnings = warnings, info = info } end
@@ -125,6 +167,8 @@ function V.Run(data, opts)
             end
         end
     end
+
+    CheckReserve()
 
     -- Projektile
     for id, b in Each(data.Bullets) do
@@ -854,6 +898,9 @@ function V.Run(data, opts)
         if L.backdrop ~= nil and not BACKDROPS[L.backdrop] then                 -- Hintergrund je Level (9.0, E-9-2)
             err("Level " .. lid .. ": backdrop unbekannt " .. tostring(L.backdrop))
         end
+        for _, k in ipairs({ "reserve", "waveHold" }) do
+            if L[k] ~= nil and type(L[k]) ~= "boolean" then err("Level " .. lid .. ": " .. k .. " ist kein Wahrheitswert") end
+        end
         CheckDeco(lid, L)                                                       -- platzierte Deko (11.5, E-11-3)
         -- Höchstpunktzahl
         local counts = Wv.SpawnCounts(L)
@@ -894,7 +941,7 @@ function V.Run(data, opts)
                 if s.refusedBullets + s.refusedEmitters + s.refusedEnemies + s.refusedObstacles > 0 then
                     err(where .. ": abgewiesene Spawns")
                 end
-                if st.score.score > info.maxScore[lid][d] then err(where .. ": Punkte > Höchstpunktzahl") end
+                if st.score.score - st.score.reserveScore > info.maxScore[lid][d] then err(where .. ": Punkte > Höchstpunktzahl") end
                 if st.stats.peakEnemies > data.Difficulty[d].maxEnemies then err(where .. ": zu viele Gegner gleichzeitig") end
             end
           end

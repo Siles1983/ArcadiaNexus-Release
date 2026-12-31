@@ -8,7 +8,10 @@ local function Build(parent)
     guide.minHeight = GS.ComputeGuideBoxHeight(guide) + 20
     GS.Build(parent, {
         settings = S, locale = L, layout = "standard",
-        sound = { single = true, masterLabel = L.sound_enabled },
+        sound = { masterLabel = L.sound_enabled, columns = 2, items = {
+            { key = "soundOnRoll", label = L.sound_roll }, { key = "soundOnMove", label = L.sound_move },
+            { key = "soundOnHit", label = L.sound_hit }, { key = "soundOnBearOff", label = L.sound_bear_off },
+            { key = "soundOnWin", label = L.sound_win }, { key = "soundOnLose", label = L.sound_lose } } },
         theme = { dropdown = { label = L.box_theme, key = "theme",
             options = { {key = "walnut", label = L.theme_walnut}, {key = "midnight", label = L.theme_midnight} },
             onChange = Refresh } },

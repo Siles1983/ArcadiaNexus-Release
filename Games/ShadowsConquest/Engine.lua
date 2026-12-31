@@ -5,6 +5,12 @@ local E={state='IDLE',_revision=0}; A.SC_Engine=E
 local function L() return A.SC_Logic end
 local function S() return A.SC_Settings end
 local function UI(name,...) local R=A.SC_Renderer; if not R or not R[name] then return end local ok,err=pcall(R[name],R,...); if not ok and GH_LogError then GH_LogError('Shadows Conquest '..name..': '..tostring(err)) end end
+-- Eigene Klänge aus _tools/gen_sc_sounds.py, das Ergebnis aus dem gemeinsamen Satz. Beim Umschalten zählt die berührte
+-- Laterne: 1 = geht an, 2 = geht aus. Der letzte Zug bleibt still, zu hören ist nur das Ergebnis.
+local sounds=A.UI.Sounds.New({
+ dir='Games\\ShadowsConquest\\assets\\sounds\\', settings=S,
+ cues={ toggle={file={'sc_light','sc_snuff'},switch='soundOnToggle'}, win={shared='win',switch='soundOnWin'}, lose={shared='lose',switch='soundOnLose'} },
+})
 function E:IsConfigLocked() return self.state~='IDLE' and self.state~='SLOT_MENU' end
 function E:_EndSession() if self._sessionId then A.Lifecycle:EndGame('SHADOWSCONQUEST',self._sessionId); self._sessionId=nil end end
 function E:_Save()
@@ -54,16 +60,12 @@ end
 function E:ResumeSelectedLevel()
  if self.state~='MAP' or not self._book.inProgress then return false end return self:StartGame({slot=self._slot,action='continue'})
 end
-function E:PlaySound(k)
- local setting={toggle='soundOnToggle',win='soundOnWin',lose='soundOnLose'}
- if not S():Get('soundEnabled') or not S():Get(setting[k]) then return end if C_Sound and C_Sound.PlaySound then C_Sound.PlaySound(({toggle=850,win=888,lose=842})[k],'Master') end
-end
 function E:HandleClick(r,c)
  if self.state~='PLAYING' then return false end local gs=self._gameState
  if not L():Toggle(gs,r,c) then return false end gs.cursorR=r; gs.cursorC=c; self._revision=self._revision+1
  if L():IsWon(gs) then self:_Finish('WIN','solved'); return true end
  if L():IsMoveLimitReached(gs) then self:_Finish('LOSS','moves'); return true end
- self:_Save(); self:PlaySound('toggle'); UI('UpdateGrid',gs,r,c); UI('UpdateHUD',gs); return true
+ self:_Save(); sounds:Play('toggle',gs.grid[r][c]==1 and 1 or 2); UI('UpdateGrid',gs,r,c); UI('UpdateHUD',gs); return true
 end
 function E:ResetPuzzle()
  if self.state~='PLAYING' then return false end local run,rev=self._runId,self._revision
@@ -82,7 +84,7 @@ end
 function E:RetryResult()
  local d=self._result; if not d then return false end local ok=pcall(A.Engine.Emit,A.Engine,'GAME_RESULT',d)
  if not ok or not d.processed then self.state='RESULT_PENDING'; UI('ShowPending',d); return false end
- self.state=d.result=='WIN' and 'WIN' or 'GAMEOVER'; self._book=L():Copy(S():LoadSlot(self._slot)); self._gameState.finalScore=d.score; self:PlaySound(d.result=='WIN' and 'win' or 'lose'); UI('UpdateGrid',self._gameState); UI('UpdateHUD',self._gameState); UI('ShowResult',d); UI('_UpdateControlLabels'); return true
+ self.state=d.result=='WIN' and 'WIN' or 'GAMEOVER'; self._book=L():Copy(S():LoadSlot(self._slot)); self._gameState.finalScore=d.score; sounds:Play(d.result=='WIN' and 'win' or 'lose'); UI('UpdateGrid',self._gameState); UI('UpdateHUD',self._gameState); UI('ShowResult',d); UI('_UpdateControlLabels'); return true
 end
 function E:RetryPuzzle()
  if self.state~='WIN' and self.state~='GAMEOVER' or not self._result or not self._result.processed then return false end local i=self._gameState.puzzleIndex; self.state='MAP'; self._result=nil; return self:SelectLevel(i)

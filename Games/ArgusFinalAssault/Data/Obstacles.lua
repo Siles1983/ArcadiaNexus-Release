@@ -10,9 +10,9 @@ local ArcadiaNexus = _G.ArcadiaNexus
     Ruinen (Phase 7.1, E-7-1): mehrere Kreise circles = { { x, y, r }, … } in WE relativ zur Zellmitte (y nach oben),
     aus dem Assetbild AFA-ENV-OB2 ausgemessen (Zelle 128 × 128 WE, Maßstab 1). Deckung ≈ 78 % (ruin_1, Bogen mit
     Durchblick) bzw. 84 % (ruin_2) der deckenden Fläche. cell = feste Zelle, keine Drehung.
-    Mauerabschnitt (Phase 8.2, E-8-2): zerstörbar, gezeichnet aus ENV-4C prop_1 (schräges Mauersegment), um rot
-    gedreht und mit scale verkleinert, sodass es waagerecht ≈ 107 WE lang ist; fünf Abschnitte im Abstand 96 WE
-    schließen das Feld. Drei Kreise r 18 decken die Länge ohne Lücke. wall = Darstellung beschädigt (Abdunklung + Funken).
+    Mauerabschnitt (Phase 8.2, E-8-2; eigenes Bild AFA-ENV-OB3 seit dem Remaster 1.3.2): zerstörbar, waagerecht, Maßstab 1;
+    fünf Abschnitte im Abstand 96 WE schließen das Feld, die Endpfosten der Nachbarn liegen aufeinander. Drei Kreise r 18
+    decken die Länge ohne Lücke. wall = Darstellung beschädigt (Zelle <cell>_dmg unter 50 % LP + Funken).
 ]]
 
 local Data = ArcadiaNexus.AFA_Data
@@ -27,6 +27,6 @@ Data.Obstacles = {
     -- Turmruine: geschlossener Block
     ruin_2 = { asset = "AFA-ENV-OB2", cell = "ruin_2",
                circles = { { -26, 18, 28 }, { 26, 18, 28 }, { -26, -26, 28 }, { 26, -26, 28 } } },
-    wall_seg = { asset = "AFA-ENV-4C", cell = "prop_1", hp = 6000, wall = true, scale = 0.75, rot = -0.82,
+    wall_seg = { asset = "AFA-ENV-OB3", cell = "wall", hp = 6000, wall = true,
                  circles = { { -32, 0, 18 }, { 0, 0, 18 }, { 32, 0, 18 } } },
 }

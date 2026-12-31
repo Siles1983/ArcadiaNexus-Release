@@ -1,7 +1,7 @@
 --[[
     BlockDrop – Settings Panel
     Layout: P1 (Sound | Theme + Guide) via GameSettingsBuilder
-    Sound: individuelle Checkboxen ohne Master (P11)
+    Sound: Hauptschalter und Einzelschalter
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -30,7 +30,7 @@ local function BuildBlockdropSettingsPanel(parent)
         locale   = L,
         layout   = "standard",
         sound = {
-            individual = true,
+            masterLabel = L.sound_enabled,
             rowSpacing = 28,
             items = {
                 { key = "snd_move",      label = L.snd_move      },
@@ -39,6 +39,7 @@ local function BuildBlockdropSettingsPanel(parent)
                 { key = "snd_line",      label = L.snd_line      },
                 { key = "snd_blockdrop", label = L.snd_blockdrop },
                 { key = "snd_levelup",   label = L.snd_levelup   },
+                { key = "snd_gameover",  label = L.snd_gameover  },
             },
         },
         theme = {

@@ -15,9 +15,11 @@ S.BROKEN_KEEP = 3
 S.Defaults = {
     soundEnabled   = true,
     soundStrike    = true,
+    soundPiece     = true,
     soundBuy       = true,
     soundMilestone = true,
     soundCourier   = true,
+    soundDoor      = true,
     reducedMotion  = false,
     particles      = true,
     floatNumbers   = true,
@@ -27,7 +29,18 @@ S.Defaults = {
 S.AMOUNTS = { "1", "10", "max" }
 local AMOUNT_OK = { ["1"] = true, ["10"] = true, max = true }
 
-local function GetDB() return P:GetGameSettings(DB_KEY) end
+local function GetDB()
+    local db = P:GetGameSettings(DB_KEY)
+    -- Bis 1.3.1 galt „Käufe“ auch für fertige Werkstücke und „Kurier“ auch für die Tür. Wer das abgeschaltet hatte, behält es
+    -- dort einmalig aus; danach sind die Schalter unabhängig.
+    if not db.forgeSoundsSplit then
+        for key, old in pairs({ soundPiece = "soundBuy", soundDoor = "soundCourier" }) do
+            if db[old] == false and db[key] == nil then db[key] = false end
+        end
+        db.forgeSoundsSplit = true
+    end
+    return db
+end
 
 local function Copy(v)
     if type(v) ~= "table" then return v end

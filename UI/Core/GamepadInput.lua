@@ -70,7 +70,7 @@ GI._viewGameId = nil
 GI._root = nil      -- aktuelle Wurzel der Fokus-Navigation (Spielfenster oder Bibliothek)
 GI._library = {}    -- quelle → { frame, decl } (Raster, Sammlungen, Fenster „Was gibt's Neues?“)
 GI._libraryOn = false
-GI.LIBRARY_ORDER = { "grid", "collections", "mail", "whatsnew" } -- Raster und Sammlungen zuerst (das Fenster liegt darüber als Dialog); Liste: nur das Fenster
+GI.LIBRARY_ORDER = { "grid", "collections", "profile", "history", "mail", "whatsnew" } -- Raster und Sammlungen zuerst (das Fenster liegt darüber als Dialog); Liste: nur das Fenster
 
 local function InCombat() return InCombatLockdown and InCombatLockdown() end
 

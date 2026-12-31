@@ -20,6 +20,9 @@ local function BuildBlockBreakerSettingsPanel(parent)
             items = {
                 { key = "soundOnBounce",   label = L.sound_bounce   },
                 { key = "soundOnBreak",    label = L.sound_break    },
+                { key = "soundOnDamage",   label = L.sound_damage   },
+                { key = "soundOnBlast",    label = L.sound_blast    },
+                { key = "soundOnGate",     label = L.sound_gate     },
                 { key = "soundOnPowerUp",  label = L.sound_powerup  },
                 { key = "soundOnLifeLost", label = L.sound_lifelost },
                 { key = "soundOnWin",      label = L.sound_win      },

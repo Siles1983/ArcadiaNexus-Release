@@ -24,13 +24,55 @@ local function Settings()
     return ArcadiaNexus.SI7_Settings
 end
 
-local function SoundOn()
-    local S = Settings()
-    return S and S:Get("soundEnabled")
+-- Klänge: alles aus dem gemeinsamen Satz, gleich in Solo, Hotseat und Mehrspieler. Richtig ist ein Begriff in der Farbe des
+-- Teams, das ihn antippt; neutral, gegnerisch und der Assassine sind falsch. Das Ergebnis zählt aus Sicht des eigenen Teams.
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    settings = Settings,
+    cues = {
+        clue  = { shared = "card",    switch = "soundOnClue" },
+        right = { shared = "notice",  switch = "soundOnRight" },
+        wrong = { shared = "invalid", switch = "soundOnWrong" },
+        pass  = { shared = "click",   switch = "soundOnPass" },
+        win   = { shared = "win",     switch = "soundOnWin" },
+        lose  = { shared = "lose",    switch = "soundOnLose" },
+    },
+})
+local RESULT_DELAY = 0.8                               -- s nach dem letzten Begriff, wie der Dialog in Solo (result_t im Renderer)
+local soundGuard = ArcadiaNexus.TimerGuard.New()       -- wartendes Ergebnis; Verlassen, Lobby und neue Partie brechen es ab
+local heard = {}                                       -- Stand, der zuletzt zu hören war
+
+local function PlayVisible(name)
+    local R = ArcadiaNexus.SI7_Renderer
+    local frame = R and R.frame
+    if not frame or frame:IsVisible() then sounds:Play(name) end
 end
 
-local function Play(id)
-    if SoundOn() then PlaySound(id) end
+--- Spielt, was seit dem letzten Stand derselben Partie geschah. Der erste Stand einer Partie und Sprünge über mehrere
+--- Aktionen (Neuladen, Wiederverbinden) bleiben still.
+--- @param run table        die Partie: Lauf der Solo-KI, öffentlicher Stand im Hotseat, Match-Knoten im Mehrspieler
+--- @param team string|nil  eigenes Team; nil im Hotseat, dort gewinnt immer jemand am Tisch
+function E:HearState(run, pub, team)
+    local old, kind = heard, pub.lastKind
+    local now = { run = run, count = (pub.clues or 0) + (pub.guesses or 0), passed = kind == "P" }
+    heard = now
+    if old.run ~= run then soundGuard:Cancel(); return end
+    -- Passen zählt der Stand nicht mit, danach folgt aber immer ein Hinweis.
+    local passed = now.count == old.count and now.passed and not old.passed
+    if not passed and now.count ~= old.count + 1 then return end
+    if kind == "C" then PlayVisible("clue")
+    elseif kind == "P" then PlayVisible("pass")
+    elseif kind == "G" then
+        PlayVisible(pub.mask:sub(pub.lastIndex, pub.lastIndex) == pub.lastTeam and "right" or "wrong")
+        if Logic().IsFinished(pub) then
+            local result = (not team or pub.winner == team) and "win" or "lose"
+            soundGuard:After(RESULT_DELAY, function() PlayVisible(result) end)
+        end
+    end
+end
+
+local function ForgetSounds()
+    soundGuard:Cancel()
+    heard = {}
 end
 
 local function Notify()
@@ -56,6 +98,9 @@ local function LocalTeam(seat)
 end
 
 function E:OnMatchPublic()
+    local node = self.match
+    -- Vor dem ersten Stand des Hosts (Revision 0) liegt hier nur ein leeres Brett.
+    if node and (node.stateRevision or 0) > 0 then self:HearState(node, node:GetPublicState(), LocalTeam(node.seat)) end
     local M = ArcadiaNexus.Match
     if M and M.HandleGamePublic then
         M.HandleGamePublic(self, function()
@@ -66,6 +111,7 @@ function E:OnMatchPublic()
 end
 
 function E:OnMatchState(st)
+    if st == "LOBBY" or st == "ABORTED" then ForgetSounds() end
     local M = ArcadiaNexus.Match
     if M and M.HandleGameState then
         M.HandleGameState(self, "SI7", st, {
@@ -181,7 +227,7 @@ function E:StartGame(config)
     self.viewSeat = 1
     E._sessionId = sid
     self.state = "PLAYING"
-    Play(857)
+    self:HearState(pub, pub)
     Notify()
 end
 
@@ -308,7 +354,7 @@ function E:SubmitClue(word, n)
     self._notice = nil
     if self.mode == "hotseat" then
         if Logic().Apply(self.public, self.key, { kind = "CLUE", c = word, n = n }, self.viewSeat) then
-            Play(857)
+            self:HearState(self.public, self.public)
             self:CheckHotseatEnd()
             Notify()
         end
@@ -322,7 +368,7 @@ function E:Guess(index)
     if self.state ~= "PLAYING" then return end
     if self.mode == "hotseat" then
         if Logic().Apply(self.public, self.key, { kind = "GUESS", i = index }, self.viewSeat) then
-            Play(847)
+            self:HearState(self.public, self.public)
             self:CheckHotseatEnd()
             Notify()
         end
@@ -336,7 +382,7 @@ function E:Pass()
     if self.state ~= "PLAYING" then return end
     if self.mode == "hotseat" then
         if Logic().Apply(self.public, self.key, { kind = "PASS" }, self.viewSeat) then
-            Play(857)
+            self:HearState(self.public, self.public)
             Notify()
         end
         return
@@ -430,6 +476,7 @@ function E:GetView()
 end
 
 function E:HideView()
+    soundGuard:Cancel()
     local M = ArcadiaNexus.Match
     if M and M.HideEngineView then M.HideEngineView(self) end
 end
@@ -440,6 +487,7 @@ function E:StopMatchQuiet()
 end
 
 function E:StopGame()
+    ForgetSounds()
     if E._sessionId then
         ArcadiaNexus.Lifecycle:EndGame("SI7", E._sessionId)
         E._sessionId = nil

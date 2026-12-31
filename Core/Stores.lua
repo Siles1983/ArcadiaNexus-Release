@@ -500,16 +500,21 @@ function MailStore.SetDay(field, day) MailStore.Get()[field] = day end
 
 --- Stand eines Absenders als Kopie, fehlende oder kaputte Werte ergänzt. Zurückschreiben mit SetSender.
 --- last = sein letzter Brief, base = Spielstart, seit dem die Ruhezeit läuft, idle = Inaktivitätsbriefe darin, used = welche,
---- jealous = Eifersuchtsbrief darin schon da, back/backAt = Briefe der beendeten Ruhezeit und wann sie endete, answer = Stempel.
+--- jealous = Eifersuchtsbrief darin schon da, back/backAt = Briefe der beendeten Ruhezeit und wann sie endete, answer = Stempel,
+--- wait = Ereignisbrief, der auf eine freie Zustellung wartet, forms = Gestalt des Absenders je zuletzt zugestelltem Brief.
 function MailStore.GetSender(id)
     local s = MailStore.Get().senders[id]
     s = type(s) == "table" and s or {}
     local used = {}
     for k, v in pairs(type(s.used) == "table" and s.used or {}) do if v == true then used[k] = true end end
+    local forms = {}
+    for k, v in pairs(type(s.forms) == "table" and s.forms or {}) do if type(v) == "string" then forms[k] = v end end
+    local w = type(s.wait) == "table" and type(s.wait.id) == "string" and type(s.wait.t) == "number" and s.wait or nil
     return {
         last = tonumber(s.last) or 0, base = tonumber(s.base), idle = tonumber(s.idle) or 0, used = used,
         jealous = s.jealous == true, back = tonumber(s.back) or 0, backAt = tonumber(s.backAt) or 0,
-        answer = type(s.answer) == "string" and s.answer or nil,
+        answer = type(s.answer) == "string" and s.answer or nil, forms = forms,
+        wait = w and { id = w.id, t = w.t, form = type(w.form) == "string" and w.form or nil } or nil,
     }
 end
 
@@ -529,6 +534,15 @@ function MailStore.Add(entry)
     end
     inbox[#inbox + 1] = entry
     mail.sent[entry.id] = entry.t
+end
+
+--- Löscht genau diesen Eintrag. sent und der Stand des Absenders bleiben: Der Brief kommt dadurch nicht noch einmal.
+function MailStore.Remove(entry)
+    local inbox = MailStore.GetInbox()
+    for i, e in ipairs(inbox) do
+        if e == entry then table.remove(inbox, i) return true end
+    end
+    return false
 end
 
 function MailStore.MarkRead(entry)
@@ -572,6 +586,159 @@ function MailStore.SetMuted(id, muted, now)
     local s = MailStore.GetSettings()
     s.muted[id] = muted or nil
     if not muted then s.mutedSince[id] = now end
+end
+
+-- ============================================================
+-- AUSSEHEN DES PROFILS („Make It Yours“, docs/GDD/Arcadia Profile/01_GDD.md §8)
+-- ============================================================
+-- Je Profil: profileLook = { theme, order = { vier Box-IDs }, shown = { ["box.eintrag"] = bool, nur Abweichungen },
+--   watermark, showcase = { kind, trophies, achievements, records, guardian } }. Nicht im Export (ProfileTransfer).
+-- Gelesen wird immer eine geprüfte Kopie. Was nicht passt, zählt als Standard und bleibt gespeichert, wie es ist.
+local ProfileLookStore = {
+    BOXES = { "profile", "games", "challenges", "showcase" }, -- oben links, oben rechts, unten links, unten rechts
+    -- Ein- und ausblendbare Einträge je Box, dazu die Elemente des Kopfes („hero“)
+    ENTRIES = {
+        hero       = { "title", "gold", "streak" },
+        profile    = { "nextTitle", "totalXP", "bestStreak", "achievements", "collection", "gold" },
+        games      = { "total", "record", "topScore", "topGames", "categories" },
+        challenges = { "achievements", "gotd", "daily", "weekly", "done" },
+    },
+    WATERMARKS = { "topgame", "arcadia", "off" },
+    THEME = "classic", WATERMARK = "topgame", KIND = "titles",
+}
+ArcadiaNexus.ProfileLookStore = ProfileLookStore
+
+-- Diese Einträge sind im Standard aus, alle anderen an.
+local OFF = { ["profile.achievements"] = true, ["profile.collection"] = true, ["profile.gold"] = true }
+
+local function TableOf(v) return type(v) == "table" and v or {} end
+
+--- Jede Box genau einmal, sonst die Standardanordnung.
+local function CheckedOrder(order)
+    local known, out = {}, {}
+    for _, id in ipairs(ProfileLookStore.BOXES) do known[id] = true end
+    for i = 1, #ProfileLookStore.BOXES do
+        local id = TableOf(order)[i]
+        if id == nil or not known[id] then return CopyTable(ProfileLookStore.BOXES) end
+        known[id] = nil
+        out[i] = id
+    end
+    return out
+end
+
+--- { ["box.eintrag"] = bool } für jeden Eintrag. Wäre in einer Box alles aus, gilt für sie der Standard.
+local function CheckedShown(saved)
+    saved = TableOf(saved)
+    local out = {}
+    for box, entries in pairs(ProfileLookStore.ENTRIES) do
+        local any = box == "hero"
+        for _, entry in ipairs(entries) do
+            local id = box .. "." .. entry
+            if type(saved[id]) == "boolean" then out[id] = saved[id] else out[id] = not OFF[id] end
+            any = any or out[id]
+        end
+        if not any then
+            for _, entry in ipairs(entries) do out[box .. "." .. entry] = not OFF[box .. "." .. entry] end
+        end
+    end
+    return out
+end
+
+local function CheckedWatermark(v)
+    for _, key in ipairs(ProfileLookStore.WATERMARKS) do if key == v then return v end end
+    return ProfileLookStore.WATERMARK
+end
+
+--- Geprüfte Kopie, immer vollständig. Schreibt nichts.
+function ProfileLookStore.Get()
+    local look = TableOf(DB().profileLook)
+    local case = TableOf(look.showcase)
+    return {
+        theme     = type(look.theme) == "string" and look.theme or ProfileLookStore.THEME,
+        order     = CheckedOrder(look.order),
+        shown     = CheckedShown(look.shown),
+        watermark = CheckedWatermark(look.watermark),
+        showcase  = {
+            kind         = type(case.kind) == "string" and case.kind or ProfileLookStore.KIND,
+            trophies     = CopyTable(TableOf(case.trophies)),
+            achievements = CopyTable(TableOf(case.achievements)),
+            records      = CopyTable(TableOf(case.records)),
+            guardian     = type(case.guardian) ~= "table" and case.guardian or nil,
+        },
+    }
+end
+
+--- Eintrag ein- oder ausblenden. Rückgabe: false, wenn es der letzte sichtbare seiner Box ist (der Kopf darf leer sein).
+function ProfileLookStore.SetShown(box, entry, on)
+    local shown, id = ProfileLookStore.Get().shown, box .. "." .. entry
+    if shown[id] == nil then return false end
+    if not on and box ~= "hero" then
+        local others = 0
+        for _, e in ipairs(ProfileLookStore.ENTRIES[box]) do
+            if e ~= entry and shown[box .. "." .. e] then others = others + 1 end
+        end
+        if others == 0 then return false end
+    end
+    local saved = Sub(Sub(DB(), "profileLook"), "shown")
+    shown[id] = on and true or false
+    -- Die ganze Box schreiben: Beschädigtes, für das eben noch der Standard galt, zählt sonst wieder mit.
+    for _, e in ipairs(ProfileLookStore.ENTRIES[box]) do
+        local key = box .. "." .. e
+        if shown[key] == not OFF[key] then saved[key] = nil else saved[key] = shown[key] end
+    end
+    return true
+end
+
+--- Zwei Boxen tauschen die Plätze.
+function ProfileLookStore.Swap(a, b)
+    local order, at = ProfileLookStore.Get().order, {}
+    for i, id in ipairs(order) do at[id] = i end
+    if not (at[a] and at[b]) or a == b then return false end
+    order[at[a]], order[at[b]] = b, a
+    Sub(DB(), "profileLook").order = order
+    return true
+end
+
+--- Theme des Profils (IDs: UI/Core/ProfileThemes.lua). Ein unbekanntes zeigt das Profil als „classic“.
+function ProfileLookStore.SetTheme(id)
+    Sub(DB(), "profileLook").theme = id ~= ProfileLookStore.THEME and id or nil
+end
+
+function ProfileLookStore.SetWatermark(key)
+    Sub(DB(), "profileLook").watermark = CheckedWatermark(key)
+end
+
+--- Belegung der Präsentationsbox (IDs: Core/ProfileShowcase.lua). Eine unbekannte zeigt das Profil als Titelbox.
+function ProfileLookStore.SetShowcase(kind)
+    Sub(Sub(DB(), "profileLook"), "showcase").kind = kind ~= ProfileLookStore.KIND and kind or nil
+end
+
+--- Gemerkte Auswahl einer Belegung als neue Liste, ohne Doppelte. Ob es die IDs noch gibt, weiß nur die Belegung.
+function ProfileLookStore.GetPicks(kind)
+    local saved = kind ~= "kind" and TableOf(TableOf(DB().profileLook).showcase)[kind] or nil
+    local out, seen = {}, {}
+    for _, id in ipairs(type(saved) == "table" and saved or { saved }) do
+        if type(id) == "string" and not seen[id] then
+            seen[id] = true
+            out[#out + 1] = id
+        end
+    end
+    return out
+end
+
+--- single: Die Belegung zeigt nur einen Inhalt, gespeichert wird dann die ID selbst.
+function ProfileLookStore.SetPicks(kind, ids, single)
+    if type(kind) ~= "string" or kind == "kind" then return end
+    local case = Sub(Sub(DB(), "profileLook"), "showcase")
+    if single then case[kind] = ids[1] else case[kind] = CopyTable(ids) end
+end
+
+--- „Standard“: Theme, Anordnung, Einträge, Kopf, Wasserzeichen und Belegung. Die Auswahl der Vitrinen bleibt gemerkt.
+function ProfileLookStore.Reset()
+    local look = DB().profileLook
+    if type(look) ~= "table" then return end
+    look.theme, look.order, look.shown, look.watermark = nil, nil, nil, nil
+    if type(look.showcase) == "table" then look.showcase.kind = nil end
 end
 
 -- ============================================================

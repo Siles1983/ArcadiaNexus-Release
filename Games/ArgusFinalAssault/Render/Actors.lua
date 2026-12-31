@@ -310,7 +310,8 @@ function Ac.DrawPortal(pool, vx, P, x, y, age, k)
     local grow = P.open > 0 and min(1, age / P.open) or 1
     local size = P.size * grow * (1 + P.pulse * sin(age * P.pulseHz * TWO_PI))
     local rot = age * P.spin
-    pool:Put(vx.path, x * k, y * k, size * k, size * k, 1, 1, 1, P.alpha * grow, nil, rot, "ADD")
+    local c = P.tint
+    pool:Put(vx.path, x * k, y * k, size * k, size * k, c[1], c[2], c[3], P.alpha * grow, nil, rot, "ADD")
     return size, rot
 end
 

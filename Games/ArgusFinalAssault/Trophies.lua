@@ -8,7 +8,7 @@ local ASSET = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArgusFinalAssault\\assets
 ArcadiaNexus.RegisterTrophies("ARGUSASSAULT", {
     {
         id = "AFA_T_FRIGATE", nr = 1, rarity = "common",
-        art = ASSET .. "afa_trophy_frigate", box = { 256, 160, 4, 7, 252, 156 },
+        art = ASSET .. "afa_trophy_frigate", box = { 256, 160, 5, 10, 251, 149 },
         motion = "float",
         need = { losses = 5 },
         title_de = "Garothis im Rückspiegel",
@@ -20,7 +20,7 @@ ArcadiaNexus.RegisterTrophies("ARGUSASSAULT", {
     },
     {
         id = "AFA_T_HAMMER", nr = 2, rarity = "common",
-        art = ASSET .. "boss2\\afa_b2_arm", box = { 256, 256, 54, 15, 202, 245 },
+        art = ASSET .. "boss2\\afa_b2_arm", box = { 256, 256, 22, 10, 228, 244 },
         need = { entry = "bestChapters", at = 2 },
         title_de = "Hammer des Schmiedekolosses",
         hint_de  = "Er schlug damit Nägel ein, so groß wie Türme. Dann kam deine Vindikaar dazwischen.",
@@ -31,7 +31,7 @@ ArcadiaNexus.RegisterTrophies("ARGUSASSAULT", {
     },
     {
         id = "AFA_T_WARDEN", nr = 3, rarity = "rare",
-        art = ASSET .. "afa_trophy_warden", box = { 256, 256, 31, 4, 225, 252 },
+        art = ASSET .. "afa_trophy_warden", box = { 256, 256, 5, 5, 251, 251 },
         motion = "float",
         need = { achievement = "AFA_CHAPTERS_SILBER" },
         title_de = "Der Wächter, der sein Auge verlor",
@@ -55,7 +55,7 @@ ArcadiaNexus.RegisterTrophies("ARGUSASSAULT", {
     },
     {
         id = "AFA_T_VINDICAAR", nr = 5, rarity = "legendary",
-        art = ASSET .. "afa_trophy_vindicaar", box = { 256, 256, 12, 4, 243, 252 },
+        art = ASSET .. "afa_trophy_vindicaar", box = { 256, 256, 44, 5, 212, 251 },
         motion = "float",
         need = { achievement = "AFA_STARS_GOLD" },
         title_de = "Die Vindikaar",
@@ -64,5 +64,27 @@ ArcadiaNexus.RegisterTrophies("ARGUSASSAULT", {
         title_en = "The Vindicaar",
         hint_en  = "Freshly polished, right down to the last thruster. Now every star is reflected in it.",
         desc_en  = "Collect all 60 stars in one campaign.",
+    },
+    {
+        id = "AFA_T_TEA", nr = 6, rarity = "common",
+        art = ASSET .. "afa_trophy_tea", box = { 256, 256, 8, 8, 248, 248 },
+        need = { achievement = "AFA_TEA_GOLD" },
+        title_de = "Kalter Tee des Exarchen",
+        hint_de  = "Er hatte ihn frisch aufgebrüht. Dann hattest du es eilig.",
+        desc_de  = "Drücke die Besprechung im ersten möglichen Moment weg und verliere dann das Level.",
+        title_en = "The Exarch's Cold Tea",
+        hint_en  = "He had just brewed it. Then you were in a hurry.",
+        desc_en  = "Skip the briefing at the first possible moment, then lose the level.",
+    },
+    {
+        id = "AFA_T_MEDAL", nr = 7, rarity = "epic",
+        art = ASSET .. "afa_trophy_medal", box = { 256, 256, 22, 8, 233, 248 },
+        need = { achievement = "AFA_BRIEFED_GOLD" },
+        title_de = "Der Orden für gutes Zuhören",
+        hint_de  = "Es gab davon bisher einen. Er trug ihn selbst.",
+        desc_de  = "Schließe 12 verschiedene Level beim allerersten Anflug samt Auftrag ab.",
+        title_en = "The Medal for Good Listening",
+        hint_en  = "There used to be only one. He wore it himself.",
+        desc_en  = "Complete 12 different levels on the very first run, mission included.",
     },
 })

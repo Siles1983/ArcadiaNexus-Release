@@ -41,6 +41,7 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "deDE", {
     box_guide       = "Anleitung",
     sound_enabled   = "Sound aktiviert",
     sound_move      = "Kachel bewegen",
+    sound_loosen    = "Bild zerfällt",
     sound_win       = "Sieg",
 
     guide_1 = "Ziel: Setze alle Kacheln in die richtige Reihenfolge.",
@@ -121,6 +122,7 @@ ArcadiaNexus.RegisterLocale("MOSAICOFAZEROTH", "enUS", {
     box_guide       = "Guide",
     sound_enabled   = "Sound enabled",
     sound_move      = "Tile move",
+    sound_loosen    = "Picture breaks up",
     sound_win       = "Victory",
 
     guide_1 = "Goal: Arrange all tiles in the correct order.",

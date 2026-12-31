@@ -62,12 +62,14 @@ local function BuildSteps()
                         {UL.stats_header_profile, L("tour_profile_box1")},
                         {UL.stats_header_games, L("tour_profile_box2")},
                         {UL.stats_header_challenges, L("tour_profile_box3")},
-                        {UL.stats_header_titles, L("tour_profile_box4")},
+                        {UL.stats_box_showcase, L("tour_profile_box4")},
                         {UL.stats_view_history, L("tour_profile_history")},
                     }
                     if A.UI.MailVisible() then boxes[6] = {UL.stats_view_mail, L("tour_profile_mail")} end
-                    for i, item in ipairs(boxes) do
-                        steps[#steps + 1] = {kind="profile", id=i, title=item[1], body=item[2]}
+                    boxes[7] = {UL.stats_custom_start, L("tour_profile_custom")}
+                    for i = 1, 7 do
+                        local item = boxes[i] -- 6 fehlt ohne Postfach
+                        if item then steps[#steps + 1] = {kind="profile", id=i, title=item[1], body=item[2]} end
                     end
                 end
             end
@@ -191,8 +193,8 @@ function Tour:_ShowStep()
     local label = self._index == #self._steps and L("tour_btn_finish") or L("tour_btn_next")
     self._next:SetLabel(label)
     self._card:ClearAllPoints()
-    -- Ziele oben im Profil (obere Boxen, Umschalter „Verlauf“ und „Postfach“ im Kopf): Karte nach unten.
-    if step.kind == "profile" and (step.id == 1 or step.id == 2 or step.id >= 5) then
+    -- Ziele oben im Profil (obere Boxen, Knöpfe im Kopf): Karte nach unten. Die Boxen lassen sich tauschen.
+    if step.kind == "profile" and (step.id >= 5 or A.StatsUI:IsTopBox(A.ProfileLookStore.BOXES[step.id])) then
         self._card:SetPoint("BOTTOM", main, "BOTTOM", 0, 55)
     elseif step.kind == "settings" then
         self._card:SetPoint("BOTTOM", main, "BOTTOM", 0, 55)

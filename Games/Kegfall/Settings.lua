@@ -18,10 +18,14 @@ S.MAX_SLOTS = 3
 S.Defaults = {
     difficulty   = "easy",
     soundEnabled = true,
+    soundOnStart = true,
+    soundOnJump  = true,
     soundOnGear  = true,
     soundOnScore = true,
+    soundOnOpen  = true,
     soundOnHit   = true,
     soundOnWin   = true,
+    soundOnLose  = true,
 }
 
 local function GetDB() return P:GetGameSettings(GAME_ID) end

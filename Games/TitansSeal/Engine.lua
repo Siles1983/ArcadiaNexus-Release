@@ -9,23 +9,26 @@ local GAME_ID = "TITANSSEAL"
 local E = { state = "IDLE" }
 A.TS_Engine = E
 
--- Native SoundKits (docs/GDD/TitansSeal/03_Gestaltungsrecherche.md §4). Die Renderer-CFG (Config.lua, snd_*)
--- nennt dieselben Werte. Setzen/Prüfen/Verriegelung/Niederlage spielt die Engine beim Ereignis; „Ring läuft an“
--- (Spin) und „Tor öffnet“ (Win) gehören zur Öffnungssequenz und kommen über E:PlayCue aus dem Renderer
--- (04 §6.4, 02 §9: beide am Schalter soundOnWin).
-E.SOUNDS = { Place = 166308, Submit = 115358, Unlock = 115314, Spin = 146819, Win = 116233, Lose = 847 }
-local SWITCH = { Place = "soundOnPlace", Submit = "soundOnSubmit", Unlock = "soundOnSubmit",
-    Spin = "soundOnWin", Win = "soundOnWin", Lose = "soundOnLose" }
+-- Eigene Klänge aus _tools/gen_ts_sounds.py, Setzen und Niederlage aus dem gemeinsamen Satz. Setzen, Prüfen,
+-- Verriegelung und Niederlage spielt die Engine beim Ereignis; Ring und Tor gehören zur Öffnungssequenz und kommen
+-- über E:PlayCue und E:StopSpin aus dem Renderer (04 §6.4, 02 §9).
+local sounds = A.UI.Sounds.New({
+    dir      = "Games\\TitansSeal\\assets\\sounds\\",
+    settings = function() return A.TS_Settings end,
+    cues = {
+        place  = { shared = "place",     switch = "soundOnPlace" },
+        check  = { file   = "ts_check",  switch = "soundOnSubmit" },
+        unlock = { file   = "ts_unlock", switch = "soundOnSubmit" },
+        spin   = { file   = "ts_spin",   switch = "soundOnSpin" },
+        open   = { file   = "ts_open",   switch = "soundOnWin" },
+        lose   = { shared = "lose",      switch = "soundOnLose" },
+    },
+})
 
-local function Sound(key)
-    local S = A.TS_Settings
-    if S:Get("soundEnabled") and S:Get(SWITCH[key]) then PlaySound(E.SOUNDS[key], "SFX") end
-end
-
---- Spielt einen Sequenz-Sound („Spin“, „Win“) mit den Schaltern der Einstellungen.
-function E:PlayCue(key)
-    if key == "Spin" or key == "Win" then Sound(key) end
-end
+--- Klang der Öffnungssequenz: Ring läuft an („spin“), Tor öffnet („open“).
+function E:PlayCue(name) sounds:Play(name) end
+--- Der Ringklang läuft so lange wie die Drehung; endet die Sequenz früher, endet auch er.
+function E:StopSpin() sounds:Stop("spin", 100) end
 
 --- Eine beendete Partie wird nicht mehr gespeichert, ihr Spielstand ist frei (PLAN_REMASTER_9, A1).
 function E:_Snapshot()
@@ -96,7 +99,7 @@ function E:_Edit(action, ...)
     local Lg = A.TS_Logic
     if Lg[action](Lg, self.activeGame.board, ...) ~= "ok" then return false end
     self:_Snapshot()
-    if action == "SetSlot" then Sound("Place") end
+    if action == "SetSlot" then sounds:Play("place") end
     A.Engine:Emit("TS_INPUT_UPDATED", self.activeGame:GetBoardState(), action)
     return true
 end
@@ -133,7 +136,7 @@ function E:_Result()
     self:_Snapshot()
     -- Die Session bleibt bis SaveAndPause/StopGame, damit Tabwechsel und Hub-Hide den Ergebnisdialog über
     -- HandleRendererHide aufräumen.
-    if not data.localReplay and state.phase ~= "WON" then Sound("Lose") end
+    if not data.localReplay and state.phase ~= "WON" then sounds:Play("lose") end
     A.Engine:Emit(state.phase == "WON" and "TS_GAME_WON" or "TS_GAME_LOST", game:GetBoardState(), data)
     return true
 end
@@ -154,7 +157,7 @@ function E:HandleSubmit()
     end
     self:_Snapshot()
     local green = A.TS_Logic:CountMarks(board.attempts[#board.attempts].marks)
-    Sound(green > lockedBefore and "Unlock" or "Submit")
+    sounds:Play(green > lockedBefore and "unlock" or "check")
     A.Engine:Emit("TS_BOARD_UPDATED", self.activeGame:GetBoardState())
     return true
 end

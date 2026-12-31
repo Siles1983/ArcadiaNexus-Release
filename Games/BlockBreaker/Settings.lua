@@ -14,6 +14,9 @@ S.Defaults = {
     soundEnabled    = true,
     soundOnBounce   = true,
     soundOnBreak    = true,
+    soundOnDamage   = true,
+    soundOnBlast    = true,
+    soundOnGate     = true,
     soundOnPowerUp  = true,
     soundOnLifeLost = true,
     soundOnWin      = true,
@@ -40,6 +43,16 @@ local function GetDB()
             end
         end
         db.rulesVersion = rules
+    end
+    -- Bis 1.3.1 galt „Block zerstört“ auch für beschädigte Blöcke, Sprengung und Tor. Wer das abgeschaltet hatte,
+    -- behält es dort einmalig aus; danach sind die vier Schalter unabhängig.
+    if not db.breakSoundsSplit then
+        if db.soundOnBreak == false then
+            for _, key in ipairs({ "soundOnDamage", "soundOnBlast", "soundOnGate" }) do
+                if db[key] == nil then db[key] = false end
+            end
+        end
+        db.breakSoundsSplit = true
     end
     return db
 end

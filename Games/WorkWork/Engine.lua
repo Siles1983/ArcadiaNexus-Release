@@ -14,38 +14,27 @@ E.SAVE_EVERY = 30
 E.DRAW_SECONDS = 300      -- „Fleißige Schicht“ (E-WW21)
 E.DRAW_STRIKES = 150
 
--- SoundKits aus dem Client (E-WW30). Namen statt Zahlen, wo der Client sie kennt; Rückfall auf die Zahl.
-local function Kit(name, fallback) return (SOUNDKIT and SOUNDKIT[name]) or fallback end
-E.SOUNDS = {
-    Strike    = Kit("IG_ABILITY_ICON_DROP", 838),
-    Coin      = Kit("LOOT_WINDOW_COIN_SOUND", 120),
-    Milestone = Kit("UI_ACHIEVEMENT_TOAST_SPARK", 0),
-    Stage     = Kit("UI_GARRISON_MISSION_COMPLETE", 0),
-    Courier   = Kit("READY_CHECK", 8960),
-    Rush      = Kit("UI_SCENARIO_STAGE_END", 0),
-    Invalid   = 847,
-}
--- Eigene Klänge der Tür (_tools/gen_ww_sounds.py); der Renderer spielt sie zur Bewegung.
-local SOUND_DIR = "Interface\\AddOns\\ArcadiaNexus\\Games\\WorkWork\\assets\\sound\\"
-E.SOUND_FILES = { DoorOpen = SOUND_DIR .. "ww_door_open.ogg", DoorClose = SOUND_DIR .. "ww_door_close.ogg" }
-local SWITCH = { Strike = "soundStrike", Coin = "soundBuy", Invalid = "soundBuy", Milestone = "soundMilestone",
-    Stage = "soundMilestone", Courier = "soundCourier", Rush = "soundCourier",
-    DoorOpen = "soundCourier", DoorClose = "soundCourier" }
-E.SOUND_GAP = { Strike = 0.11, Coin = 0.4, Milestone = 0.5, Invalid = 0.3 }
-local lastSound = {}
+-- Eigene Klänge aus _tools/gen_ww_sounds.py; Kauf, Fehler und neue Stufe aus dem gemeinsamen Satz. Mindestabstände nach E-WW30.
+local sounds = A.UI.Sounds.New({
+    dir      = "Games\\WorkWork\\assets\\sound\\",
+    settings = function() return A.WW_Settings end,
+    cues = {
+        strike    = { file = { "ww_strike1", "ww_strike2", "ww_strike3" }, switch = "soundStrike", gap = 0.11 },
+        piece     = { file = "ww_piece",      switch = "soundPiece" },
+        buy       = { shared = "chip",        switch = "soundBuy", gap = 0.4 },
+        invalid   = { shared = "invalid",     switch = "soundBuy", gap = 0.3 },
+        milestone = { file = "ww_milestone",  switch = "soundMilestone", gap = 0.5 },
+        stage     = { shared = "level",       switch = "soundMilestone" },
+        courier   = { file = "ww_courier",    switch = "soundCourier" },
+        rush      = { file = "ww_rush",       switch = "soundCourier" },
+        doorOpen  = { file = "ww_door_open",  switch = "soundDoor" },      -- spielt der Renderer zur Bewegung
+        doorClose = { file = "ww_door_close", switch = "soundDoor" },
+    },
+})
+-- Was zusammenfällt, klingt nacheinander (s): Hammer und Werkstück dicht, Meilenstein und Kurier mit Abstand.
+local PIECE_GAP, NEXT_GAP = 0.12, 0.35
 
---- Ton mit Schaltern und Drosselung. Rückgabe: true, wenn gespielt.
-function E:PlayCue(key)
-    local S = A.WW_Settings
-    local id, file = E.SOUNDS[key], E.SOUND_FILES[key]
-    if not file and (not id or id == 0) or not S:Get("soundEnabled") or not S:Get(SWITCH[key]) then return false end
-    local now = GetTime()
-    local gap = E.SOUND_GAP[key]
-    if gap and lastSound[key] and now - lastSound[key] < gap then return false end
-    lastSound[key] = now
-    if file then PlaySoundFile(file, "SFX") else PlaySound(id, "SFX") end
-    return true
-end
+function E:PlayCue(name) return sounds:Play(name) end
 
 local function Lg() return A.WW_Logic end
 local function D() return A.WW_Data end
@@ -268,6 +257,7 @@ function E:StartGame(config)
     self._rushOn = false
     self._guard = self._guard or A.TimerGuard.New()
     self._guard:Cancel()
+    sounds:Cancel()
     self._guard:EveryTicker(E.TICK, function() E:_Tick() end)
     A.Engine:Emit("WW_STARTED", self:GetView(), away, isNew == true)
     self:_AnnounceMilestones(reached)   -- Aufstieg während der Abwesenheit (Audit 1.3.0, N-054)
@@ -300,8 +290,8 @@ function E:_Tick()
     local L = Lg()
     local ev = L:CourierTick(self.forge, self:_Now())
     if ev == "arrive" then
-        self:PlayCue("Courier")
-        A.Engine:Emit("WW_COURIER", "arrive", self:GetView())
+        A.Engine:Emit("WW_COURIER", "arrive", self:GetView())     -- öffnet die Tür, dann klingelt der Kurier
+        sounds:Follow("courier", NEXT_GAP)
     elseif ev == "leave" then
         A.Engine:Emit("WW_COURIER", "leave", self:GetView())
     end
@@ -339,10 +329,14 @@ function E:_CountMilestones(list)
     return reached
 end
 
---- Ton und Ereignis je Meilenstein.
+--- Ereignis je Meilenstein, dazu ein Ton für alle zusammen; eine neue Stufe der Schmiede geht vor.
 function E:_AnnounceMilestones(reached)
+    local cue
     for _, m in ipairs(reached or {}) do
-        if m.key:match("^stage:") then self:PlayCue("Stage") else self:PlayCue("Milestone") end
+        if m.key:match("^stage:") then cue = "stage" else cue = cue or "milestone" end
+    end
+    if cue then sounds:Follow(cue, NEXT_GAP) end
+    for _, m in ipairs(reached or {}) do
         A.Engine:Emit("WW_MILESTONE", m.key, m.isRecord, self:GetView())
     end
 end
@@ -363,8 +357,8 @@ function E:Strike()
     local sh = self.shift
     sh.strikes = sh.strikes + 1
     sh.earned = sh.earned + gained + (piece or 0)
-    if piece then sh.workpieces = sh.workpieces + 1; self:PlayCue("Coin") end
-    self:PlayCue("Strike")
+    sounds:Play("strike")
+    if piece then sh.workpieces = sh.workpieces + 1; sounds:Follow("piece", PIECE_GAP) end
     A.Engine:Emit("WW_STRIKE", gained, piece, self.forge.totals.workpieces)
     self:_Milestones(ms)
     return gained
@@ -376,12 +370,12 @@ function E:BuyStation(i, amount)
     self:_Advance()
     local L = Lg()
     local n, ok = L:ResolveAmount(self.forge, i, amount or A.WW_Settings:Get("buyAmount"))
-    if not ok then self:PlayCue("Invalid"); return false, "cost" end
+    if not ok then sounds:Play("invalid"); return false, "cost" end
     local done, ms = L:BuyStation(self.forge, i, n)
-    if not done then self:PlayCue("Invalid"); return false, ms end
+    if not done then sounds:Play("invalid"); return false, ms end
     Act(self)
     self.shift.buys = self.shift.buys + n
-    self:PlayCue("Coin")
+    sounds:Play("buy")
     A.Engine:Emit("WW_BOUGHT", "station", i, n, self:GetView())
     self:_Milestones(ms)
     self:_Save()
@@ -392,10 +386,10 @@ function E:BuyTool(id)
     if self.state ~= "PLAYING" or not self.forge then return false, "closed" end
     self:_Advance()
     local done, why = Lg():BuyTool(self.forge, id)
-    if not done then self:PlayCue("Invalid"); return false, why end
+    if not done then sounds:Play("invalid"); return false, why end
     Act(self)
     self.shift.buys = self.shift.buys + 1
-    self:PlayCue("Coin")
+    sounds:Play("buy")
     A.Engine:Emit("WW_BOUGHT", "tool", id, 1, self:GetView())
     self:_Save()
     return true
@@ -405,7 +399,7 @@ function E:Renovate()
     if self.state ~= "PLAYING" or not self.forge then return false, "closed" end
     self:_Advance()
     local done, ms = Lg():Renovate(self.forge)
-    if not done then self:PlayCue("Invalid"); return false, ms end
+    if not done then sounds:Play("invalid"); return false, ms end
     Act(self)
     self.shift.buys = self.shift.buys + 1
     A.Engine:Emit("WW_BOUGHT", "stage", self.forge.stage, 1, self:GetView())
@@ -423,8 +417,8 @@ function E:AcceptRush()
     Act(self)
     self.shift.rush = self.shift.rush + 1
     self._rushOn = true
-    self:PlayCue("Rush")
-    A.Engine:Emit("WW_RUSH", true, self:GetView())
+    A.Engine:Emit("WW_RUSH", true, self:GetView())     -- der Kurier geht, die Tür öffnet sich
+    sounds:Follow("rush", NEXT_GAP)
     return true
 end
 
@@ -507,6 +501,7 @@ function E:ResetForge(seed)
     local forge = Lg():New(seed or NewSeed())
     forge.lastSeen = ServerNow()
     Lg().RT(forge)
+    sounds:Cancel()
     self.forge = forge
     self._t0, self._lastT = GetTime(), 0
     self._rushOn = false
@@ -559,6 +554,7 @@ function E:SaveAndPause()
         return true
     end
     if self._guard then self._guard:Cancel() end
+    sounds:Cancel()
     if self.state == "PLAYING" then
         self:_Advance()
         self:_CloseShift(false)

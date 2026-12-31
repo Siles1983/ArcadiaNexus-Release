@@ -14,6 +14,7 @@ S.Defaults = {
     showNumbers  = false,
     soundEnabled = true,
     soundOnMove  = true,
+    soundOnLoosen = true,    -- Bild zerfällt zu Beginn
     soundOnWin   = true,
 }
 
@@ -26,6 +27,12 @@ local function GetDB()
     -- (PLAN_HISTORISCHE_HIGHSCORES). Zähler (stats.played/solved) bleiben.
     local st = db.stats
     if type(st) == "table" and (st.bestMoves ~= nil or st.bestTime ~= nil) then st.bestMoves, st.bestTime = nil, nil end
+    -- Bis 1.3.1 galt „Kachel bewegen“ auch für das Zerfallen des Bilds. Wer das abgeschaltet hatte, behält es dort einmalig
+    -- aus; danach sind beide Schalter unabhängig.
+    if not db.moveSoundsSplit then
+        if db.soundOnMove == false and db.soundOnLoosen == nil then db.soundOnLoosen = false end
+        db.moveSoundsSplit = true
+    end
     return db
 end
 

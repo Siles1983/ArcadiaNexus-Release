@@ -2,7 +2,8 @@ local ArcadiaNexus = _G.ArcadiaNexus
 local A = ArcadiaNexus
 A.BG_Settings = {}
 local S = A.BG_Settings
-local defaults = { soundEnabled = true, difficulty = "normal", theme = "walnut" }
+local defaults = { soundEnabled = true, soundOnRoll = true, soundOnMove = true, soundOnHit = true, soundOnBearOff = true,
+    soundOnWin = true, soundOnLose = true, difficulty = "normal", theme = "walnut" }
 function S:Get(key)
     local E=A.BG_Engine
     if key=="difficulty" and E and E.mode=="solo" and E.state~="IDLE" and E.difficulty then return E.difficulty end

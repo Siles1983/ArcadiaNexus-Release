@@ -3,22 +3,22 @@ local ArcadiaNexus = _G.ArcadiaNexus
     Argus – Final Assault – Garothis, Vorhut, Hindernisse (Phase 3.4)
     Games/ArgusFinalAssault/Render/Boss.lua
 
-    Zeichnet den Boss aus Rumpf (AFA-BO-1A), Seitengeschützen (AFA-BO-1B), Kern (AFA-BO-1C) und Schadens-Overlay
-    (AFA-BO-1D) sowie die Asteroiden (AFA-ENV-OB1). Größe aus dem Asset (E-P3-2), Komponenten an ihren Datenpositionen
+    Zeichnet den Boss aus Rumpf (AFA-BO-1A), Seitengeschützen (AFA-BO-1B), Kern (AFA-BO-1C) und beschädigtem
+    Rumpf (AFA-BO-1D) sowie die Asteroiden (AFA-ENV-OB1). Größe aus dem Asset (E-P3-2), Komponenten an ihren Datenpositionen
     (Katalog AFA-BO-1A: Sockel und Kernöffnung = Komponentenversatz in Data/Bosses.lua).
       Geschütze    intakt / zerstört; drehen sich nur in der Darstellung zum Spieler, höchstens ±60°, geglättet
                    (E-P3-7, auch bei reduzierter Effektstufe). Drehpunkt = Komponenten-Pivot (64, 80) px, die Zelle
                    (Pivot 64, 64) wird darum versetzt gezeichnet (B3-11). Rechts gespiegelt.
       Kern         versiegelt / offen (verwundbar) / überlastet (Vorwarnung eines Kernangriffs) / zerstört.
-      Schaden      ab Phase 3 und in der Zerstörungssequenz.
-      Vorhut       derselbe Rumpf und dieselben Geschütze, Kern dauerhaft versiegelt, kein Schadens-Overlay (E-P3-4).
+      Schaden      ab Phase 3 und in der Zerstörungssequenz: eigenes Rumpfbild statt des heilen (Remaster 1.3.2, PutHull).
+      Vorhut       derselbe Rumpf und dieselben Geschütze, Kern dauerhaft versiegelt, kein beschädigter Rumpf (E-P3-4).
       Asteroiden   feste Zelle und Drehung je Hindernis (laufende Nummer `seq`), „beschädigt“ unter 50 % LP;
                    Sichtradius = Kollisionsradius / 0,8 (Katalog AFA-ENV-OB1).
     Rein lesend; Zeitbasis = Simulationszeit. Die Geschützdrehung merkt sich dieses Modul (reine Anzeige).
 
-    Ebene back (Unterebenen): −1 Hindernisse · 0 Rumpf · 1 Kern · 2 Geschütze · 3 Schadens-Overlay · 4 Trefferblitz
+    Ebene back (Unterebenen): −1 Hindernisse · 0 Rumpf · 1 Kern · 2 Geschütze · 4 Trefferblitz
 
-    Hulgrath (6.5, AFA-BO-2A…2E, CFG.boss2): 0 Rumpf · 1 Pylonen und Kern · 2 Hammerarme · 3 Kuppel (additiv) ·
+    Hulgrath (6.5, AFA-BO-2A…2E, CFG.boss2): 0 Rumpf · 1 Hammerarme und Kern · 2 Pylonen (stehen davor) · 3 Kuppel (additiv) ·
     4 Trefferblitz.
       Pylonen      aktiv / überlastet (zerstört, Regeneration läuft: Alpha steigt mit dem Fortschritt) / zerstört.
       Kern         wie Garothis (versiegelt / offen / überlastet / zerstört).
@@ -35,21 +35,21 @@ local ArcadiaNexus = _G.ArcadiaNexus
       Teleport     Marke FX-08 violett am Ziel, wächst während der Marke; Boss mit Ring, Kristallen und Auge blendet
                    in der Blinkphase aus (b.fade).
 
-    Ar'gorok (8.4, AFA-BO-4A…4F, CFG.boss4): 0 Festung · 1 Mörser, Tore, Kern · 2 Kanone · 3 Wrack-Overlay · 4 Trefferblitz.
+    Ar'gorok (8.4, AFA-BO-4A…4F, CFG.boss4): 0 Festung · 1 Mörser, Tore, Kern · 2 Kanone · 4 Trefferblitz.
       Mörser       intakt / zerstört, rechts gespiegelt.
       Tore         geschlossen / offen (b.open: Vorwarnung einer Beschwörung bis OPEN_HOLD danach) / zerstört.
       Kanone       dreht um ihren Pivot (Media oy) mit dem Winkel ihres Lasers, sonst geglättet zurück auf 0; bleibt als
                    Trümmer liegen, wenn sie fällt (nur Kern zählt zum Sieg).
       Kern         wie Garothis (versiegelt / offen / überlastet / zerstört).
-      Wrack        ab def.wreck.from und in der Zerstörungssequenz.
-    Ewige Verdammnis (9.4, AFA-BO-5A…5H, CFG.boss5): 0 Rumpf · 1 Platten, Batterien, Generatoren, Tore, Reaktor ·
-    2 Lanze · 3 Brand-Overlay und Kuppel (additiv) · 4 Trefferblitz.
+      Wrack        ab def.wreck.from und in der Zerstörungssequenz, eigenes Rumpfbild (PutHull).
+    Ewige Verdammnis (9.4, AFA-BO-5A…5H, CFG.boss5): 0 Rumpf · 1 Platten, Generatoren, Tore, Reaktor ·
+    2 Batterien und Lanze · 3 Kuppel (additiv) · 4 Trefferblitz.
       Platten      intakt / beschädigt (< 50 % LP) / zerstört, rechts gespiegelt.
       Batterien    intakt / zerstört; Generatoren aktiv / zerstört; Tore wie Ar'gorok (b.open).
       Reaktor      wie Garothis (versiegelt / offen / überlastet / zerstört).
       Lanze        am Anker lance, je Laser eine (Winkel des Lasers), ohne Laser eine geglättet zurück auf 0.
       Kuppel       über dem Reaktor, solange ein Generator steht (def.dome, wie Hulgrath).
-      Brand        ab def.wreck.from und in der Zerstörungssequenz.
+      Brand        ab def.wreck.from und in der Zerstörungssequenz, eigenes Rumpfbild (PutHull).
     Laser (8.4, AFA-EN-P2, CFG.laser; Ebene Gegnerprojektile −2): Vorwarnung als dünne FX-05-Linie entlang der Bahn,
     dann Anfangs-, Mittel- (gestreckt) und Endstück additiv mit Breitenpuls; am Feldrand abgeschnitten (ohne Endstück).
 ]]
@@ -106,7 +106,7 @@ function BV.CoreCell(b, id)
     return e.sealed and "sealed" or "open"
 end
 
---- Schadens-Overlay sichtbar? (nur Boss, ab Phase damageFrom oder in der Zerstörungssequenz)
+--- Beschädigter Rumpf? (nur Boss, ab Phase damageFrom oder in der Zerstörungssequenz)
 function BV.ShowDamage(b, C)
     if b.kind ~= "boss" then return false end
     if b.state == "dying" then return true end
@@ -123,6 +123,13 @@ end
 local function PutCell(pool, a, c, x, y, k, scale, alpha, rot, blend)
     local w, h = c.w * scale, c.h * scale
     pool:Put(a.path, x * k, y * k, w * k, h * k, 1, 1, 1, alpha, c, rot, blend)
+end
+
+--- Rumpf heil oder beschädigt (zwei ganze Bilder). Beide liegen den ganzen Kampf über im Pool, das unpassende mit
+--- Alpha 0: So ist das zweite Bild beim Wechsel schon geladen und der Rumpf blitzt nicht weg.
+local function PutHull(pool, whole, hurt, isHurt, bx, by, k, fade)
+    pool:Put(whole.path, (bx + whole.ox) * k, (by + whole.oy) * k, whole.w * k, whole.h * k, 1, 1, 1, isHurt and 0 or fade)
+    pool:Put(hurt.path, (bx + hurt.ox) * k, (by + hurt.oy) * k, hurt.w * k, hurt.h * k, 1, 1, 1, isHurt and fade or 0)
 end
 
 --- Drehung eines Hammerarms (Front nach unten = 0, gegen den Uhrzeigersinn, links). sw = b.swing[id] oder nil,
@@ -189,7 +196,7 @@ function BV:DrawHulgrath(pools, st, alpha, k, b, bx, by, fade, t)
         local cx = px + ox * cos(ang) - oy * sin(ang)
         local cy = py + ox * sin(ang) + oy * cos(ang)
         local cell = right and BV.MIRROR or nil
-        pools.bossCannons:Put(arm.path, cx * k, cy * k, arm.w * k, arm.h * k, 1, 1, 1, fade, cell, ang)
+        pools.bossCore:Put(arm.path, cx * k, cy * k, arm.w * k, arm.h * k, 1, 1, 1, fade, cell, ang)
     end
     -- Pylonen und Kern
     local py, co = M.Get(C.pylon), M.Get(C.core)
@@ -205,9 +212,9 @@ function BV:DrawHulgrath(pools, st, alpha, k, b, bx, by, fade, t)
                 if name == "overload" then a = fade * (C.regenAlpha[1] + (C.regenAlpha[2] - C.regenAlpha[1]) * prog) end
                 local cy = y + C.pylonCellDy
                 if name == "overload" then
-                    PutCell(pools.bossCore, py, py.cells.destroyed, x, cy, k, 1, fade)
+                    PutCell(pools.bossCannons, py, py.cells.destroyed, x, cy, k, 1, fade)
                 end
-                PutCell(pools.bossCore, py, cell, x, cy, k, 1, a)
+                PutCell(pools.bossCannons, py, cell, x, cy, k, 1, a)
                 if alive and e.hitFlash > 0 then
                     PutCell(pools.backFlash, py, cell, x, cy, k, 1, fl.alpha * min(1, e.hitFlash / fl.time), nil, "ADD")
                 end
@@ -309,7 +316,7 @@ function BV.GateCell(b, id)
     return "closed"
 end
 
---- Wrack-Overlay sichtbar? (8.4: ab def.wreck.from und in der Zerstörungssequenz)
+--- Beschädigter Rumpf? (8.4: ab def.wreck.from und in der Zerstörungssequenz)
 function BV.ShowWreck(b)
     if not b.def.wreck then return false end
     if b.state == "dying" then return true end
@@ -325,12 +332,7 @@ end
 
 function BV:DrawArgorok(pools, st, alpha, k, b, bx, by, fade, dt)
     local C, M = CFG().boss4, Media()
-    local fo = M.Get(C.fortress)
-    pools.back:Put(fo.path, (bx + fo.ox) * k, (by + fo.oy) * k, fo.w * k, fo.h * k, 1, 1, 1, fade)
-    if BV.ShowWreck(b) then
-        local wr = M.Get(C.wreck)
-        pools.bossDamage:Put(wr.path, (bx + wr.ox) * k, (by + wr.oy) * k, wr.w * k, wr.h * k, 1, 1, 1, fade)
-    end
+    PutHull(pools.back, M.Get(C.fortress), M.Get(C.wreck), BV.ShowWreck(b), bx, by, k, fade)
     local mo, ga, ca, co = M.Get(C.mortar), M.Get(C.gate), M.Get(C.cannon), M.Get(C.core)
     local Lz = A.AFA_Lasers
     for id, pd in pairs(b.def.parts) do
@@ -396,12 +398,7 @@ end
 local lanceOut = {}
 function BV:DrawMothership(pools, st, alpha, k, b, bx, by, fade, dt, t)
     local C, M = CFG().boss5, Media()
-    local hu = M.Get(C.hull)
-    pools.back:Put(hu.path, (bx + hu.ox) * k, (by + hu.oy) * k, hu.w * k, hu.h * k, 1, 1, 1, fade)
-    if BV.ShowWreck(b) then
-        local bu = M.Get(C.burning)
-        pools.bossDamage:Put(bu.path, (bx + bu.ox) * k, (by + bu.oy) * k, bu.w * k, bu.h * k, 1, 1, 1, fade)
-    end
+    PutHull(pools.back, M.Get(C.hull), M.Get(C.burning), BV.ShowWreck(b), bx, by, k, fade)
     local ar, ba, sg, hg, re = M.Get(C.armor), M.Get(C.battery), M.Get(C.shieldgen), M.Get(C.hangar), M.Get(C.reactor)
     for id, pd in pairs(b.def.parts) do
         local alive, e = PartAlive(b, id)
@@ -419,8 +416,8 @@ function BV:DrawMothership(pools, st, alpha, k, b, bx, by, fade, dt, t)
         elseif pd.asset == re.id then
             a, cell = re, re.cells[BV.CoreCell(b, id)]
         end
-        if a then
-            PutCell(pools.bossCore, a, cell, x, y, k, 1, fade)
+        if a then                                          -- Batterien vor den Toren und Platten, die sie überschneiden
+            PutCell(a == ba and pools.bossCannons or pools.bossCore, a, cell, x, y, k, 1, fade)
             if alive then Flash(pools, a, cell, x, y, k, e) end
         end
     end
@@ -535,12 +532,7 @@ function BV:DrawBoss(pools, st, alpha, k)
     end
 
     -- Rumpf (Pivot = Bossursprung)
-    local hull = M.Get(C.hull)
-    pools.back:Put(hull.path, (bx + hull.ox) * k, (by + hull.oy) * k, hull.w * k, hull.h * k, 1, 1, 1, fade)
-    if BV.ShowDamage(b, C) then
-        local d = M.Get(C.damage)
-        pools.bossDamage:Put(d.path, (bx + d.ox) * k, (by + d.oy) * k, d.w * k, d.h * k, 1, 1, 1, fade)
-    end
+    PutHull(pools.back, M.Get(C.hull), M.Get(C.damage), BV.ShowDamage(b, C), bx, by, k, fade)
 
     local p = st.player
     local plx, ply = Lerp(p.px, p.x, alpha), Lerp(p.py, p.y, alpha)
@@ -584,10 +576,9 @@ function BV.ObstacleCell(o)
     return name
 end
 
---- Helligkeit eines Mauerabschnitts (8.2, E-8-2): voll bis 50 % LP, darunter C.wallDamaged.
-function BV.WallShade(o, C)
-    if o.hp < o.maxHp * 0.5 then return C.wallDamaged end
-    return 1
+--- Zelle eines Mauerabschnitts (8.2, E-8-2): heil bis 50 % LP, darunter beschädigt.
+function BV.WallCell(o)
+    return o.hp < o.maxHp * 0.5 and o.def.cell .. "_dmg" or o.def.cell
 end
 
 --- Hindernisse zeichnen (pool = obstacles, Blitz in backFlash). Ruinen ohne Blitz: unzerstörbar, kein Schaden.
@@ -598,14 +589,13 @@ function BV:DrawObstacles(pool, flash, st, alpha, k)
     for i = 1, st.obstacles.n do
         local o = oa[i]
         local a = Media().ById(o.def.asset)
-        if a and o.def.wall then                            -- Mauerabschnitt (8.2): gedreht, beschädigt abgedunkelt
-            local c, s = a.cells[o.def.cell], o.def.scale or 1
+        if a and o.def.wall then                            -- Mauerabschnitt (8.2): Maßstab 1, heil oder beschädigt
+            local c = a.cells[BV.WallCell(o)]
             local x, y = Lerp(o.px, o.x, alpha), Lerp(o.py, o.y, alpha)
-            local sh = BV.WallShade(o, C)
-            pool:Put(a.path, x * k, y * k, c.w * s * k, c.h * s * k, sh, sh, sh, 1, c, o.def.rot or 0)
+            PutCell(pool, a, c, x, y, k, 1, 1, 0)
             local age = st.time - o.hitT
             if o.hitT >= 0 and age < C.flash then
-                PutCell(flash, a, c, x, y, k, s, C.flashAlpha * (1 - age / C.flash), o.def.rot or 0, "ADD")
+                PutCell(flash, a, c, x, y, k, 1, C.flashAlpha * (1 - age / C.flash), 0, "ADD")
             end
         elseif a and o.def.cell then                        -- Ruine (7.1): feste Zelle, Maßstab 1, keine Drehung
             PutCell(pool, a, a.cells[o.def.cell], Lerp(o.px, o.x, alpha), Lerp(o.py, o.y, alpha), k, 1, 1, 0)

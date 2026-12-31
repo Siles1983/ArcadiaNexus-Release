@@ -82,34 +82,40 @@ function E:_ArmIdleHint()
     end)
 end
 
--- Keine Addon-WAVs; Client-Pfade wie ShiningRay.ogg fehlen in aktuellen Builds.
--- Wie Mosaic/Shadows: C_Sound.PlaySound mit festen SoundKit-IDs.
-local AJ_SOUND_KEY = {
-    match    = "soundOnMatch",
-    powerup  = "soundOnPowerup",
-    lowmoves = "soundOnLowMoves",
-    win      = "soundOnGameover",
-    loss     = "soundOnGameover",
-}
-local AJ_SOUND_ID = {
-    match    = (SOUNDKIT and SOUNDKIT.UI_ACHIEVEMENT_TOAST_SPARK) or 888,
-    powerup  = (SOUNDKIT and SOUNDKIT.UI_LEGENDARY_LOOT_TOAST) or 63971,
-    lowmoves = (SOUNDKIT and SOUNDKIT.ALARM_CLOCK_WARNING_3) or 18871,
-    win      = (SOUNDKIT and SOUNDKIT.READY_CHECK) or 8960,
-    loss     = (SOUNDKIT and SOUNDKIT.INTERFACE_SOUND_LOST_TARGET_UNIT) or 847,
-}
+-- Eigene Klänge aus _tools/gen_aj_sounds.py, das Ergebnis aus dem gemeinsamen Satz.
+local MATCH_STEPS = 8 -- Töne für die Stufen der Kaskade, darüber bleibt es beim höchsten
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\AzerothJewels\\assets\\sounds\\",
+    settings = function() return ArcadiaNexus.AJ_Settings end,
+    cues = {
+        match    = { file = { "aj_match1", "aj_match2", "aj_match3", "aj_match4", "aj_match5", "aj_match6", "aj_match7", "aj_match8" }, switch = "soundOnMatch", gap = 0.1 },
+        fire     = { file = "aj_fire",  switch = "soundOnPowerup" },   -- je Fähigkeit ein Klang, Namen wie in PowerUps.ORDER
+        frost    = { file = "aj_frost", switch = "soundOnPowerup" },
+        chain    = { file = "aj_chain", switch = "soundOnPowerup" },
+        bomb     = { file = "aj_bomb",  switch = "soundOnPowerup" },
+        holy     = { file = "aj_holy",  switch = "soundOnPowerup" },
+        lowmoves = { file = "aj_tick",  switch = "soundOnLowMoves" },
+        win      = { shared = "win",    switch = "soundOnGameover" },
+        wave     = { shared = "reward", switch = "soundOnGameover" },  -- Endlos-Welle
+        loss     = { shared = "lose",   switch = "soundOnGameover" },
+    },
+})
+local _abilityAt -- Zeitpunkt der letzten hörbaren Fähigkeit
 
-local function PlayAJ(event)
-    local S = ArcadiaNexus.AJ_Settings
-    local key = AJ_SOUND_KEY[event]
-    if not S or not key or not S:Get("soundEnabled") or not S:Get(key) then return end
-    local id = AJ_SOUND_ID[event]
-    if not id then return end
-    if C_Sound and C_Sound.PlaySound then
-        pcall(C_Sound.PlaySound, id, "Master")
-    elseif PlaySound then
-        pcall(PlaySound, id, "Master")
-    end
+local function PlayAbility(id)
+    _abilityAt = sounds:Play(id) and GetTime() or nil
+end
+
+-- Jede Stufe der Kaskade klingt einen Ton höher. Bei „Weniger Bewegung“ laufen alle Stufen im selben Augenblick ab, auch
+-- direkt nach einer Fähigkeit: Dann klingt nur das Erste.
+local function PlayMatch(step)
+    if _abilityAt ~= GetTime() then sounds:Play("match", math.min(step, MATCH_STEPS)) end
+end
+
+-- Erst die letzte Kombination, dann das Ergebnis. Neues Level, Karte und Verlassen brechen es über _timerGuard ab.
+local RESULT_DELAY = 0.35
+local function PlayResult(cue)
+    _timerGuard:After(RESULT_DELAY, function() sounds:Play(cue) end)
 end
 
 local function CopyInv(src)
@@ -599,7 +605,7 @@ function E:_AttemptSwap(r1, c1, r2, c2)
 
     _moveCount = _moveCount + 1
     if (gs.movesLeft or 0) >= 1 and (gs.movesLeft or 0) <= 3 then
-        PlayAJ("lowmoves")
+        sounds:Play("lowmoves")
     end
     E.state = "ANIMATING"
     local myGen = _animGen
@@ -695,7 +701,7 @@ function E:_ProcessCascade(gs, matches, info, myGen)
         return
     end
 
-    PlayAJ("match")
+    PlayMatch(gs.comboCount)
 
     -- ── PowerUp-Aufladung ───────────────────────────────────────
     local charged = {}
@@ -808,7 +814,7 @@ function E:OnPowerUpClick(id)
         if E.state == "POWERUP_TARGETING" then self:CancelTargeting() end
         PU:Consume(self.powerUps, id)
         local result = PU:Apply(gs, id)
-        PlayAJ("powerup")
+        PlayAbility(id)
         R:UpdatePowerUpBar(self.powerUps)
         self:_AfterPowerUp(gs, result)
         return
@@ -857,7 +863,7 @@ function E:_ApplyPendingPowerUp(row, col, isShift)
     R:ExitTargetingMode()
     PU:Consume(self.powerUps, id)
     local result = PU:Apply(gs, id, target)
-    PlayAJ("powerup")
+    PlayAbility(id)
     R:UpdatePowerUpBar(self.powerUps)
     self:_AfterPowerUp(gs, result)
 end
@@ -986,7 +992,7 @@ function E:_HandleLevelComplete()
         gs.endlessRunScore = data.endlessRunScore or ((prevSave.endlessRunScore or 0) + gs.score)
     end
 
-    PlayAJ("win")
+    PlayResult(isEndless and "wave" or "win")
     if R then
         if isEndless then
             R:ShowEndlessWaveWin(gs, self.totalScore)
@@ -1150,7 +1156,7 @@ function E:_HandleGameOver()
         Settings:AddStats(add) -- ohne Zug und Punkte kein Ergebnis, nur die Statistik (wie bisher)
     end
 
-    PlayAJ("loss")
+    PlayResult("loss")
     local R = ArcadiaNexus.AJ_Renderer
     if R then R:ShowGameOver(gs) end
 end

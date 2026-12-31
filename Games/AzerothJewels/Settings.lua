@@ -51,24 +51,19 @@ function S:Get(key)
     return self.Defaults[key]
 end
 
-function S:_EnforceRules(changedKey)
-    local db = GetDB()
-    if changedKey == "soundEnabled" and db.soundEnabled == false then
-        db.soundOnMatch    = false
-        db.soundOnPowerup  = false
-        db.soundOnGameover = false
-        db.soundOnLowMoves = false
-    end
-    if (changedKey == "soundOnMatch" or changedKey == "soundOnPowerup"
-        or changedKey == "soundOnGameover" or changedKey == "soundOnLowMoves")
-        and db[changedKey] == true then
-        db.soundEnabled = true
-    end
-end
+local SOUND_SWITCHES = { "soundOnMatch", "soundOnPowerup", "soundOnGameover", "soundOnLowMoves" }
 
+--- Bis 1.3.1 schaltete der Hauptschalter alle Einzelschalter mit aus, nach dem Einschalten blieb es darum still. Wer ihn
+--- einschaltet, während alle vier aus sind, bekommt sie darum wieder an; ist nur ein Teil aus, bleibt jeder, wie er ist.
 function S:Set(key, value)
+    if key == "soundEnabled" and value then
+        local allOff = true
+        for _, switch in ipairs(SOUND_SWITCHES) do allOff = allOff and not self:Get(switch) end
+        if allOff then
+            for _, switch in ipairs(SOUND_SWITCHES) do P:SetGameSetting(DB_KEY, switch, true) end
+        end
+    end
     P:SetGameSetting(DB_KEY, key, value)
-    self:_EnforceRules(key)
 end
 
 function S:Reset()

@@ -20,10 +20,14 @@ local function BuildGoblinBlastSettingsPanel(parent)
             masterLabel = L.sound_enabled,
             rowSpacing  = 26,
             items = {
+                { key = "soundOnStart",   label = L.sound_start   },
+                { key = "soundOnBomb",    label = L.sound_bomb    },
                 { key = "soundOnExplode", label = L.sound_explode },
                 { key = "soundOnPowerup", label = L.sound_powerup },
+                { key = "soundOnShield",  label = L.sound_shield  },
                 { key = "soundOnDie",     label = L.sound_die     },
                 { key = "soundOnWin",     label = L.sound_win     },
+                { key = "soundOnLose",    label = L.sound_lose    },
             },
         },
         guide = {

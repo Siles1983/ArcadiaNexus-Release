@@ -44,10 +44,13 @@ local function BuildGallywixSlotsSettingsPanel(parent)
             masterLabel = L.sound_enabled,
             rowSpacing  = 26,
             items = {
+                { key = "soundLever",  label = L.sound_lever },
+                { key = "soundBet",    label = L.sound_bet },
                 { key = "soundReels",  label = L.sound_reels },
                 { key = "soundStrike", label = L.sound_strike },
                 { key = "soundWin",    label = L.sound_win },
                 { key = "soundBonus",  label = L.sound_bonus },
+                { key = "soundResult", label = L.sound_result },
             },
         },
         visuals = {

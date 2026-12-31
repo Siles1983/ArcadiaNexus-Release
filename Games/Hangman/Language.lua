@@ -7,9 +7,8 @@ ArcadiaNexus.RegisterLocale("HANGMAN", "deDE", {
     msg_pending = "Ergebnis noch offen",
     msg_invalid_save = "Speicherstand nicht kompatibel",
     pending_detail = "Die Partie ist beendet. Die Buchung kann sicher wiederholt werden.",
-    errors_plain = "Aktive Runen: %d / %d",
-    hint_plain = "Hinweis",
-    wrong_plain = "Fehlbuchstaben: ",
+    errors_label = "Fehler",
+    wrong_label = "Falsch",
     sealed = "Portal versiegelt!",
     opened = "Portal geöffnet!",
     perfect_count = "Perfekte Lösungen seit dem Umbau: %d",
@@ -48,6 +47,11 @@ ArcadiaNexus.RegisterLocale("HANGMAN", "deDE", {
 
     -- Settings-Panel: Sounds
     sound_enabled   = "Soundeffekte",
+    sound_start     = "Rundenstart",
+    sound_hit       = "Richtiger Buchstabe",
+    sound_error     = "Falscher Buchstabe",
+    sound_win       = "Sieg",
+    sound_lose      = "Niederlage",
 
 
     -- Settings-Panel: Spielanleitung
@@ -63,9 +67,8 @@ ArcadiaNexus.RegisterLocale("HANGMAN", "enUS", {
     msg_pending = "Result pending",
     msg_invalid_save = "Incompatible save",
     pending_detail = "The round has ended. Result booking can be retried safely.",
-    errors_plain = "Active runes: %d / %d",
-    hint_plain = "Hint",
-    wrong_plain = "Wrong letters: ",
+    errors_label = "Errors",
+    wrong_label = "Wrong",
     sealed = "Portal sealed!",
     opened = "Portal opened!",
     perfect_count = "Perfect solutions since the update: %d",
@@ -104,6 +107,11 @@ ArcadiaNexus.RegisterLocale("HANGMAN", "enUS", {
 
     -- Sounds
     sound_enabled   = "Sound effects",
+    sound_start     = "Round start",
+    sound_hit       = "Correct letter",
+    sound_error     = "Wrong letter",
+    sound_win       = "Victory",
+    sound_lose      = "Defeat",
 
 
     -- Guide

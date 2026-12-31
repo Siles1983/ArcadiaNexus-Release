@@ -4,12 +4,15 @@ local ArcadiaNexus = _G.ArcadiaNexus
 local A=_G.ArcadiaNexus
 local E={state="IDLE"}
 A.MS_Engine=E
-local function Sound(key)
-    local S=A.MS_Settings
-    if S:Get("soundEnabled") and S:Get("soundOn"..key) then
-        PlaySound(({Reveal=774,Flag=3175,Explode=3789,Win=888})[key],"SFX")
-    end
-end
+-- Eigene Klänge aus _tools/gen_ms_sounds.py, der Rest aus dem gemeinsamen Satz. Die Explosion ist zugleich die Niederlage;
+-- das letzte Feld bleibt still, zu hören ist nur das Ergebnis.
+local sounds=A.UI.Sounds.New({
+    dir="Games\\Minesweeper\\assets\\sounds\\", settings=function() return A.MS_Settings end,
+    cues={
+        reveal={file="ms_reveal",switch="soundOnReveal"}, flag={shared="place",switch="soundOnFlag"},
+        explode={file="ms_explode",switch="soundOnExplode"}, win={shared="win",switch="soundOnWin"},
+    },
+})
 --- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
 function E:DialogOpen()
     local UI = ArcadiaNexus.UI
@@ -121,7 +124,7 @@ function E:_Result()
     self:_Snapshot()
     -- Keep ownership until the result presentation closes so guarded OnHide
     -- can clean up after a tab switch or closing the hub. The clock is stopped.
-    if not data.localReplay then Sound(state.phase=="WON" and "Win" or "Explode") end
+    if not data.localReplay then sounds:Play(state.phase=="WON" and "win" or "explode") end
     A.Engine:Emit(state.phase=="WON" and "MS_GAME_WON" or "MS_GAME_LOST",game:GetBoardState(),data)
     return true
 end
@@ -140,7 +143,7 @@ function E:HandleReveal(r,c)
         return self:_Result()
     end
     self:_Snapshot()
-    Sound("Reveal")
+    sounds:Play("reveal")
     A.Engine:Emit("MS_CELL_REVEALED",game:Snapshot(self:GetElapsedMs()),result)
     return true
 end
@@ -149,7 +152,7 @@ function E:HandleFlag(r,c)
     local result=self.activeGame:ToggleFlag(r,c)
     if result~="flagged" and result~="unflagged" then return false end
     self:_Snapshot()
-    Sound("Flag")
+    sounds:Play("flag")
     A.Engine:Emit("MS_FLAG_TOGGLED",self.activeGame:Snapshot(self:GetElapsedMs()),result)
     return true
 end

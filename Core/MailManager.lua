@@ -9,7 +9,8 @@
       - schreibt ausschließlich über MailStore; gespeichert werden IDs, nie Texte
     Briefe geben kein Gold, keine XP und schalten nichts frei.
 
-    MM.available: Solange false, entsteht kein Brief und nichts wird gespeichert. Bis zur Freigabe schaltet nur das Dev-Addon ein.
+    MM.available: Freigegeben für 1.3.2 (Siles, 2026-12-30). Der eine Schalter: bei false entsteht kein Brief, nichts wird gespeichert
+    und nichts ist zu sehen (UI.MailVisible).
 
     Absender (Games/<Spiel>/Letters.lua → ArcadiaNexus.RegisterMailSender{ … }):
       id        = "GALLYWIX"                      bleibt für immer gleich
@@ -31,11 +32,15 @@
       avatar    = Schlüssel aus avatars (sonst idle)
       stamps    = { { id, label_en, label_de }, … }           höchstens zwei Antwortstempel
       variants  = { [stempel-id] = { text_en, text_de } }     Text je nach Antwort auf den vorigen Brief dieses Absenders
+      forms     = { [form] = { text_en, text_de } }           Text je nach Gestalt (siehe form); optional
       play      = Spiel-ID                                    optional: Knopf zum Spielstart
       once      = true | cooldownDays = 30                    event und story: genau eines davon
       jealous:  rival = Spiel-ID (fehlt: allgemeiner Text), after = 1   nach so vielen Inaktivitätsbriefen, einmal je Ruhezeit
       return:   after = 3                                     nach mindestens so vielen Inaktivitätsbriefen
       event:    game = Spiel-ID, when = function(ergebnis) → true
+                waitDays = 7                                  so lange wartet er auf eine freie Zustellung (sonst verfällt er)
+                form = function(ergebnis) → "drache"          Gestalt des Absenders, z. B. welches Tier schreibt. Sie bleibt beim Brief,
+                                                              Bild ist avatars[form]; eigene Briefe mit needs übernehmen sie
       story:    needs = Brief-ID, delayDays = 3               frühestens so lange nach diesem Brief
                 idle = true                                   nur, wenn auch die Ruhezeit erreicht ist
 
@@ -48,15 +53,17 @@
       MM:CountUnread()              → Zahl für den Reiter
       MM:GetTexts(eintrag)          → betreff, text, unterschrift | nil
       MM:GetAvatar(eintrag|absender) → bildpfad, ausschnitt | nil
+      MM:GetAnnouncer()             → Figur für „Was gibt's Neues?“ oder nil
       MM:GetSenderName(absender) / MM:GetStampLabel(stempel)
       MM:MarkRead(eintrag) / MM:MarkAllRead() / MM:SetPinned(eintrag, bool) → true, wenn etwas geändert wurde
+      MM:Delete(eintrag)            → true; endgültig, auch angeheftet. Nachfragen muss die Oberfläche
       MM:Answer(eintrag, stempel-id) → true
       MM:IsEnabled() / MM:SetEnabled(bool) / MM:IsMuted(absender-id) / MM:SetMuted(absender-id, bool)
     Ereignis: MAIL_CHANGED
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
-local MM = { available = false }
+local MM = { available = true }
 ArcadiaNexus.MailManager = MM
 
 local DAY = 86400
@@ -111,6 +118,14 @@ local function CheckLetter(sender, letter)
             if not Text(id) or type(v) ~= "table" or not Text(v.text_en) then return "variants ungültig" end
         end
     end
+    if letter.forms ~= nil then
+        if type(letter.forms) ~= "table" then return "forms ungültig" end
+        for id, v in pairs(letter.forms) do
+            if not Text(id) or type(v) ~= "table" or not Text(v.text_en) then return "forms ungültig" end
+        end
+    end
+    if not Optional(letter.waitDays, Count) then return "waitDays ungültig" end
+    if letter.form ~= nil and type(letter.form) ~= "function" then return "form ungültig" end
     if not Optional(letter.play, Text) then return "play ungültig" end
     if not Optional(letter.after, Count) then return "after ungültig" end
     if letter.kind == "event" or letter.kind == "story" then
@@ -134,6 +149,14 @@ local function CheckSender(sender)
     if not Optional(sender.box, CheckBox) then return "box ungültig" end
     for key, box in pairs(sender.boxes or {}) do
         if not sender.avatars[key] or not CheckBox(box) then return "boxes ungültig" end
+    end
+    local a = sender.announcer
+    if a ~= nil then
+        if type(a) ~= "table" or type(a.avatars) ~= "table" or not CheckBox(a.box) or type(a.lines_en) ~= "table" or #a.lines_en == 0
+            or a.lines_de and #a.lines_de ~= #a.lines_en or #a.avatars == 0 then
+            return "announcer ungültig"
+        end
+        for _, key in ipairs(a.avatars) do if not Text(sender.avatars[key]) then return "announcer ungültig" end end
     end
     if not Count(sender.idleDays) or not Count(sender.stepDays) then return "idleDays oder stepDays ungültig" end
     if not Optional(sender.idleMax, Count) then return "idleMax ungültig" end
@@ -298,6 +321,17 @@ local function PickStory(sender, isIdle, now)
     return nil
 end
 
+--- Ereignisbrief, der auf eine freie Zustellung wartet; abgelaufen, gesperrt oder unbekannt wird er vergessen.
+local function PickWaiting(sender, st, now)
+    if not st.wait then return nil end
+    local letter = letterById[st.wait.id]
+    if letter and letter.sender == sender and letter.waitDays and IsFresh(letter, now)
+        and now - st.wait.t < letter.waitDays * DAY and st.wait.t >= Since(sender) then return letter end
+    st.wait = nil
+    Store().SetSender(sender.id, st)
+    return nil
+end
+
 --- Nächster Brief dieses Absenders beim Öffnen des Hubs: brief, rivale
 local function Pick(sender, now)
     local played = LastPlayed(sender)
@@ -316,6 +350,9 @@ local function Pick(sender, now)
         st.back = 0
         Store().SetSender(sender.id, st)
     end
+
+    local waiting = PickWaiting(sender, st, now)
+    if waiting then return waiting end
 
     if now - st.last < sender.stepDays * DAY then return nil end
     local isIdle = now - math.max(played, Since(sender)) >= sender.idleDays * DAY and not AllHidden(sender)
@@ -340,10 +377,16 @@ local function DayIsFree(field, today)
     return last ~= today
 end
 
-local function Deliver(letter, now, rival)
+local function Deliver(letter, now, rival, form)
     local id = letter.sender.id
     local st = Store().GetSender(id)
-    local entry = { id = letter.id, t = now, read = false, game = rival,
+    if st.wait and st.wait.id == letter.id then
+        form = form or st.wait.form
+        st.wait = nil
+    end
+    form = form or letter.needs and st.forms[letter.needs] or nil
+    st.forms[letter.id] = form
+    local entry = { id = letter.id, t = now, read = false, game = rival, f = form,
         v = st.answer and letter.variants and letter.variants[st.answer] and st.answer or nil }
     st.last, st.answer = now, nil
     if letter.kind == "idle" then st.idle, st.used[letter.id] = st.idle + 1, true end
@@ -382,18 +425,34 @@ function MM:OnHubOpened()
     return best and free and Deliver(best, now, bestRival) or nil
 end
 
---- Ereignisse: hinter der Buchung. Passt der Brief heute nicht, verfällt er.
+local function FormOf(letter, data)
+    if not letter.form then return nil end
+    local ok, form = pcall(letter.form, data)
+    if not ok then ArcadiaNexus.ReportError("Postfach " .. letter.id, form) end
+    return ok and Text(form) and form or nil
+end
+
+--- Ereignisse: hinter der Buchung. Passt der Brief heute nicht, verfällt er, außer er darf warten (waitDays).
 function MM:OnResult(data)
     if type(data) ~= "table" or data.processed ~= true or not CanDeliver() then return nil end
     local now, today = self.Now(), Today()
-    if not today or not DayIsFree("day", today) then return nil end
+    if not today then return nil end
+    local free = DayIsFree("day", today)
     for _, sender in ipairs(senders) do
         if not self:IsMuted(sender.id) then
             for _, letter in ipairs(Letters(sender, "event")) do
-                if letter.game == data.gameId and IsFresh(letter, now) and not HasUnread(sender.id) then
-                    local ok, hit = pcall(letter.when, data)
-                    if not ok then ArcadiaNexus.ReportError("Postfach " .. letter.id, hit)
-                    elseif hit == true then return Deliver(letter, now) end
+                if letter.game == data.gameId and (free or letter.waitDays) and IsFresh(letter, now) then
+                    local fits = free and not HasUnread(sender.id)
+                    if fits or letter.waitDays then
+                        local ok, hit = pcall(letter.when, data)
+                        if not ok then ArcadiaNexus.ReportError("Postfach " .. letter.id, hit)
+                        elseif hit == true and fits then return Deliver(letter, now, nil, FormOf(letter, data))
+                        elseif hit == true then
+                            local st = Store().GetSender(sender.id)
+                            st.wait = { id = letter.id, t = now, form = FormOf(letter, data) }
+                            Store().SetSender(sender.id, st)
+                        end
+                    end
                 end
             end
         end
@@ -428,6 +487,7 @@ function MM:GetTexts(entry)
     local letter = letterById[entry.id]
     if not letter then return nil end
     local variant = entry.v and letter.variants and letter.variants[entry.v]
+        or entry.f and letter.forms and letter.forms[entry.f]
     local info = entry.game and ArcadiaNexus.GameRegistry.GetById(entry.game)
     local game = info and info.label or "Arcadia"
     local function Fill(text) return (text:gsub("{game}", function() return game end)) end
@@ -437,11 +497,25 @@ end
 function MM:GetSenderName(sender) return Localized(sender, "name") end
 function MM:GetStampLabel(stamp) return Localized(stamp, "label") end
 
+--- Wer verkündet Neuigkeiten des Addons? Der erste Absender mit announcer = { avatars = { Schlüssel aus avatars, … },
+--- box, lines_de, lines_en }. Rückgabe: { textures, box, lines } oder nil. Gilt auch, wenn das Postfach aus ist.
+function MM:GetAnnouncer()
+    for _, sender in ipairs(senders) do
+        local a = sender.announcer
+        if a then
+            local textures = {}
+            for i, key in ipairs(a.avatars) do textures[i] = sender.avatars[key] end
+            return { textures = textures, box = a.box, lines = Localized(a, "lines") }
+        end
+    end
+    return nil
+end
+
 --- Porträt eines Briefs oder, für die Einstellungen, eines Absenders.
 function MM:GetAvatar(of)
     local letter = letterById[of.id]
     local sender = letter and letter.sender or of
-    local key = letter and letter.avatar or "idle"
+    local key = letter and (of.f and sender.avatars[of.f] and of.f or letter.avatar) or "idle"
     return sender.avatars[key], sender.boxes and sender.boxes[key] or sender.box
 end
 
@@ -460,6 +534,12 @@ end
 
 function MM:SetPinned(entry, pinned)
     if not Store().SetPinned(entry, pinned == true) then return false end
+    Changed()
+    return true
+end
+
+function MM:Delete(entry)
+    if not Store().Remove(entry) then return false end
     Changed()
     return true
 end

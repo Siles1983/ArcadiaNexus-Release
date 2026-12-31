@@ -74,6 +74,26 @@ function R:CreateMainFrame()
     A._afaContainer = viewport.outer
 end
 
+--- Fenster (Remaster §4): gemalter Rahmen 620 × 514 über dem Feld, seine Öffnung ist das Spielfeld. Kopfband und
+--- Spalten sind nur Lagen für die Anzeigen (Render/Hud.lua).
+function R:_CreateWindow()
+    local W = CFG.window
+    local win = CreateFrame("Frame", nil, self._canvas)
+    win:SetSize(W.w, W.h)
+    win:SetPoint("CENTER", self._canvas, "CENTER", 0, 0)
+    local art = win:CreateTexture(nil, "ARTWORK")
+    art:SetAllPoints(win)
+    art:SetTexture(A.AFA_Media.Get(W.asset).path)
+    self._window, self._windowArt, self._windowParts = win, art, {}
+    for _, name in ipairs({ "head", "left", "right" }) do
+        local part, f = W[name], CreateFrame("Frame", nil, win)
+        f:SetSize(part[3], part[4])
+        f:SetPoint("TOPLEFT", win, "TOPLEFT", part[1], -part[2])
+        self._windowParts[name] = f
+    end
+    return win
+end
+
 local function Layer(parent, level)
     local f = CreateFrame("Frame", nil, parent)
     f:SetAllPoints(parent)
@@ -87,7 +107,7 @@ function R:_CreateField()
     local w, h = Rules.fieldW * self.k, Rules.fieldH * self.k
     local field = CreateFrame("Frame", nil, self._canvas)
     field:SetSize(w, h)
-    field:SetPoint("CENTER", self._canvas, "CENTER", 0, CFG.field_ofs_y)
+    field:SetPoint("TOPLEFT", self:_CreateWindow(), "TOPLEFT", CFG.window.field[1], -CFG.window.field[2])
     field:SetClipsChildren(true)
     self._fw, self._fh = w, h
     local bg = field:CreateTexture(nil, "BACKGROUND")
@@ -150,22 +170,11 @@ function R:_CreateField()
     self._flash = flash
 
     A.AFA_Backdrop:Create(self.layers, self.pools.props)
-    -- Rahmen AFA-UI-02 (3.2): Loch 896 von 1024 Pixeln = Feld, also Textur = Feld × 1024/896, nicht proportional (O-26)
-    local M, bd = A.AFA_Media, CFG.border
-    local frameHost = CreateFrame("Frame", nil, self._canvas)
-    frameHost:SetAllPoints(self._canvas)
-    frameHost:SetFrameLevel(base + 15)
-    local border = frameHost:CreateTexture(nil, "OVERLAY")
-    border:SetTexture(M.Get(bd.asset).path)
-    border:SetSize(w * bd.tex / bd.hole, h * bd.tex / bd.hole)
-    border:SetPoint("CENTER", field, "CENTER", 0, 0)
-    self._border = border
+    self._window:SetFrameLevel(base + 15)                   -- Rahmen über allen Feldebenen, unter den Anzeigen
 
-    -- Menühintergrund AFA-UI-03 (3.2): nur Idle/Slots, mittig auf das Feld zugeschnitten (Bild 2:1 auf Feldhöhe)
+    -- Menühintergrund AFA-UI-03 (3.2): nur Idle/Slots, füllt das Feld
     local mb = field:CreateTexture(nil, "BACKGROUND", nil, 1)
     mb:SetAllPoints(field)
-    local du = (w / h) * 0.5 / 2                            -- Bild 1024 × 512 auf Feldhöhe: sichtbare Breite in UV
-    mb:SetTexCoord(0.5 - du, 0.5 + du, 0, 1)
     mb:Hide()
     self._menuBg = mb
     A.AFA_Input:AttachMouse(field)
@@ -203,7 +212,7 @@ function R:_CreateOverlays()
     local idle = CreateFrame("Frame", nil, host)
     idle:SetAllPoints(host)
     self._logoTex = UI.CreateGameLogo(idle, CFG.media.logo, { w = 300, h = 300, x = 0, y = 70 })
-    local it = Text(idle, "GameFontHighlight", "TOP", idle, "CENTER", 0, -60)
+    local it = Text(idle, "GameFontHighlight", "TOP", idle, "CENTER", 0, -72)
     it:SetWidth(field:GetWidth() - 40)
     self._idle, self._idleText = idle, it
     idle:SetScript("OnShow", function() R:_RefreshIdleText() end)   -- auch bei Rückkehr aus den Einstellungen
@@ -243,6 +252,16 @@ function R:LeaveLevel()
     if slot then self:ShowMap(slot, level) end
 end
 
+--- Fenster mit Feld und Anzeigen zeigen; Karte und Hangar blenden es aus.
+function R:_ShowWindow(on)
+    for _, key in ipairs({ "_window", "_field", "_hud" }) do
+        local f = self[key]
+        if f then
+            if on then f:Show() else f:Hide() end
+        end
+    end
+end
+
 --- Alle Menüflächen (Startbild, Slots, Schwierigkeit, Karte, Briefing) ausblenden.
 function R:_HideMenus()
     if self._idle then self._idle:Hide() end
@@ -255,7 +274,7 @@ function R:_HideMenus()
     end
     if self.state == "BRIEFING" or self._briefSlot then self:_CloseBriefing() end
     if self.state == "CREDITS" or self._creditsRes then self:_CloseCredits() end
-    if self._hud then self._hud:Show() end
+    self:_ShowWindow(true)
 end
 
 -- ============================================================
@@ -510,7 +529,8 @@ function R:OnGameStarted()
     A.UI.HideArcadeResult(self._field)
     self:_HideMenus()
     self.state = "PLAYING"
-    self._flashUntil, self._bannerUntil = 0, 0
+    self._flashUntil = 0
+    self:_RadioReset()
     A.AFA_Input:SetActive(true)
     self:_RefreshButtons()
 end
@@ -547,6 +567,9 @@ local function Grey(s) return "|cff909090" .. s .. "|r" end
 function R:ResultLines(res)
     local L, b = Loc(), res.booking
     local lines = { string.format(L.result_detail, res.kills or 0, res.grazes or 0, res.hits or 0) }
+    if (res.reserveKills or 0) > 0 then
+        lines[#lines + 1] = string.format(L.result_reserve, res.reserveKills, res.reserveScore or 0)
+    end
     if not b then
         lines[#lines + 1] = Grey(L.result_unbooked)
         return lines
@@ -636,13 +659,8 @@ function R:OnSimEvent(code, a, b, x, y, s)
     if st then A.AFA_Fx:OnEvent(st, code, a, b, x, y, s) end
     if code == EV.HIT or code == EV.BODY then
         self._flashUntil = Now() + CFG.hit_flash_time
-    elseif code == EV.BANNER then
-        local ev = st and st.level.timeline[a]
-        local text = ev and ev.key and Loc()[ev.key]
-        if text and self._banner then
-            self._banner:SetText(text)
-            self._bannerUntil = Now() + 2.5
-        end
+    else
+        self:_RadioEvent(st, code, a)                    -- Funk: Warnung, Ansage, Bemerkung (Render/Exarch.lua)
     end
 end
 
@@ -675,8 +693,7 @@ function R:Draw(st, alpha)
     self._lastDraw = nowT
     if lowered and self._banner then
         local L = Loc()
-        self._banner:SetText(string.format(L.fx_auto_lowered, L["eff_" .. lowered] or lowered))
-        self._bannerUntil = nowT + 2.5
+        self:RadioHint(string.format(L.fx_auto_lowered, L["eff_" .. lowered] or lowered), false)
     end
     -- Hintergrund: Warnzonen (6.5), Hindernisse und Boss (3.4)
     A.AFA_ZoneView:Draw(self.layers.back, st, alpha, k)
@@ -702,10 +719,8 @@ function R:Draw(st, alpha)
     local p = st.player
 
     -- Rückmeldungen
-    local now = Now()
     self._flash:SetAlpha(f > 0 and 0.35 * f / CFG.hit_flash_time or 0)
-    local b = (self._bannerUntil or 0) - now
-    self._banner:SetAlpha(b > 0 and math.min(1, b) or 0)
+    self:_DrawRadio(st)
 
     -- HUD (3.6)
     self:_DrawHud(st, alpha)

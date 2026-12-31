@@ -4,6 +4,12 @@ local A=ArcadiaNexus
 local E={state='IDLE',_revision=0}; A.HGM_Engine=E
 local function L() return A.HGM_Logic end
 local function S() return A.HGM_Settings end
+-- Eigene Klänge aus _tools/gen_hgm_sounds.py, Sieg und Niederlage aus dem gemeinsamen Satz. Der letzte Buchstabe bleibt
+-- still, zu hören ist nur das Ergebnis.
+local sounds=A.UI.Sounds.New({dir="Games\\Hangman\\assets\\sounds\\",settings=S,cues={
+ start={file="hgm_start",switch='soundOnStart'},hit={file="hgm_hit",switch='soundOnHit'},error={file="hgm_error",switch='soundOnError'},
+ win={shared="win",switch='soundOnWin'},loss={shared="lose",switch='soundOnLose'},
+}})
 local function UI(name,...)
  local R=A.HGM_Renderer; if not R or not R[name] then return end
  local ok,err=pcall(R[name],R,...)
@@ -44,13 +50,8 @@ function E:StartGame(config)
  self._sessionId=sessionId; self.board=board
  self._runId=A.LocalResults:NewRun('HANGMAN'); self._revision=0
  S():RecordStart(board)
- self.state='PLAYING'; UI('ShowPlaying',board); self:PlaySound('start')
+ self.state='PLAYING'; UI('ShowPlaying',board); sounds:Play('start')
  return true
-end
-function E:PlaySound(key)
- if not S():Get('soundEnabled') then return end
- local id=({start=166314,hit=166310,error=166308,win=166318,loss=168449})[key]
- if id and PlaySound then PlaySound(id,'SFX') end
 end
 --- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
 function E:DialogOpen()
@@ -64,7 +65,7 @@ function E:GuessLetter(letter)
  local found=L():GuessLetter(self.board,letter); if found==nil then return false end
  self._revision=self._revision+1
  if self.board.won or self.board.lost then return self:_Finish() end
- self:PlaySound(found and 'hit' or 'error'); UI('RenderBoard',self.board); UI('Pulse',found and 'hit' or 'error'); return true
+ sounds:Play(found and 'hit' or 'error'); UI('RenderBoard',self.board); UI('Pulse',found and 'hit' or 'error'); return true
 end
 function E:_Finish()
  if self.state~='PLAYING' or self._result or not (self.board.won or self.board.lost) then return false end
@@ -79,7 +80,7 @@ function E:RetryResult()
  local d=self._result; if not d then return false end
  local ok=pcall(A.Engine.Emit,A.Engine,'GAME_RESULT',d)
  if not ok or not d.processed then self.state='RESULT_PENDING'; UI('RenderBoard',self.board); UI('ShowPending',d); return false end
- self.state=d.result=='WIN' and 'WON' or 'LOST'; self:PlaySound(d.result=='WIN' and 'win' or 'loss')
+ self.state=d.result=='WIN' and 'WON' or 'LOST'; sounds:Play(d.result=='WIN' and 'win' or 'loss')
  UI('RenderBoard',self.board); UI('Pulse',d.result=='WIN' and 'win' or 'loss'); UI('ShowResult',d)
  return true
 end

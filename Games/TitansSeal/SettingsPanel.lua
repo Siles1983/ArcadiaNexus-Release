@@ -112,6 +112,7 @@ local function BuildTitansSealSettingsPanel(parent)
             items = {
                 { key = "soundOnPlace",  label = L.sound_place  },
                 { key = "soundOnSubmit", label = L.sound_submit },
+                { key = "soundOnSpin",   label = L.sound_spin   },
                 { key = "soundOnWin",    label = L.sound_win    },
                 { key = "soundOnLose",   label = L.sound_lose   },
             },

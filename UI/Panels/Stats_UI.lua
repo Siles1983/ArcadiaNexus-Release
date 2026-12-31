@@ -4,11 +4,15 @@
     Spieler-Statistik Profil Panel (Profil-Tab).
     Layout: Identitätskopf + 2×2 Boxen mit horizontalem + vertikalem Divider.
 
-    Hero                 – Portrait, Name, Titel, XP-Balken, Gold, Streak
+    Hero                 – Portrait, Name, Titel (Klick: Auswahl), XP-Balken, Tavern Gold, Streak
     Box 1 (oben links)  – Nächster Titel, Gesamt-XP, beste Streak
     Box 2 (oben rechts) – Spielstatistik (Bilanz, Top-3, Kategorien, Logo-Wasserzeichen)
     Box 3 (unten links) – Challenges (GOTD, Daily/Weekly, Lifetime)
-    Box 4 (unten rechts)– Titel-Katalog (Auswahl, Header-Sichtbarkeit)
+    Box 4 (unten rechts)– Präsentationsbox (Stats_Showcase.lua); im Standard der Titel-Katalog von hier (Auswahl, Kopfzeile des Hubs)
+
+    Umbau „Make It Yours“ (docs/GDD/Arcadia Profile/01_GDD.md, Schritte in §9): Kopf und Raster nutzen die volle Breite,
+    Verlauf und Postfach bleiben bei 770 px. Gamepad: Übersicht, Verlauf und Postfach sind je eine Quelle bei
+    UI.GamepadInput (_BindPad); der Kopf gehört zu allen dreien.
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -29,7 +33,7 @@ end
 -- MARGIN: Abstand zum Rahmen rundum
 -- GAP: zwischen den Boxen (Divider-Bereich)
 local Layout = ArcadiaNexus.Layout
-local PANEL_W  = 821
+local PANEL_W  = (Layout and Layout.GetContentSize and Layout.GetContentSize(false)) or 1004
 local PANEL_H  = (Layout and Layout.content and Layout.content.height) or 600
 local MARGIN   = 5
 local GAP      = 8
@@ -38,17 +42,22 @@ local HERO_GAP = 8
 local AVAIL_W  = PANEL_W - MARGIN * 2
 local AVAIL_H  = PANEL_H - MARGIN * 2
 -- Gleich große 2×2-Kacheln unter dem Identitätskopf; Divider folgen BOX_H.
-local BOX_W    = math.floor((AVAIL_W - GAP) / 2) - 20
+local BOX_W    = math.floor((AVAIL_W - GAP) / 2)
 local BOX_H    = math.floor((AVAIL_H - GAP - HERO_H - HERO_GAP) / 2)
 local PAD      = 8
 local GRID_W   = BOX_W * 2 + GAP
--- Rechts im Kopf: Umschalter „Übersicht | Verlauf“ (Stats_History.lua), Gold und Login-Serie.
-local HERO_RIGHT_W = 290
+-- Breite von Verlauf und Postfach, mittig unter dem Kopf: Dort ist das Briefpapier auf dieses Maß gemalt.
+Stats.VIEW_W   = 770
+-- Rechts im Kopf: Umschalter „Übersicht | Verlauf“ (Stats_History.lua), Tavern Gold und Login-Serie.
+Stats.SWITCH_X = -170  -- rechter Rand der Umschalter, daneben Platz für „99999999 Tavern Gold“
+local HERO_RIGHT_W = 346
+local TITLE_ARROW  = 16
 local CONTENT_TOP = 32
 local CONTENT_BOTTOM = 8
 -- Wasserzeichen in der Spielstatistik: Quadrat, kürzere Kante der Box ~244.
 local BOX2_WM_SIZE  = 200
 local BOX2_WM_ALPHA = 0.18
+local ARCADIA_LOGO  = "Interface/AddOns/ArcadiaNexus/UI/Assets/Logo/an01.tga"
 
 -- ============================================================
 -- BERECHNUNGS-HELPER
@@ -240,6 +249,50 @@ local function ApplyPortrait(tex, classFile)
 end
 
 -- ============================================================
+-- THEME (UI/Core/ProfileThemes.lua)
+-- ============================================================
+
+--- Gezeichnetes Theme (_ApplyTheme), beim Aufbau das gewählte.
+local function Theme() return Stats._theme or UI.ProfileThemes:Get() end
+local function Colors() return Theme().colors end
+
+--- paint(colors, art) färbt etwas Bleibendes: jetzt und bei jedem Wechsel des Themes. Zeilen holen ihre Farbe beim Zeichnen.
+function Stats:_Themed(paint)
+    self._painters = self._painters or {}
+    self._painters[#self._painters + 1] = paint
+    local theme = Theme()
+    paint(theme.colors, theme.art or {})
+end
+
+--- Rahmenfarbe des Themes für einen Rahmen mit Backdrop; field: "frame" (Standard) oder "inner".
+function Stats:_ThemedBorder(f, field)
+    self:_Themed(function(colors) f:SetBackdropBorderColor(unpack(colors[field or "frame"])) end)
+end
+
+--- Gemalter Rahmen über f statt der Kante des Clients. key: Feld in art.
+local function ThemedArt(f, key, layer, subLevel, bottom)
+    local tex = f:CreateTexture(nil, layer, nil, subLevel)
+    tex:SetAllPoints(f)
+    Stats:_Themed(function(colors, art)
+        tex:SetShown(art[key] ~= nil)
+        if art[key] then
+            tex:SetTexture(art[key])
+            tex:SetTexCoord(0, 1, 0, bottom or 1)
+        end
+        local c = colors.frame
+        f:SetBackdropBorderColor(c[1], c[2], c[3], art[key] and 0 or c[4])
+    end)
+    return tex
+end
+
+function Stats:_ApplyTheme()
+    local theme = UI.ProfileThemes:Get()
+    if self._theme == theme then return end
+    self._theme = theme
+    for _, paint in ipairs(self._painters or {}) do paint(theme.colors, theme.art or {}) end
+end
+
+-- ============================================================
 -- PANEL AUFBAUEN
 -- ============================================================
 function Stats:BuildPanel(parent)
@@ -263,6 +316,7 @@ function Stats:BuildPanel(parent)
     -- Umschalter „Übersicht | Verlauf“ (Stats_History.lua, lädt nach dem Settings-Baukasten)
     if self._BuildHistoryView then self:_BuildHistoryView(p) end
     if self._BuildMailView then self:_BuildMailView(p) end -- „Postfach“ (Stats_Mail.lua)
+    if self._BuildCustomize then self:_BuildCustomize(p) end -- „Anpassen“ (Stats_Customize.lua)
 
     -- Auf relevante Events reagieren
     ArcadiaNexus.Engine:On("XP_UPDATED",     function() if p:IsShown() then ArcadiaNexus.SafeCall("Stats", function() Stats:_Rebuild() end) end end)
@@ -290,8 +344,8 @@ function Stats:_BuildHero(p)
         tile = true, tileEdge = true, tileSize = 16, edgeSize = 16,
         insets = { left = 4, right = 4, top = 4, bottom = 4 },
     })
-    hero:SetBackdropColor(0.05, 0.05, 0.08, 0.85)
-    hero:SetBackdropBorderColor(0.90, 0.75, 0.30, 1)
+    self:_Themed(function(colors) hero:SetBackdropColor(unpack(colors.back)) end)
+    self._heroArt = ThemedArt(hero, "hero", "BORDER", 0, UI.ProfileThemes.HERO_V)
     self._hero = hero
 
     local portBox = CreateFrame("Frame", nil, hero, "BackdropTemplate")
@@ -302,7 +356,7 @@ function Stats:_BuildHero(p)
         tile = true, tileEdge = true, tileSize = 16, edgeSize = 12,
         insets = { left = 3, right = 3, top = 3, bottom = 3 },
     })
-    portBox:SetBackdropBorderColor(0.90, 0.75, 0.30, 1)
+    self._avatarArt = ThemedArt(portBox, "avatar", "OVERLAY", 1)
 
     local portBg = portBox:CreateTexture(nil, "BACKGROUND")
     portBg:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -330,15 +384,15 @@ function Stats:_BuildHero(p)
 
     local titleFS = hero:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     titleFS:SetPoint("TOPLEFT", nameFS, "BOTTOMLEFT", 0, -3)
-    titleFS:SetWidth(GRID_W - 68 - 24 - HERO_RIGHT_W)
-    titleFS:SetTextColor(1.00, 0.82, 0.00)
+    self:_Themed(function(colors) titleFS:SetTextColor(unpack(colors.header)) end)
     titleFS:SetJustifyH("LEFT")
     titleFS:SetWordWrap(false)
     self._heroTitleFS = titleFS
+    self:_BuildTitleButton(hero, titleFS)
 
     local levelFS = hero:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     levelFS:SetPoint("TOPLEFT", titleFS, "BOTTOMLEFT", 0, -4)
-    levelFS:SetTextColor(0.85, 0.78, 0.60)
+    self:_Themed(function(colors) levelFS:SetTextColor(unpack(colors.label)) end)
     self._heroLevelFS = levelFS
 
     local goldFS = hero:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -353,7 +407,7 @@ function Stats:_BuildHero(p)
 
     local barHolder = CreateFrame("Frame", nil, hero)
     barHolder:SetHeight(14)
-    barHolder:SetPoint("TOPLEFT", levelFS, "BOTTOMLEFT", 0, -6)
+    barHolder:SetPoint("TOPLEFT", titleFS, "BOTTOMLEFT", 0, -21) -- nicht am Level: Das rückt ohne Titel nach oben
     barHolder:SetPoint("RIGHT", hero, "RIGHT", -14, 0)
 
     local barBG = barHolder:CreateTexture(nil, "BACKGROUND")
@@ -367,7 +421,7 @@ function Stats:_BuildHero(p)
     bar:SetMinMaxValues(0, 1)
     bar:SetValue(0)
     bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
-    bar:SetStatusBarColor(0.00, 0.70, 0.10, 1)
+    self:_Themed(function(colors) bar:SetStatusBarColor(unpack(colors.xp)) end)
     self._heroXPBar = bar
 
     local barBorder = CreateFrame("Frame", nil, barHolder, "BackdropTemplate")
@@ -378,26 +432,118 @@ function Stats:_BuildHero(p)
         tile = true, tileEdge = true, tileSize = 16, edgeSize = 10,
         insets = { left = 2, right = 2, top = 2, bottom = 2 },
     })
-    barBorder:SetBackdropBorderColor(0.42, 0.34, 0.18, 0.85)
+    self:_ThemedBorder(barBorder, "inner")
     barBorder:SetFrameLevel(bar:GetFrameLevel() + 1)
 
     local xpFS = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     xpFS:SetPoint("CENTER", barHolder, "CENTER", 0, 0)
-    xpFS:SetTextColor(1.00, 0.82, 0.00)
+    self:_Themed(function(colors) xpFS:SetTextColor(unpack(colors.xpText)) end)
     xpFS:SetShadowOffset(1, -1)
     xpFS:SetShadowColor(0, 0, 0, 1)
     self._heroXPFS = xpFS
+    self:_SetHeroTextWidth(0)
 end
 
---- Name und Titel weichen einem dritten Umschalter aus (Stats_Mail.lua).
+--- Name und Titel weichen einem dritten Umschalter aus (Stats_Mail.lua), der Titel beim Anpassen auch der Theme-Auswahl.
 function Stats:_SetHeroTextWidth(less)
-    local w = GRID_W - 68 - 24 - HERO_RIGHT_W - less
+    self._heroLess = less or self._heroLess
+    local w = GRID_W - 68 - 24 - HERO_RIGHT_W - self._heroLess
+    local themes = self.IsCustomizing ~= nil and self:IsCustomizing() and self.THEME_SPACE or 0
     self._heroNameFS:SetWidth(w)
-    self._heroTitleFS:SetWidth(w)
+    self._heroTitleFS:SetWidth(w - TITLE_ARROW - 8 - themes)
+    self:_FitTitleButton()
+end
+
+-- ── Titelauswahl im Kopf ─────────────────────────────────────
+
+--- Knopf über dem Titel, so breit wie der Text samt Pfeil. Ein Klick öffnet die freigeschalteten Titel.
+function Stats:_BuildTitleButton(hero, titleFS)
+    local L = ArcadiaNexus.GetLocaleTable("UI")
+    local btn = CreateFrame("Button", nil, hero)
+    btn:SetPoint("TOPLEFT", titleFS, "TOPLEFT", -3, 3)
+    local hover = btn:CreateTexture(nil, "HIGHLIGHT")
+    hover:SetAllPoints(btn)
+    hover:SetColorTexture(1, 0.82, 0, 0.12)
+    local arrow = btn:CreateTexture(nil, "ARTWORK")
+    arrow:SetAtlas("common-dropdown-a-button")
+    arrow:SetSize(TITLE_ARROW, TITLE_ARROW)
+    arrow:SetPoint("RIGHT", btn, "RIGHT", -1, 0)
+    function btn:IsMenuOpen() return UI.Menu.IsOpen(self) end -- der zweite Klick gehört dem Knopf, siehe Menu.lua
+    btn:SetScript("OnClick", function(self)
+        if UI.HideFrameTooltip then UI.HideFrameTooltip() end
+        if UI.Menu.IsOpen(self) then UI.Menu.Close() else UI.Menu.OpenBelow(self, Stats:_TitleEntries()) end
+    end)
+    btn:SetScript("OnEnter", function(self)
+        if not UI.Menu.IsOpen(self) then UI.ShowFrameTooltip(self, L["stats_title_pick"], L["stats_title_pick_tt"]) end
+    end)
+    btn:SetScript("OnLeave", function() UI.HideFrameTooltip() end)
+    self._heroTitleBtn = btn
+end
+
+function Stats:_FitTitleButton()
+    local fs = self._heroTitleFS
+    local textW = math.min(fs:GetStringWidth() or 0, fs:GetWidth())
+    self._heroTitleBtn:SetSize(math.ceil(textW) + TITLE_ARROW + 10, 18)
+end
+
+--- Einträge der Titelauswahl: „Immer der höchste Titel“ (nichts gewählt), dann alle freigeschalteten.
+function Stats:_TitleEntries()
+    local L = ArcadiaNexus.GetLocaleTable("UI")
+    local active = Profile().activeTitle
+    if active == "" then active = nil end
+    local entries = {
+        { title = L["stats_title_pick"] },
+        { text = L["stats_title_auto"], radio = true, checked = active == nil,
+            onClick = function() Stats:_SelectTitle(nil) end },
+    }
+    for _, t in ipairs(self:GetUnlockedTitles()) do
+        entries[#entries + 1] = { text = t.level .. "  " .. t.label, radio = true, checked = t.key == active,
+            onClick = function() Stats:_SelectTitle(t.key) end }
+    end
+    return entries
+end
+
+-- ── Ansichten und Gamepad ────────────────────────────────────
+
+--- Verlauf und Postfach: mittig an der Stelle des Rasters.
+function Stats:_PlaceView(view)
+    view:SetSize(self.VIEW_W, self._grid:GetHeight())
+    view:SetPoint("TOP", self._grid, "TOP", 0, 0)
+end
+
+--- Meldet view beim Gamepad an, solange sie zu sehen ist.
+function Stats:_BindPad(key, view, decl)
+    self._padViews = self._padViews or {}
+    self._padViews[view] = true
+    view:SetScript("OnShow", function() UI.GamepadInput:SetLibrarySource(key, view, decl) end)
+    view:SetScript("OnHide", function() UI.GamepadInput:SetLibrarySource(key, nil) end)
+end
+
+--- Kopf-Elemente nach Auswahl. Beim Anpassen steht Ausgeblendetes abgedunkelt da, der Titel bleibt so wählbar.
+function Stats:_ApplyHeroElements()
+    local shown = ArcadiaNexus.ProfileLookStore.Get().shown
+    local editing = self.IsCustomizing ~= nil and self:IsCustomizing()
+    local function Apply(id, ...)
+        for _, region in ipairs({ ... }) do
+            region:SetShown(shown[id] or editing)
+            region:SetAlpha(shown[id] and 1 or 0.4)
+        end
+        return shown[id] or editing
+    end
+    local title = Apply("hero.title", self._heroTitleFS, self._heroTitleBtn)
+    self._heroLevelFS:ClearAllPoints()
+    if title then self._heroLevelFS:SetPoint("TOPLEFT", self._heroTitleFS, "BOTTOMLEFT", 0, -4)
+    else self._heroLevelFS:SetPoint("TOPLEFT", self._heroNameFS, "BOTTOMLEFT", 0, -11) end
+    local gold = Apply("hero.gold", self._heroGoldFS)
+    Apply("hero.streak", self._heroStreakFS)
+    self._heroStreakFS:ClearAllPoints()
+    if gold then self._heroStreakFS:SetPoint("TOPRIGHT", self._heroGoldFS, "BOTTOMRIGHT", 0, -6)
+    else self._heroStreakFS:SetPoint("TOPRIGHT", self._hero, "TOPRIGHT", -14, -10) end
 end
 
 function Stats:_RefreshHero()
     if not self._hero then return end
+    self:_ApplyHeroElements()
 
     local L       = ArcadiaNexus.GetLocaleTable("UI")
     local profile = Profile()
@@ -419,9 +565,10 @@ function Stats:_RefreshHero()
     self._heroNameFS:SetText(name)
     self._heroNameFS:SetTextColor(color[1], color[2], color[3])
     self._heroTitleFS:SetText(self:GetDisplayTitle())
+    self:_FitTitleButton()
     self._heroLevelFS:SetText(string.format(L["stats_hero_level"] or "Level %d", level))
 
-    self._heroGoldFS:SetText("|cffffd700" .. tostring(gold) .. " Gold|r")
+    self._heroGoldFS:SetText("|cffffd700" .. tostring(gold) .. " Tavern Gold|r")
     self._heroStreakFS:SetText("|TInterface\\Icons\\Spell_Fire_SealOfFire:14:14:0:0|t "
         .. (streak.current or 0) .. " " .. (L["stats_days"] or "Tage"))
 
@@ -454,6 +601,12 @@ function Stats:_BuildBoxes(p)
         grid:SetPoint("CENTER", p, "CENTER", 0, 0)
     end
     self._grid = grid
+    self:_BindPad("profile", grid, self.GRID_PAD)
+    if UI.GamepadFocus then
+        UI.GamepadFocus.AddExtra(function()
+            return Stats._padViews[UI.GamepadFocus:Root()] and Stats._hero or nil
+        end)
+    end
 
     -- Hilfsfunktion: Box ohne CreateBox-Titel, Titel zentriert + Divider
     local function MakeBox(parent, titleText, x, y, w, h)
@@ -463,6 +616,9 @@ function Stats:_BuildBoxes(p)
         -- titleFS via GetRegions() auf CENTER umanchern
         for _, region in ipairs({box:GetRegions()}) do
             if region:IsObjectType("FontString") then
+                box._titleFS = region
+                region:SetText(titleText) -- ohne den Farbcode aus CreateBox, die Farbe gehört dem Theme
+                self:_Themed(function(colors) region:SetTextColor(unpack(colors.title)) end)
                 region:ClearAllPoints()
                 region:SetPoint("TOP", box, "TOP", 0, -7)
                 break
@@ -472,7 +628,11 @@ function Stats:_BuildBoxes(p)
         -- Eigener Divider mit WHITE8X8 (UI-Achievement-Divider rendert hier nicht)
         local div = box:CreateTexture(nil, "OVERLAY", nil, 7)
         div:SetTexture("Interface\\Buttons\\WHITE8X8")
-        div:SetVertexColor(0.35, 0.28, 0.18, 0.7)
+        self:_Themed(function(colors)
+            div:SetVertexColor(unpack(colors.divider))
+            box:SetBackdropColor(unpack(colors.back))
+        end)
+        box._frameArt = ThemedArt(box, "box", "BORDER", 0)
         div:SetPoint("TOPLEFT",  box, "TOPLEFT",  20, -22)
         div:SetPoint("TOPRIGHT", box, "TOPRIGHT", -20, -22)
         div:SetHeight(2)
@@ -488,7 +648,7 @@ function Stats:_BuildBoxes(p)
         local mark = help:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         mark:SetAllPoints(help)
         mark:SetText("?")
-        mark:SetTextColor(1, 0.82, 0)
+        self:_Themed(function(colors) mark:SetTextColor(unpack(colors.header)) end)
         help:SetScript("OnClick", function()
             if ArcadiaNexus.Compendium then ArcadiaNexus.Compendium.Open("profile") end
         end)
@@ -543,11 +703,12 @@ function Stats:_BuildBoxes(p)
     self._box4Content = c4
     self._tourBoxes[4] = box4
     self._box4Frame   = box4
+    self._box4Title   = box4._titleFS
+    self._boxes = { profile = box1, games = box2, challenges = box3, showcase = box4 }
 
     -- ── Horizontaler Divider (zwischen oberer und unterer Zeile) ──
     local hDiv = grid:CreateTexture(nil, "OVERLAY", nil, 7)
     hDiv:SetTexture("Interface\\Buttons\\WHITE8X8")
-    hDiv:SetVertexColor(0.35, 0.28, 0.18, 0.7)
     hDiv:SetPoint("TOPLEFT",  grid, "TOPLEFT",  10, -(BOX_H + GAP/2 - 1))
     hDiv:SetPoint("TOPRIGHT", grid, "TOPRIGHT", -10, -(BOX_H + GAP/2 - 3))
     hDiv:SetHeight(1)
@@ -555,13 +716,34 @@ function Stats:_BuildBoxes(p)
     -- ── Vertikaler Divider (20px kürzer oben+unten) ───────────
     local vDiv = grid:CreateTexture(nil, "OVERLAY", nil, 7)
     vDiv:SetTexture("Interface\\Buttons\\WHITE8X8")
-    vDiv:SetVertexColor(0.35, 0.28, 0.18, 0.7)
+    self:_Themed(function(colors, art) -- zwischen gemalten Rahmen stören die Linien
+        hDiv:SetShown(art.box == nil)
+        vDiv:SetShown(art.box == nil)
+        hDiv:SetVertexColor(unpack(colors.divider))
+        vDiv:SetVertexColor(unpack(colors.divider))
+    end)
     vDiv:SetPoint("TOPLEFT",    grid, "TOPLEFT",    BOX_W + GAP/2 - 1, -10)
     vDiv:SetPoint("BOTTOMLEFT", grid, "BOTTOMLEFT", BOX_W + GAP/2 - 1,  10)
     vDiv:SetWidth(2)
 
     -- Initialen Inhalt befüllen
     self:_Rebuild()
+end
+
+--- Boxen auf ihre Plätze: oben links, oben rechts, unten links, unten rechts.
+function Stats:_PlaceBoxes(order)
+    if not self._boxes then return end
+    for i, id in ipairs(order) do
+        local box = self._boxes[id]
+        box:ClearAllPoints()
+        box:SetPoint("TOPLEFT", self._grid, "TOPLEFT", (i - 1) % 2 * (BOX_W + GAP), i > 2 and -(BOX_H + GAP) or 0)
+    end
+end
+
+--- Steht die Box gerade in der oberen Reihe? (Rundgang)
+function Stats:IsTopBox(id)
+    local order = ArcadiaNexus.ProfileLookStore.Get().order
+    return order[1] == id or order[2] == id
 end
 
 -- ============================================================
@@ -626,7 +808,6 @@ local function CreateStatsProgressPool()
                 tile = true, tileEdge = true, tileSize = 16, edgeSize = 10,
                 insets = { left = 2, right = 2, top = 2, bottom = 2 },
             })
-            wrap._border:SetBackdropBorderColor(0.42, 0.34, 0.18, 0.85)
             wrap._labelFS = wrap:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             return wrap
         end,
@@ -699,19 +880,20 @@ function Stats:_BindRowClick(row, onClick, tooltipTitle, tooltipText)
     local hasTip = (tooltipTitle and tooltipTitle ~= "") or (tooltipText and tooltipText ~= "")
     if not hasClick and not hasTip then return end
     local labelR, labelG, labelB = row._labelFS:GetTextColor()
+    local hover, header = Colors().hover, Colors().header
     row:EnableMouse(true)
     if hasClick then
         row:SetScript("OnClick", function()
             ArcadiaNexus.SafeCall("Stats", onClick)
         end)
     else
-        row:SetScript("OnClick", nil)
+        row:SetScript("OnClick", function() end) -- nur ein Tooltip: Das Gamepad erreicht nur Zeilen mit OnClick
     end
     row:SetScript("OnEnter", function(self)
-        if self._labelFS then self._labelFS:SetTextColor(1.00, 0.95, 0.55) end
-        if self._valueFS then self._valueFS:SetTextColor(1.00, 0.95, 0.55) end
+        if self._labelFS then self._labelFS:SetTextColor(unpack(hover)) end
+        if self._valueFS then self._valueFS:SetTextColor(unpack(hover)) end
         if self._headerFS and self._isHeader then
-            self._headerFS:SetTextColor(1.00, 0.95, 0.55)
+            self._headerFS:SetTextColor(unpack(hover))
         end
         if hasTip and UI.ShowFrameTooltip then
             UI.ShowFrameTooltip(self, tooltipTitle, tooltipText)
@@ -728,7 +910,7 @@ function Stats:_BindRowClick(row, onClick, tooltipTitle, tooltipText)
             end
         end
         if self._headerFS and self._isHeader then
-            self._headerFS:SetTextColor(1.00, 0.82, 0.00)
+            self._headerFS:SetTextColor(unpack(header))
         end
         if UI.HideFrameTooltip then
             UI.HideFrameTooltip()
@@ -748,7 +930,7 @@ function Stats:_Row(parent, yOff, labelText, valueText, isHeader, opts)
     if isHeader then
         row._headerFS:ClearAllPoints()
         row._headerFS:SetPoint("TOPLEFT", parent, "TOPLEFT", INDENT, -yOff)
-        row._headerFS:SetTextColor(1.00, 0.82, 0.00)
+        row._headerFS:SetTextColor(unpack(Colors().header))
         row._headerFS:SetText(labelText)
         row._headerFS:Show()
         row._labelFS:Hide()
@@ -756,7 +938,7 @@ function Stats:_Row(parent, yOff, labelText, valueText, isHeader, opts)
     else
         row._headerFS:Hide()
         row._labelFS:ClearAllPoints()
-        row._labelFS:SetTextColor(0.85, 0.78, 0.60)
+        row._labelFS:SetTextColor(unpack(Colors().label))
         row._labelFS:SetText(labelText)
         row._labelFS:SetWordWrap(false)
         row._labelFS:Show()
@@ -813,19 +995,20 @@ function Stats:_ProgressBar(parent, yOff, fraction, label)
     wrap._fill:SetPoint("TOPLEFT", parent, "TOPLEFT", INDENT, -yOff)
     wrap._fill:SetSize(BAR_W, BAR_H)
     wrap._fill:SetValue(math.min(1, fraction))
-    wrap._fill:SetStatusBarColor(0.10, 0.60, 1.00, 1)
+    wrap._fill:SetStatusBarColor(unpack(Colors().progress))
     wrap._fill:Show()
 
     wrap._border:ClearAllPoints()
     wrap._border:SetPoint("TOPLEFT", parent, "TOPLEFT", INDENT - 1, -(yOff - 1))
     wrap._border:SetSize(BAR_W + 2, BAR_H + 2)
+    wrap._border:SetBackdropBorderColor(unpack(Colors().inner))
     wrap._border:SetFrameLevel(wrap._fill:GetFrameLevel() + 1)
     wrap._border:Show()
 
     if label then
         wrap._labelFS:ClearAllPoints()
         wrap._labelFS:SetPoint("LEFT", wrap._fill, "RIGHT", 6, 0)
-        wrap._labelFS:SetTextColor(0.85, 0.78, 0.60)
+        wrap._labelFS:SetTextColor(unpack(Colors().label))
         wrap._labelFS:SetText(label)
         wrap._labelFS:Show()
     else
@@ -836,6 +1019,11 @@ function Stats:_ProgressBar(parent, yOff, fraction, label)
 end
 
 function Stats:_Rebuild()
+    local GF = UI.GamepadFocus
+    if GF and self._grid then GF:KeepPlace(self._grid, function() Stats:_Redraw() end) else self:_Redraw() end
+end
+
+function Stats:_Redraw()
     local L       = ArcadiaNexus.GetLocaleTable("UI")
     local profile = Profile()
     local SS      = ArcadiaNexus.StatsStore
@@ -865,11 +1053,24 @@ function Stats:_Rebuild()
     local p = self._panel
     if not p then return end
 
+    self:_ApplyTheme()
     self:_EnsureContentPools()
     self._rowPool:ReleaseAll()
     self._progressPool:ReleaseAll()
 
     self:_RefreshHero()
+
+    -- Aussehen: Anordnung und sichtbare Einträge („Anpassen“, Stats_Customize.lua)
+    local look = ArcadiaNexus.ProfileLookStore.Get()
+    local shown = look.shown
+    self:_PlaceBoxes(look.order)
+
+    local function AchievementRow(parent, y)
+        local pct = achTotal > 0 and math.floor(achUnlocked / achTotal * 100) or 0
+        return (self:_Row(parent, y, L["stats_header_achievements"] or "Erfolge",
+            achUnlocked .. " / " .. achTotal .. "  (" .. pct .. "%)",
+            false, { onClick = function() Stats:_OpenAchievements() end }))
+    end
 
     -- ── BOX 1: Nächster Titel + Restprofil ────────────────────
     do
@@ -877,26 +1078,41 @@ function Stats:_Rebuild()
         if not newC then return end
 
         local y = 4
-        local XPM = ArcadiaNexus.XPManager
-        local tp = (XPM and XPM.GetTitleProgress) and XPM:GetTitleProgress(profile) or nil
+        if shown["profile.nextTitle"] then
+            local XPM = ArcadiaNexus.XPManager
+            local tp = (XPM and XPM.GetTitleProgress) and XPM:GetTitleProgress(profile) or nil
 
-        y = self:_Row(newC, y, L["stats_next_title"] or "Nächster Titel", nil, true)
-        if not tp or tp.maxed then
-            y = self:_Row(newC, y, L["stats_all_titles"] or "Alle Titel erreicht.")
-        else
-            y = self:_Row(newC, y, (XPM and XPM.GetLocalizedTitleForKey)
-                and XPM:GetLocalizedTitleForKey(tp.nextTitle) or tp.nextTitle)
-            y = self:_Row(newC, y, L["stats_xp_remaining"] or "Noch nötig:",
-                tostring(tp.remaining) .. " XP  ·  "
-                .. string.format(L["stats_next_title_level"] or "ab Level %d", tp.nextLevel))
-            local pct = math.floor((tp.fraction or 0) * 100)
-            y = self:_ProgressBar(newC, y, tp.fraction or 0, pct .. "%")
+            y = self:_Row(newC, y, L["stats_next_title"] or "Nächster Titel", nil, true)
+            if not tp or tp.maxed then
+                y = self:_Row(newC, y, L["stats_all_titles"] or "Alle Titel erreicht.")
+            else
+                y = self:_Row(newC, y, (XPM and XPM.GetLocalizedTitleForKey)
+                    and XPM:GetLocalizedTitleForKey(tp.nextTitle) or tp.nextTitle)
+                y = self:_Row(newC, y, L["stats_xp_remaining"] or "Noch nötig:",
+                    tostring(tp.remaining) .. " XP  ·  "
+                    .. string.format(L["stats_next_title_level"] or "ab Level %d", tp.nextLevel))
+                local pct = math.floor((tp.fraction or 0) * 100)
+                y = self:_ProgressBar(newC, y, tp.fraction or 0, pct .. "%")
+            end
+            y = y + 6
         end
 
-        y = y + 6
-        y = self:_Row(newC, y, L["stats_total_xp"] or "Gesamt-XP:", tostring(totalXP))
-        y = self:_Row(newC, y, L["stats_best_streak"] or "Beste Streak:",
-            tostring(best) .. " " .. (L["stats_days"] or "Tage"))
+        if shown["profile.totalXP"] then
+            y = self:_Row(newC, y, L["stats_total_xp"] or "Gesamt-XP:", tostring(totalXP))
+        end
+        if shown["profile.bestStreak"] then
+            y = self:_Row(newC, y, L["stats_best_streak"] or "Beste Streak:",
+                tostring(best) .. " " .. (L["stats_days"] or "Tage"))
+        end
+        if shown["profile.achievements"] then y = AchievementRow(newC, y) end
+        if shown["profile.collection"] then
+            local revealed, _, all = ArcadiaNexus.CollectionManager:GetCounts()
+            y = self:_Row(newC, y, L["stats_collection"] or "Trophäen:", revealed .. " / " .. all, false,
+                { onClick = function() UI.Tabs.SetActive("COLLECTIONS") end })
+        end
+        if shown["profile.gold"] then
+            self:_Row(newC, y, "Tavern Gold:", tostring(ArcadiaNexus.TavernGoldStore.GetBalance()))
+        end
     end
 
     -- ── BOX 2: Spielstatistik ─────────────────────────────────
@@ -908,16 +1124,21 @@ function Stats:_Rebuild()
         local GR = ArcadiaNexus.GameRegistry
         local logoPath = (topId and GR and GR.GetLogo) and GR.GetLogo(topId) or nil
         if self._box2Wm and self._box2Wm.SetLogo then
+            if look.watermark == "arcadia" then logoPath = ARCADIA_LOGO elseif look.watermark == "off" then logoPath = nil end
             self._box2Wm:SetLogo(logoPath)
         end
 
         local y = 4
-        y = self:_Row(newC, y, L["stats_total_games"] or "Spiele gesamt:",
-            tostring(total) .. "  (" .. wr .. "%)")
-        y = self:_Row(newC, y, L["stats_record"] or "Bilanz:",
-            string.format(L["stats_wld"] or "%dS / %dN / %dU", wins, losses, draws))
+        if shown["games.total"] then
+            y = self:_Row(newC, y, L["stats_total_games"] or "Spiele gesamt:",
+                tostring(total) .. "  (" .. wr .. "%)")
+        end
+        if shown["games.record"] then
+            y = self:_Row(newC, y, L["stats_record"] or "Bilanz:",
+                string.format(L["stats_wld"] or "%dS / %dN / %dU", wins, losses, draws))
+        end
 
-        if hsVal > 0 then
+        if shown["games.topScore"] and hsVal > 0 then
             local hsLabel = (self:GetGameLabel(hsGame) or "?")
                 .. (hsDiff and ("  ·  " .. self:GetDiffLabel(hsDiff, hsGame)) or "")
             y = self:_Row(newC, y, L["stats_top_score"] or "Höchster Score:",
@@ -928,10 +1149,12 @@ function Stats:_Rebuild()
                 })
         end
 
-        y = self:_Row(newC, y, L["stats_header_top_games"] or "Meiste Partien", nil, true)
-        if #rankedGames == 0 then
+        if shown["games.topGames"] then
+            y = self:_Row(newC, y, L["stats_header_top_games"] or "Meiste Partien", nil, true)
+        end
+        if shown["games.topGames"] and #rankedGames == 0 then
             y = self:_Row(newC, y, L["stats_no_games"] or "Noch keine Partien.")
-        else
+        elseif shown["games.topGames"] then
             local n = math.min(3, #rankedGames)
             local playFmt = L["stats_plays_count"] or "%dx"
             for i = 1, n do
@@ -945,7 +1168,7 @@ function Stats:_Rebuild()
             end
         end
 
-        if #topCats > 0 then
+        if shown["games.categories"] and #topCats > 0 then
             y = self:_Row(newC, y, L["stats_header_categories"] or "Kategorien", nil, true)
             local playFmt = L["stats_plays_count"] or "%dx"
             for i = 1, #topCats do
@@ -954,6 +1177,8 @@ function Stats:_Rebuild()
                     string.format(playFmt, cat.plays), false, { valueRight = true })
             end
         end
+        -- Höchster Score und Kategorien fehlen ohne Partien; sind nur sie gewählt, bliebe die Box leer.
+        if y == 4 then self:_Row(newC, y, L["stats_no_games"] or "Noch keine Partien.") end
     end
 
     -- ── BOX 3: Challenge-Zentrale ─────────────────────────────
@@ -962,19 +1187,17 @@ function Stats:_Rebuild()
         if not newC then return end
 
         local y = 4
-        local achFrac = achTotal > 0 and (achUnlocked / achTotal) or 0
-        local achPct  = math.floor(achFrac * 100)
-        y = self:_Row(newC, y, L["stats_header_achievements"] or "Erfolge",
-            achUnlocked .. " / " .. achTotal .. "  (" .. achPct .. "%)",
-            false, { onClick = function() Stats:_OpenAchievements() end })
+        if shown["challenges.achievements"] then y = AchievementRow(newC, y) end
 
-        local gotdValue = gotd
-            and (gotdLabel .. "  |cff00ff88(" .. (L["stats_gotd_bonus"] or "+25% XP") .. ")|r")
-            or "–"
-        y = self:_Row(newC, y, L["stats_gotd"] or "Spiel des Tages:", gotdValue, false, {
-            valueRight = true,
-            onClick = gotd and function() Stats:_OpenGame(gotd) end or nil,
-        })
+        if shown["challenges.gotd"] then
+            local gotdValue = gotd
+                and (gotdLabel .. "  |cff00ff88(" .. (L["stats_gotd_bonus"] or "+25% XP") .. ")|r")
+                or "–"
+            y = self:_Row(newC, y, L["stats_gotd"] or "Spiel des Tages:", gotdValue, false, {
+                valueRight = true,
+                onClick = gotd and function() Stats:_OpenGame(gotd) end or nil,
+            })
+        end
 
         local function addChallenge(ch)
             if not ch then return end
@@ -1002,39 +1225,34 @@ function Stats:_Rebuild()
             })
         end
 
-        y = self:_Row(newC, y, L["stats_header_daily"] or "Täglich", nil, true)
-        local dailies = (CM and CM.GetDailies and CM:GetDailies()) or {}
-        if #dailies == 0 then
-            y = self:_Row(newC, y, "–")
-        else
-            for i = 1, #dailies do
-                addChallenge(dailies[i])
-            end
+        local function addGroup(header, list)
+            y = self:_Row(newC, y, header, nil, true)
+            if #list == 0 then y = self:_Row(newC, y, "–") end
+            for i = 1, #list do addChallenge(list[i]) end
+        end
+        if shown["challenges.daily"] then
+            addGroup(L["stats_header_daily"] or "Täglich", (CM and CM.GetDailies and CM:GetDailies()) or {})
+        end
+        if shown["challenges.weekly"] then
+            addGroup(L["stats_header_weekly"] or "Wöchentlich", (CM and CM.GetWeekly and CM:GetWeekly()) or {})
         end
 
-        y = self:_Row(newC, y, L["stats_header_weekly"] or "Wöchentlich", nil, true)
-        local weekly = (CM and CM.GetWeekly and CM:GetWeekly()) or {}
-        if #weekly == 0 then
-            y = self:_Row(newC, y, "–")
-        else
-            for i = 1, #weekly do
-                addChallenge(weekly[i])
-            end
+        if shown["challenges.done"] then
+            self:_Row(newC, y, L["stats_challenges_done"] or "Abgeschlossen:",
+                tostring(hist.completedTotal or 0) .. "  ·  |cffffd700"
+                .. tostring(hist.goldEarned or 0) .. " Tavern Gold|r")
         end
-
-        y = self:_Row(newC, y, L["stats_challenges_done"] or "Abgeschlossen:",
-            tostring(hist.completedTotal or 0) .. "  ·  |cffffd700"
-            .. tostring(hist.goldEarned or 0) .. " Gold|r")
     end
 
-    -- ── BOX 4: Titel-Katalog ──────────────────────────────────
+    -- ── BOX 4: Präsentationsbox, im Standard der Titel-Katalog ─
+    local titles = self._DrawShowcase == nil or self:_DrawShowcase()
     if not self._titleCB then
         self:_BuildBox4Chrome()
     else
-        local prof = Profile()
-        UI.SetCheckboxValue(self._titleCB, prof.titleVisible ~= false)
+        UI.SetCheckboxValue(self._titleCB, Profile().titleVisible ~= false)
     end
-    self:_RefreshTitleCatalog()
+    if self._titleCB then self._titleCB:SetShown(titles) end
+    if titles then self:_RefreshTitleCatalog() end
 end
 
 -- ============================================================
@@ -1047,22 +1265,27 @@ function Stats:_BuildBox4Chrome()
     local prof = Profile()
 
     local cb = UI.CreateCheckbox(c4,
-        L["stats_title_visible"] or "Titel im Header anzeigen",
+        L["stats_title_visible"] or "Titel in der Kopfzeile des Hubs",
         INDENT, 2)
     UI.SetCheckboxValue(cb, prof.titleVisible ~= false)
     cb:SetScript("OnClick", function(self_cb)
-        local val = UI.GetCheckboxValue(self_cb)
-        local PS = ArcadiaNexus.ProfileStore
-        if PS and PS.SetTitleVisible then
-            PS.SetTitleVisible(val)
-        end
-        if ArcadiaNexus.UI and ArcadiaNexus.UI.UpdateBadge then
-            ArcadiaNexus.SafeCall("Stats", ArcadiaNexus.UI.UpdateBadge)
-        end
+        Stats:_SetHubTitle(UI.GetCheckboxValue(self_cb))
     end)
     self._titleCB = cb
 end
 
+--- „Titel in der Kopfzeile des Hubs“, hier und beim Anpassen des Kopfes.
+function Stats:_SetHubTitle(on)
+    local PS = ArcadiaNexus.ProfileStore
+    if PS and PS.SetTitleVisible then
+        PS.SetTitleVisible(on)
+    end
+    if ArcadiaNexus.UI and ArcadiaNexus.UI.UpdateBadge then
+        ArcadiaNexus.SafeCall("Stats", ArcadiaNexus.UI.UpdateBadge)
+    end
+end
+
+--- key = nil: immer der höchste freigeschaltete Titel.
 function Stats:_SelectTitle(key)
     local PS = ArcadiaNexus.ProfileStore
     if PS and PS.SetActiveTitle then
@@ -1123,11 +1346,7 @@ function Stats:_RefreshTitleCatalog()
         chip._labelFS:SetWordWrap(false)
         chip._labelFS:SetText(label)
         chip._labelFS:Show()
-        if active then
-            chip._labelFS:SetTextColor(1.00, 0.82, 0.00)
-        else
-            chip._labelFS:SetTextColor(0.85, 0.78, 0.60)
-        end
+        chip._labelFS:SetTextColor(unpack(active and Colors().header or Colors().label))
         local key = entry.key
         self:_BindRowClick(chip, function() Stats:_SelectTitle(key) end, titleLabel, unlockHint)
         chip:Show()

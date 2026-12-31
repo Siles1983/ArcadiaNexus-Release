@@ -1,7 +1,7 @@
 --[[
     Arcadia Nexus
     Bootstrap.lua
-    Version: 1.3.1
+    Version: 1.3.2
 ]]
 
 local ADDON_NAME = ...
@@ -266,6 +266,22 @@ function ArcadiaNexus.RegisterMailSender(sender)
     end
     GH_LogError("Bootstrap", "RegisterMailSender: MailManager nicht geladen.")
     return 0
+end
+
+-- ==========================================
+-- Präsentationsbox im Profil
+-- ==========================================
+-- Was ein Spiel dort vorzeigen kann: Games/MyGame/Showcase.lua
+--     ArcadiaNexus.RegisterProfileShowcase({ id, order, max, locale, labelKey, emptyKey, noneKey, list, get })
+-- Felder: Kopf von Core/ProfileShowcase.lua.
+-- ==========================================
+
+function ArcadiaNexus.RegisterProfileShowcase(info)
+    if ArcadiaNexus.ProfileShowcase then
+        return ArcadiaNexus.ProfileShowcase:Register(info)
+    end
+    GH_LogError("Bootstrap", "RegisterProfileShowcase: ProfileShowcase nicht geladen.")
+    return false
 end
 
 -- ==========================================

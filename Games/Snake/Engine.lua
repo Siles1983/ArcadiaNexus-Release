@@ -4,18 +4,18 @@ ArcadiaNexus.SNK_Engine={activeGame=nil,state="IDLE",_running=false,_sessionId=n
 local E=ArcadiaNexus.SNK_Engine
 local GAME_ID="SNAKE"
 local loop=ArcadiaNexus.GameLoop.Create("ArcadiaNexus_SNK_LoopFrame")
-local function PlaySNK(event)
-    local S = ArcadiaNexus.SNK_Settings
-    if not S or not S:Get("soundEnabled") then return end
-    if event == "eat" and S:Get("soundOnEat") then
-        PlaySound(SOUNDKIT.IG_QUEST_ABANDON or 847, "SFX")
-    elseif event == "die" and S:Get("soundOnDie") then
-        PlaySound(SOUNDKIT.INTERFACE_SOUND_LOST_TARGET_UNIT or 847, "SFX")
-    elseif event == "start" and S:Get("soundOnStart") then
-        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 774, "SFX")
-    end
-end
-
+-- Eigene Klänge aus _tools/gen_snk_sounds.py, Sieg und Niederlage aus dem gemeinsamen Satz am selben Schalter.
+-- Das letzte Fressen vor dem Sieg bleibt still, zu hören ist nur das Ergebnis.
+local sounds=ArcadiaNexus.UI.Sounds.New({
+    dir="Games\\Snake\\assets\\sounds\\",
+    settings=function() return ArcadiaNexus.SNK_Settings end,
+    cues={
+        eat={file={"snk_eat1","snk_eat2","snk_eat3"},switch="soundOnEat",gap=0.1},
+        die={shared="lose",switch="soundOnDie"},
+        win={shared="win",switch="soundOnDie"},
+        start={file="snk_start",switch="soundOnStart"},
+    },
+})
 
 local function Call(method,...)
     local R=ArcadiaNexus.SNK_Renderer
@@ -78,7 +78,7 @@ function E:StartGame(config)
     if self.state=="PAUSED" then ArcadiaNexus.Lifecycle:PauseGame(GAME_ID,self._sessionId); Call("ShowPause")
     elseif self.state=="PLAYING" then self:_StartLoop() end
     if not self.activeGame or self.activeGame.board~=b or self._generation~=gen then return true end
-    PlaySNK("start"); ArcadiaNexus.Engine:Emit("SNK_GAME_STARTED",b); return true
+    sounds:Play("start"); ArcadiaNexus.Engine:Emit("SNK_GAME_STARTED",b); return true
 end
 --- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, P2).
 function E:DialogOpen()
@@ -108,7 +108,7 @@ function E:DoTick()
     local result=ArcadiaNexus.SNK_Logic:Tick(b)
     if result=="won" or result=="died" then self:_Finish(result=="won" and "WIN" or "LOSS") end
     if not self.activeGame or self.activeGame.board~=b or self._generation~=gen then return end
-    if result=="ate" then PlaySNK("eat") end
+    if result=="ate" then sounds:Play("eat") end
     Call("OnTick",b,result,oldTail)
 end
 function E:_Finish(result)
@@ -127,7 +127,7 @@ function E:_Finish(result)
     if data.processed then S:ClearPending(b.runId); if not saved then S:DeleteSlot(slot) end
     elseif not saved and GH_LogError then GH_LogError("Snake","Ergebnis nicht gesichert, Spielstand bleibt erhalten") end
     if not self.activeGame or self.activeGame.board~=b or self._generation~=gen then return end
-    if result=="LOSS" then PlaySNK("die") end
+    sounds:Play(result=="WIN" and "win" or "die")
     Call(result=="WIN" and "OnGameWon" or "OnGameLost",b,data.newHighscore==true)
     if self.activeGame and self.activeGame.board==b and self._generation==gen then
         ArcadiaNexus.Engine:Emit(result=="WIN" and "SNK_GAME_WON" or "SNK_GAME_LOST",b,data.newHighscore==true)

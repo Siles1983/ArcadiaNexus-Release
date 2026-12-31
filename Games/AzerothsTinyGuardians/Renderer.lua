@@ -977,13 +977,19 @@ local function Put(tex, frame, x, y)
     tex:Show()
 end
 
+-- Schwenken beim Fallen, nur Anzeige: Ausschlag (rad), Takt (rad/s), Weg zur Seite (px). Der Stiefel ist schwerer und träger.
+local SWAY = { food = { 0.30, 3.6, 5 }, treat = { 0.34, 4.2, 6 }, boot = { 0.20, 2.6, 3 } }
+
 function R:_DrawCatch(g, pet)
     self:_WalkPet(g.x)
     for i, tex in ipairs(self._itemTex) do
         local item = g.items[i]
         if item then
             tex:SetTexture(item.kind == "treat" and ART.treat .. pet.petType:lower() or ART[item.kind])
-            Put(tex, self._gamePanel, item.x, item.y)
+            local sway = SWAY[item.kind]
+            local swing = math.sin((item.y / item.vy) * sway[2] + item.x)   -- item.x: Nicht alles schwenkt im Gleichtakt
+            tex:SetRotation(swing * sway[1])
+            Put(tex, self._gamePanel, item.x + swing * sway[3], item.y)
         else
             tex:Hide()
         end
@@ -1013,6 +1019,7 @@ function R:_DrawBall(g)
     self:_WalkPet(g.x)
     local tex = self._itemTex[1]
     tex:SetTexture(ART.ball)
+    tex:SetRotation(-g.angle)   -- der Client dreht gegen den Uhrzeigersinn
     Put(tex, self._gamePanel, g.bx, g.by)
     self._scoreFS:SetText(string.format(L("lbl_hits"), g.hits))
 end

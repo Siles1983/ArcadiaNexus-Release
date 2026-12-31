@@ -11,6 +11,11 @@ local ArcadiaNexus = _G.ArcadiaNexus
              stats = { kills, grazes, hits, noHit, missionDone, bossKill, noMatrix (0/1), argunitDrops, stars,
                        levelIndex } }
     noMatrix (Phase 4.6, gewonnen ohne Matrix-Fähigkeit) darf fehlen: offene Ergebnisse von vor 4.6 bleiben gültig.
+    reserveScore, reserveKills (Remaster, Nachschub) dürfen ebenso fehlen: reserveScore steckt in score, hat eine eigene
+    Obergrenze (Scoring.ReserveCap) und zählt nicht für den Stern; reserveKills zählen nicht zu kills.
+
+    stats.hasty (0/1, nur bei Niederlage: Besprechung sofort weggedrückt) und variants (Liste der Waffenvarianten an
+    Bord) kamen mit den Erfolgen des Remasters dazu und dürfen fehlen.
 
     validate liest den Slot nur (Level freigeschaltet), prüft Wertebereiche, Punkte ≤ Höchstpunktzahl des Levels und
     Sterne passend zu den Flags. apply bucht im Sicherungspunkt (ownsSettings) über AFA_Progression.Apply in den Slot
@@ -23,8 +28,9 @@ local ArcadiaNexus = _G.ArcadiaNexus
         eine Zeile je Kampagne; Kampagnen gelöschter Slots bleiben), bestStars, bestChapters, bestMissions,
         perfectChapters, fullUpgrade (Bestwerte eines Feldzugs), levelsCleared (Erstabschlüsse), bossesDefeated,
         campaignsCompleted, noHitBosses[Kapitel], noMatrixWins, mothershipNoHit, kills, argunitEarned (Summen),
-        bestGraze (meiste Streifer in einem Level), bestLevel.
-    Ohne gültigen Slot (gelöscht/neu angelegt) zählen nur Abschüsse und Streifer. Wiederholte Zustellung desselben runId
+        bestGraze (meiste Streifer in einem Level), bestLevel, reserveKills (Summe), hastyLosses (Summe),
+        firstTry[Level] (allererster Anflug gewonnen, samt Auftrag), variantWins[Variante] (Sieg damit an Bord).
+    Ohne gültigen Slot (gelöscht/neu angelegt) zählen nur Abschüsse, Nachschub, Streifer und hastyLosses. Wiederholte Zustellung desselben runId
     (localReplay) zählt nichts. Dev-/Test-/Benchmarkläufe haben keinen runId und kommen hier nie an.
 ]]
 
@@ -36,6 +42,21 @@ local TOP = 3                                               -- campaignTop: drei
 
 local function Int(n, lo, hi)
     return type(n) == "number" and n == math.floor(n) and n >= (lo or 0) and n <= (hi or 2147483647)
+end
+
+--- Liste bekannter Waffenvarianten, höchstens eine je Waffenplatz, keine doppelt.
+local function ValidVariants(list)
+    if list == nil then return true end
+    if type(list) ~= "table" then return false end
+    local U, known, n = A.AFA_Data.Upgrades, {}, 0
+    for _, id in ipairs(U.secondaries) do
+        for _, v in ipairs(U[id].variants) do known[v] = true end
+    end
+    for _, v in pairs(list) do
+        if not known[v] then return false end
+        known[v], n = nil, n + 1
+    end
+    return n == #list and n <= 2
 end
 
 local function LevelOf(index)
@@ -51,10 +72,14 @@ local function SlotOf(data)
     return save
 end
 
+--- Punkte ohne Nachschub: Grundlage für Höchstpunktzahl und Stern.
+local function BaseScore(data) return data.score - (data.stats.reserveScore or 0) end
+
 --- Kriterien aus den gemeldeten Flags (WIN: clear immer, score nach Schwelle, mission nach Flag).
 local function CriteriaOf(data, level)
     local st = data.stats
-    return A.AFA_Progression.Criteria(A.AFA_Data, level, data.difficulty, data.result, data.score, st.missionDone == 1)
+    return A.AFA_Progression.Criteria(A.AFA_Data, level, data.difficulty, data.result, BaseScore(data),
+                                     st.missionDone == 1)
 end
 
 local function Valid(data, old)
@@ -66,6 +91,10 @@ local function Valid(data, old)
         if not Int(st[k], 0, FLAGS[k] and 1 or nil) then return false end
     end
     if st.noMatrix ~= nil and not Int(st.noMatrix, 0, 1) then return false end
+    if st.reserveScore ~= nil and not Int(st.reserveScore) then return false end
+    if st.reserveKills ~= nil and not Int(st.reserveKills) then return false end
+    if st.hasty ~= nil and not Int(st.hasty, 0, data.result == "WIN" and 0 or 1) then return false end
+    if not ValidVariants(data.variants) then return false end
     local level = LevelOf(data.level)
     if not level or st.levelIndex ~= data.level or st.stars > 3 then return false end
     if st.bossKill == 1 and (level.bosses or 0) == 0 then return false end
@@ -75,7 +104,9 @@ local function Valid(data, old)
         return false
     end
     if win and st.stars < 1 then return false end
-    if data.score > A.AFA_Scoring.LevelMaxScore(A.AFA_Data, level, data.difficulty) then return false end
+    local Sc, D = A.AFA_Scoring, A.AFA_Data
+    if (st.reserveScore or 0) > Sc.ReserveCap(D, level, data.difficulty) or BaseScore(data) < 0 then return false end
+    if BaseScore(data) > Sc.LevelMaxScore(D, level, data.difficulty) then return false end
     if st.stars ~= A.AFA_Progression.CountCriteria(CriteriaOf(data, level)) then return false end
     if old then return old.score == data.score end           -- Nachbuchung desselben Versuchs
     local save = SlotOf(data)
@@ -92,6 +123,8 @@ local function Apply(work, old)
     if not save or save.appliedRuns[work.runId] then return end
     local st = work.stats
     local level = LevelOf(work.level)
+    local firstTry = work.result == "WIN" and st.missionDone == 1 and save.levels[work.level] == nil
+        and save.tried ~= nil and save.tried[work.level] == work.runId
     work.afaGain = A.AFA_Progression.Apply(A.AFA_Data, save, {
         result = work.result, levelIndex = work.level, score = work.score, drops = st.argunitDrops,
         kills = st.kills, grazes = st.grazes, hits = st.hits, time = work.playTime, bossKill = st.bossKill == 1,
@@ -105,12 +138,18 @@ local function Apply(work, old)
         points = Pg.CampaignPoints(save), stars = Pg.TotalStars(save), chapters = Pg.ChaptersCleared(R, save),
         missions = Pg.MissionCount(save), perfect = Pg.PerfectChapters(R, save),
         full = Pg.FullyUpgraded(D, save), firstClear = work.afaGain.firstClear == true,
-        argunit = work.afaGain.argunit, cleared = save.campaign.clearedLevel,
+        argunit = work.afaGain.argunit, cleared = save.campaign.clearedLevel, firstTry = firstTry,
     }
 end
 
 local function Max(entry, field, v)
     if v > (entry[field] or 0) then entry[field] = v end
+end
+
+--- Merker in einer Menge des Eintrags (Kapitel, Level, Variante).
+local function Mark(entry, field, key)
+    if type(entry[field]) ~= "table" then entry[field] = {} end
+    entry[field][key] = true
 end
 
 local function Add(entry, field, v)
@@ -131,6 +170,8 @@ local function Aggregate(entry, data)
     if data.recordPlayed == false or type(data.stats) ~= "table" then return true end
     local st, lb, win = data.stats, data.afaLb, data.result == "WIN"
     Add(entry, "kills", st.kills)
+    Add(entry, "reserveKills", st.reserveKills or 0)
+    Add(entry, "hastyLosses", st.hasty or 0)
     Max(entry, "bestGraze", st.grazes)
     if win then
         Add(entry, "bossesDefeated", st.bossKill)
@@ -149,14 +190,15 @@ local function Aggregate(entry, data)
     Max(entry, "perfectChapters", lb.perfect)
     Max(entry, "bestLevel", lb.cleared)
     if lb.full then entry.fullUpgrade = 1 end
+    if lb.firstTry then Mark(entry, "firstTry", data.level) end
+    for _, v in ipairs(data.variants or {}) do Mark(entry, "variantWins", v) end
     local last = data.level == A.AFA_Data.Rules.levelCount
     if lb.firstClear then
         Add(entry, "levelsCleared", 1)
         if last then Add(entry, "campaignsCompleted", 1) end
     end
     if st.bossKill == 1 and st.noHit == 1 then
-        entry.noHitBosses = type(entry.noHitBosses) == "table" and entry.noHitBosses or {}
-        entry.noHitBosses[A.AFA_Progression.Chapter(A.AFA_Data.Rules, data.level)] = true
+        Mark(entry, "noHitBosses", A.AFA_Progression.Chapter(A.AFA_Data.Rules, data.level))
         if last and data.difficulty == "hard" then entry.mothershipNoHit = 1 end
     end
     return true

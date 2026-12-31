@@ -19,7 +19,10 @@ S.Defaults = {
     soundEnabled    = true,
     soundOnPlay     = true,
     soundOnDraw     = true,
+    soundOnShuffle  = true,
     soundOnSpecial  = true,
+    soundOnLastCall = true,
+    soundOnPenalty  = true,
     soundOnWin      = true,
     soundOnLose     = true,
     rules = {
@@ -40,7 +43,16 @@ local DB_KEY = "TAVERNCARDS"
 local P = ArcadiaNexus.Persistence
 
 local function GetDB()
-    return P:GetGameSettings(DB_KEY)
+    local db = P:GetGameSettings(DB_KEY)
+    -- Bis 1.3.1 galt „Karte ziehen“ auch fürs Mischen, „Sonderkarten“ auch für „Letzte Runde!“ und Strafkarten. Wer das
+    -- abgeschaltet hatte, behält es dort einmalig aus; danach sind die Schalter unabhängig.
+    if not db.cardSoundsSplit then
+        for key, old in pairs({ soundOnShuffle = "soundOnDraw", soundOnLastCall = "soundOnSpecial", soundOnPenalty = "soundOnSpecial" }) do
+            if db[old] == false and db[key] == nil then db[key] = false end
+        end
+        db.cardSoundsSplit = true
+    end
+    return db
 end
 
 function S:Get(key)

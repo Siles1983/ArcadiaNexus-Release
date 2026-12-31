@@ -30,35 +30,41 @@ function E:QuestionOpen()
     return UI ~= nil and UI.IsInputOverlayOpen ~= nil and UI.IsInputOverlayOpen()
 end
 
-local SND = {
-    play    = 1115, -- Zahlenkarte ablegen
-    draw    = 862,  -- freiwillig ziehen (Rucksack oeffnen)
-    shuffle = 774,  -- Rundenbeginn, Ablage neu gemischt
-    special = 888,  -- Sonderkarte
-    uno     = 888,  -- „Letzte Runde!“
-    penalty = 847,  -- Strafkarten, Anfechten, Erwischt
-    win     = 888,  -- LEVELUP
-    lose    = 847,  -- RAID_WARNING
-}
-
+-- Eigene Klänge aus _tools/gen_tc_sounds.py, der Rest aus dem gemeinsamen Satz.
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\TavernCards\\assets\\sounds\\",
+    settings = function() return ArcadiaNexus.TC_Settings end,
+    cues = {
+        play    = { shared = "flip",     switch = "soundOnPlay" },      -- Zahlenkarte ablegen
+        draw    = { shared = "card",     switch = "soundOnDraw" },      -- freiwillig ziehen
+        shuffle = { file = "tc_shuffle", switch = "soundOnShuffle" },   -- Rundenbeginn, Ablage neu gemischt
+        special = { file = "tc_special", switch = "soundOnSpecial" },   -- Sonderkarte
+        uno     = { file = "tc_call",    switch = "soundOnLastCall" },  -- „Letzte Runde!“
+        penalty = { shared = "invalid",  switch = "soundOnPenalty" },   -- Strafkarten, Anfechten, Erwischt
+        win     = { shared = "win",      switch = "soundOnWin" },
+        lose    = { shared = "lose",     switch = "soundOnLose" },
+    },
+})
+-- Oft geschieht mehreres im selben Augenblick: letzte Karte und Ergebnis, Ziehen und Mischen, Ablegen und der Ruf eines
+-- Gasts. Jeder weitere Klang wartet dann SOUND_STEP Sekunden länger. Verlassen, Lobby, neue Runde und neue Partie
+-- brechen Wartendes ab.
+local SOUND_STEP = 0.35
+local soundGuard = ArcadiaNexus.TimerGuard.New()
+local soundAt, soundStep
 
 local function PlaySoundKey(key)
-    local S = ArcadiaNexus.TC_Settings
-    if not S or not S:Get("soundEnabled") then return end
-    local map = {
-        play    = "soundOnPlay",
-        draw    = "soundOnDraw",
-        shuffle = "soundOnDraw",
-        win     = "soundOnWin",
-        lose    = "soundOnLose",
-        special = "soundOnSpecial",
-        uno     = "soundOnSpecial",
-        penalty = "soundOnSpecial",
-    }
-    local setting = map[key]
-    if setting and not S:Get(setting) then return end
-    local id = SND[key] or 774
-    PlaySound(id, "Master")
+    local now = GetTime()
+    if soundAt ~= now then soundAt, soundStep = now, 0 end
+    if soundStep == 0 then
+        if sounds:Play(key) then soundStep = 1 end      -- was abgeschaltet ist, lässt auch niemanden warten
+    else
+        soundGuard:After(soundStep * SOUND_STEP, function() sounds:Play(key) end)
+        soundStep = soundStep + 1
+    end
+end
+local function DropSounds()
+    soundGuard:Cancel()
+    soundAt = nil
 end
 
 local function MpLogic()
@@ -200,6 +206,7 @@ function E:OnMatchPublic()
 end
 
 function E:OnMatchState(st)
+    DropSounds()
     local M = ArcadiaNexus.Match
     if M and M.HandleGameState then
         M.HandleGameState(self, "TAVERNCARDS", st, {
@@ -216,6 +223,7 @@ end
 
 -- Von Core/Match/API.lua EndGameClient beim Matchende gerufen (M-02): offenen UNO-Ruf verwerfen.
 function E:_OnMatchEnded()
+    DropSounds()
     self._unoPending = false
 end
 
@@ -309,6 +317,7 @@ function E:GetView()
 end
 
 function E:HideView()
+    DropSounds()
     local M = ArcadiaNexus.Match
     if M and M.HideEngineView then M.HideEngineView(self) end
 end
@@ -345,7 +354,7 @@ function E:StartGame(config)
         local M=ArcadiaNexus.Match
         if not ArcadiaNexus.HasMultiplayer or not ArcadiaNexus.HasMultiplayer() or not M or not M.BeginNetworkedGame then self._notice="nomp"; return false end
         M.BeginNetworkedGame(self,"TAVERNCARDS",config,function() self:_NotifyBoard() end,MatchOpts,{
-            onBefore=function() self:_InvalidateTimers(); self.gameState=nil
+            onBefore=function() DropSounds(); self:_InvalidateTimers(); self.gameState=nil
                 self._mpChar=config.playerCharacter or (ArcadiaNexus.TC_Settings and ArcadiaNexus.TC_Settings:Get("playerCharacter")) end,
         }); return self.match~=nil
     end
@@ -375,7 +384,7 @@ function E:StartGame(config)
     local sid=ArcadiaNexus.Lifecycle:ClaimRestart("TAVERNCARDS",self._sessionId)
     if not sid then return false end
     if mode~="continue" then gs.runId=ArcadiaNexus.LocalResults:NewRun("TAVERNCARDS") end
-    self:StopMatchQuiet(); self:_InvalidateTimers(); self.mode="hotseat"; self._resultEmitted=false; self._lastResult=nil
+    DropSounds(); self:StopMatchQuiet(); self:_InvalidateTimers(); self.mode="hotseat"; self._resultEmitted=false; self._lastResult=nil
     self.gameState,self.activeSlot=gs,slot; S:SetActiveSlot(slot)
     self._sessionId=sid
     self:_SetState(gs.phase); self:_Save()
@@ -395,7 +404,7 @@ function E:SaveAndPause()
     if self.mode~="hotseat" then self:HideView(); return true end
     local gs=self.gameState
     if gs and gs.unoWindow and self._unoDeadline then gs.unoWindow.remainingMs=math.max(0,math.floor((self._unoDeadline-GetTime())*1000)) end
-    self:_InvalidateTimers(); self._unoDeadline=nil; self:_Save()
+    DropSounds(); self:_InvalidateTimers(); self._unoDeadline=nil; self:_Save()
     if self._sessionId then
         ArcadiaNexus.Lifecycle:PauseGame("TAVERNCARDS",self._sessionId)
         ArcadiaNexus.Lifecycle:EndGame("TAVERNCARDS",self._sessionId); self._sessionId=nil
@@ -406,6 +415,7 @@ function E:SaveAndPause()
 end
 function E:StopGame()
     if self.mode=="hotseat" then return self:SaveAndPause() end
+    DropSounds()
     if self._sessionId then ArcadiaNexus.Lifecycle:EndGame("TAVERNCARDS",self._sessionId); self._sessionId=nil end
     self:StopMatchQuiet(); self:_InvalidateTimers(); self.mode="hotseat"; self.gameState=nil; self:_SetState("IDLE")
     local R=ArcadiaNexus.TC_Renderer; if R and R.OnGameStopped then R:OnGameStopped() end
@@ -413,7 +423,7 @@ end
 function E:NewRound()
     local gs=self.gameState
     if not gs or gs.phase~="ROUND_END" or gs.gameMode~="multi" then return false end
-    self:_InvalidateTimers(); ArcadiaNexus.TC_Logic:StartRound(gs); gs.phase="PLAYING"; self:_Save(); self:_SetState("DEALING"); PlaySoundKey("shuffle"); self:_NotifyBoard()
+    DropSounds(); self:_InvalidateTimers(); ArcadiaNexus.TC_Logic:StartRound(gs); gs.phase="PLAYING"; self:_Save(); self:_SetState("DEALING"); PlaySoundKey("shuffle"); self:_NotifyBoard()
     local sid=self._sessionId
     _timerGuard:After(0.4,function() if not ArcadiaNexus.GameSession:IsSession(E,sid) or E.gameState~=gs then return end; E:_SetState("PLAYING"); E:_Drive() end)
     return true

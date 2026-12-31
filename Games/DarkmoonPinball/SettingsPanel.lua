@@ -21,6 +21,7 @@ local function BuildDarkmoonPinballSettingsPanel(parent)
         sound = {
             masterLabel = L.sound_enabled,
             rowSpacing  = 22,
+            columns     = 2,
             items = {
                 { key = "soundOnBumper",  label = L.sound_bumper  },
                 { key = "soundOnFlipper", label = L.sound_flipper },
@@ -35,6 +36,13 @@ local function BuildDarkmoonPinballSettingsPanel(parent)
                 { key = "soundOnJackpot", label = L.sound_jackpot },
                 { key = "soundOnMultiball", label = L.sound_multiball },
                 { key = "soundOnSave",    label = L.sound_save    },
+                { key = "soundOnRamp", label = L.sound_ramp },
+                { key = "soundOnLock", label = L.sound_lock },
+                { key = "soundOnKicker", label = L.sound_kicker },
+                { key = "soundOnMissionFail", label = L.sound_mission_fail },
+                { key = "soundOnBallLost", label = L.sound_ball_lost },
+                { key = "soundOnWin", label = L.sound_win },
+                { key = "soundOnLose", label = L.sound_lose },
             },
         },
         visuals = {

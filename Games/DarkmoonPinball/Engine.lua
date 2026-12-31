@@ -34,18 +34,32 @@ local _gameLoop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_DMP_LoopFrame")
 local _timerGuard = ArcadiaNexus.TimerGuard.New()
 E._timerGuard = _timerGuard
 
--- Custom-WAVs via PlaySoundFile; übrige Events bleiben SOUNDKIT-IDs.
-local SND_ROOT = "Interface\\AddOns\\ArcadiaNexus\\Games\\DarkmoonPinball\\assets\\sound\\"
-local FILE_BUMPER  = SND_ROOT .. "bumper.ogg"
-local FILE_FLIPPER = SND_ROOT .. "flipper.ogg"
-local FILE_PLUNGER = SND_ROOT .. "plunger_pull.ogg"
-local FILE_TARGET  = SND_ROOT .. "targets.ogg"
-local FILE_TILT    = SND_ROOT .. "tilt.ogg"
+-- Vorhandene Klänge bleiben, nur Fehlendes ist ergänzt (Siles, 2026-12-30): fünf eigene Dateien und fünf Klänge des
+-- WoW-Clients, dazu Rampe, Lock, Kicker, Ballverlust im Multiball und das Ende der Partie.
+local own = ArcadiaNexus.UI.Sounds.New({
+    dir = "Games\\DarkmoonPinball\\assets\\sound\\",
+    settings = function() return ArcadiaNexus.DMP_Settings end,
+    cues = {
+        bumper      = { file = "bumper",       switch = "soundOnBumper",  gap = 0.08 },
+        flipL       = { file = "flipper",      switch = "soundOnFlipper", gap = 0.04 },
+        flipR       = { file = "flipper",      switch = "soundOnFlipper", gap = 0.04 },
+        plunger     = { file = "plunger_pull", switch = "soundOnPlunger", gap = 0.40 },
+        target      = { file = "targets",      switch = "soundOnTarget",  gap = 0.10 },
+        tilt        = { file = "tilt",         switch = "soundOnTilt",    gap = 0.20 },
+        ramp        = { file = "dmp_ramp",     switch = "soundOnRamp",    gap = 0.30 },
+        lock        = { file = "dmp_lock",     switch = "soundOnLock",    gap = 0.30 },
+        kicker      = { file = "dmp_kicker",   switch = "soundOnKicker",  gap = 0.12 },
+        ballLost    = { file = "dmp_ball",     switch = "soundOnBallLost", gap = 0.20 },
+        missionFail = { shared = "invalid",    switch = "soundOnMissionFail" },
+        win         = { shared = "win",        switch = "soundOnWin" },
+        lose        = { shared = "lose",       switch = "soundOnLose" },
+    },
+})
+local RESULT_GAP = 0.35   -- s nach dem verlorenen Ball
 
 local SND_DRAIN   = 847
 local SND_LAUNCH  = 8959
 local SND_KICK    = 8959
-local SND_LOSE    = 847
 local SND_SLING   = 1110
 local SND_MISSION = 888
 local SND_JACKPOT = 8959
@@ -54,35 +68,51 @@ local SND_WARN    = 847
 
 local _lastPlay = {}
 
-local function Now()
-    if GetTime then return GetTime() end
-    return 0
-end
-
 local function SoundOn(Settings, key)
     return Settings and Settings:Get("soundEnabled") and Settings:Get(key)
 end
 
+-- Klänge des WoW-Clients. Derselbe Klang spielt im selben Augenblick nur einmal (etwa Mission geschafft und Belohnung).
 local function PlayId(Settings, key, soundId)
-    if SoundOn(Settings, key) then
-        PlaySound(soundId, "Master")
-    end
+    if not SoundOn(Settings, key) then return end
+    local now = GetTime()
+    if _lastPlay[soundId] == now then return end
+    _lastPlay[soundId] = now
+    PlaySound(soundId, "SFX")
+    own:Touch()
 end
 
-local function PlayFile(Settings, key, path, gap, stamp)
-    if not SoundOn(Settings, key) or not path then return end
-    stamp = stamp or key
-    local t = Now()
-    local last = _lastPlay[stamp]
-    if last and (t - last) < (gap or 0.12) then return end
-    _lastPlay[stamp] = t
-    PlaySoundFile(path, "Master")
+-- Diese Meldungen übertönen im selben Augenblick den Auslöser: Rampe, Lock oder Kicker schweigen dann.
+local LOUD = {
+    mission_start = "soundOnMission", mission_complete = "soundOnMission", powerup = "soundOnMission",
+    multiball_start = "soundOnMultiball", jackpot = "soundOnJackpot", super_jackpot = "soundOnJackpot",
+}
+local QUIET = { ramp_hit = "ramp", lock_hit = "lock", kicker_hit = "kicker" }
+
+--- Ereignisse, die nur klingen und nichts zeigen.
+local function PlayQuiet(actions)
+    local Settings = ArcadiaNexus.DMP_Settings
+    local loud, drain = false, false
+    for _, act in ipairs(actions) do
+        if LOUD[act.type] and SoundOn(Settings, LOUD[act.type]) then loud = true end
+        if act.type == "drain" then drain = true end
+    end
+    for _, act in ipairs(actions) do
+        local t = act.type
+        if QUIET[t] then
+            if not loud then own:Play(QUIET[t]) end
+        elseif t == "mb_drain" or t == "multiball_end" then
+            own:Play("ballLost")
+        elseif t == "mission_fail" and not drain then   -- mit dem Ball verloren: Der Klang für den Ball genügt
+            own:Play("missionFail")
+        end
+    end
 end
 
 local function PresentAction(act, gs, Settings, Renderer)
     local t = act.type
     if t == "bumper_hit" then
-        PlayFile(Settings, "soundOnBumper", FILE_BUMPER, 0.08)
+        own:Play("bumper")
         if Renderer and Renderer.OnFx then Renderer:OnFx(act, gs) end
     elseif t == "flipper_hit" then
         if Renderer and Renderer.OnFx then Renderer:OnFx(act, gs) end
@@ -90,7 +120,7 @@ local function PresentAction(act, gs, Settings, Renderer)
         PlayId(Settings, "soundOnSling", SND_SLING)
         if Renderer and Renderer.OnFx then Renderer:OnFx(act, gs) end
     elseif t == "target_hit" then
-        PlayFile(Settings, "soundOnTarget", FILE_TARGET, 0.10)
+        own:Play("target")
         if Renderer and Renderer.OnFx then Renderer:OnFx(act, gs) end
     elseif t == "drain" then
         PlayId(Settings, "soundOnDrain", SND_DRAIN)
@@ -183,6 +213,7 @@ function E:_Tick(dt)
     if gs.gameOver then self:_HandleGameOver() end
     if self.gameState~=gs then return end
     if gs.justLaunched then gs.justLaunched=false; PlayId(ArcadiaNexus.DMP_Settings,"soundOnLaunch",SND_LAUNCH) end
+    PlayQuiet(actions)
     for _,act in ipairs(actions) do
         if act.type~="game_over" then
             PresentAction(act,gs,ArcadiaNexus.DMP_Settings,ArcadiaNexus.DMP_Renderer)
@@ -191,6 +222,8 @@ function E:_Tick(dt)
             if self.gameState~=gs then return end
         end
     end
+    -- Ein neuer Highscore zählt als Sieg, jedes andere Ende als Niederlage (Siles, 2026-12-30). Nur der Klang, gebucht wird unverändert.
+    if gs.gameOver then own:Follow(gs.resultData.newHighscore and "win" or "lose",RESULT_GAP) end
     Call("UpdateView",gs,math.max(0,math.min(dt or 0,.1)))
 end
 function E:HandleKey(msg,token)
@@ -228,7 +261,7 @@ function E:_ApplyKey(msg)
         local Logic = ArcadiaNexus.DMP_Logic
         if Logic and gs then Logic:SetFlipperInput(gs, "left", true) end
         if E.state == "PLAYING" then
-            PlayFile(ArcadiaNexus.DMP_Settings, "soundOnFlipper", FILE_FLIPPER, 0.04, "flipL")
+            own:Play("flipL")
         end
     elseif msg == "LEFT_UP" then
         local Logic = ArcadiaNexus.DMP_Logic
@@ -237,7 +270,7 @@ function E:_ApplyKey(msg)
         local Logic = ArcadiaNexus.DMP_Logic
         if Logic and gs then Logic:SetFlipperInput(gs, "right", true) end
         if E.state == "PLAYING" then
-            PlayFile(ArcadiaNexus.DMP_Settings, "soundOnFlipper", FILE_FLIPPER, 0.04, "flipR")
+            own:Play("flipR")
         end
     elseif msg == "RIGHT_UP" then
         local Logic = ArcadiaNexus.DMP_Logic
@@ -247,7 +280,7 @@ function E:_ApplyKey(msg)
             local Logic = ArcadiaNexus.DMP_Logic
             if Logic and gs then Logic:SetPlungerInput(gs, true) end
             if gs and gs.phase == "ready" then
-                PlayFile(ArcadiaNexus.DMP_Settings, "soundOnPlunger", FILE_PLUNGER, 0.40)
+                own:Play("plunger")
             end
         end
     elseif msg == "LAUNCH_UP" then
@@ -267,7 +300,7 @@ function E:_ApplyKey(msg)
             local warn0 = gs.tiltWarn or 0
             if Logic then Logic:QueueNudge(gs, dir) end
             if gs.tilted and not wasTilted then
-                PlayFile(ArcadiaNexus.DMP_Settings, "soundOnTilt", FILE_TILT, 0.20)
+                own:Play("tilt")
                 local Renderer = ArcadiaNexus.DMP_Renderer
                 if Renderer and Renderer.OnTilt then Renderer:OnTilt(gs) end
             elseif (gs.tiltWarn or 0) > warn0 then
@@ -328,14 +361,14 @@ function E:StartGame(config)
     self.gameState=gs; self.state=restorePhase or "PLAYING"
     self:_CheckDev(gs)
     if not gs.devRun then gs.runId=gs.runId or ArcadiaNexus.LocalResults:NewRun(GAME_ID) end
-    gs.highScore=GetHighScore(gs.tableId); _lastPlay={}
+    gs.highScore=GetHighScore(gs.tableId); _lastPlay={}; own:Cancel()
     self:_Save(); Call("OnGameStarted",gs)
     if self.gameState~=gs then return true end
     if self.state=="PAUSED" then ArcadiaNexus.Lifecycle:PauseGame(GAME_ID,self._sessionId); Call("ShowPause") else self:_StartLoop() end
     return true
 end
 function E:SaveAndPause()
-    self:_Save(); self:_StopLoop(); self:_Neutralize()
+    self:_Save(); self:_StopLoop(); self:_Neutralize(); own:Cancel()
     if self._sessionId then
         ArcadiaNexus.Lifecycle:PauseGame(GAME_ID,self._sessionId)
         ArcadiaNexus.Lifecycle:EndGame(GAME_ID,self._sessionId); self._sessionId=nil
@@ -374,5 +407,5 @@ function E:_HandleGameOver()
         gs.resultData=data; gs.highScore=GetHighScore(gs.tableId)
     else gs.resultData={awardedXP=0,awardedGold=0,newHighscore=false} end
     if self.gameState~=gs then return end
-    PlayId(S,"soundOnDrain",SND_LOSE); Call("ShowGameOver",gs)
+    Call("ShowGameOver",gs)
 end

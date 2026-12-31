@@ -15,8 +15,14 @@ local function BuildStarweaverSettingsPanel(parent)
         settings = S,
         locale   = L,
         layout   = "noTheme",
-        -- Nur der Hauptschalter; einzelne Klanggruppen kommen mit den Sounds (Schritt 3/6).
-        sound = { single = true, masterLabel = L.sound_enabled },
+        sound = {
+            masterLabel = L.sound_enabled,
+            items = {
+                { key = "soundOnDrop",    label = L.sound_drop    },
+                { key = "soundOnBlocked", label = L.sound_blocked },
+                { key = "soundOnSolved",  label = L.sound_solved  },
+            },
+        },
         guide = {
             sections = {
                 GS.GuideSection(nil, L, { "guide_goal", "guide_moves", "guide_red", "guide_campaign", "guide_chaos", "guide_keys" }),

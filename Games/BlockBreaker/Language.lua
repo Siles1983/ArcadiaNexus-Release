@@ -68,6 +68,9 @@ ArcadiaNexus.RegisterLocale("BLOCKBREAKER", "deDE", {
     -- Sound-Labels (SettingsPanel)
     sound_bounce      = "Abprall",
     sound_break       = "Block zerstört",
+    sound_damage      = "Block beschädigt",
+    sound_blast       = "Sprengung",
+    sound_gate        = "Tor öffnet sich",
     sound_powerup     = "Power-Up",
     sound_lifelost    = "Leben verloren",
     sound_win         = "Sieg",
@@ -174,6 +177,9 @@ ArcadiaNexus.RegisterLocale("BLOCKBREAKER", "enUS", {
     -- Sound-Labels
     sound_bounce      = "Bounce",
     sound_break       = "Block Break",
+    sound_damage      = "Block Damaged",
+    sound_blast       = "Blast",
+    sound_gate        = "Gate Opens",
     sound_powerup     = "Power-Up",
     sound_lifelost    = "Life Lost",
     sound_win         = "Victory",

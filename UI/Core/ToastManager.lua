@@ -418,9 +418,8 @@ local function PlayToast(f)
         end
         AnimateShine(f, f._shineTex, 0, 8)
 
-        if SOUNDKIT and SOUNDKIT.UI_ACHIEVEMENT_TOAST_SPARK then
-            pcall(function() C_Sound.PlaySound(SOUNDKIT.UI_ACHIEVEMENT_TOAST_SPARK) end)
-        end
+        local item = f._item
+        ArcadiaNexus.UI.Sounds.Hub:Play(item.isGold and "gold" or item.data._type == "trophy" and "trophy" or "achievement")
 
         C_Timer.After(HOLD, function()
             if f._gen ~= gen or not f._busy then return end

@@ -721,10 +721,11 @@ function R:_DropCork(tf)
     self:_PlayFx(tf,"shine",CFG.cork_fall)
     if self._winDelayed then self:_SetMood("joy") else self:_React("joy") end
     PlaceCork(tf,CFG.cork_drop); tf._cork:Show()
-    local elapsed=0
+    local elapsed,landed=0,false
     ArcadiaNexus.GameLoop.Animate(tf,function(dt)
         elapsed=elapsed+dt
         local hop=(elapsed-CFG.cork_fall)/CFG.cork_bounce
+        if hop>=0 and not landed then landed=true; ArcadiaNexus.ALS_Engine.sounds:Play("cork") end
         if hop>=1 then PlaceCork(tf,0); tf._corkFalling=nil; return false end
         if hop<0 then PlaceCork(tf,CFG.cork_drop*(1-(elapsed/CFG.cork_fall)^2))
         else PlaceCork(tf,CFG.cork_hop*4*hop*(1-hop)) end
@@ -848,8 +849,7 @@ function R:AnimatePour(srcIdx,dstIdx,color,count,onDone,before,after)
     local fromX,fromY=CenterForLip(lipX,lipY,sign*fromAngle,sign)
     local toX,toY=CenterForLip(lipX,lipY,sign*toAngle,sign)
     local elapsed,corked=0,false
-    local S=A.ALS_Settings
-    if S:Get("soundEnabled") and S:Get("soundOnPour") then PlaySoundFile("Interface\\AddOns\\ArcadiaNexus\\Games\\AlchemistsSort\\Assets\\sounds\\flow.ogg","SFX") end
+    A.ALS_Engine.sounds:Play("pour")
     self._pourLoop:Start(function(dt)
         if self._pourToken~=token then return end
         elapsed=elapsed+dt
@@ -894,6 +894,7 @@ end
 function R:CancelPour()
     self._pourToken=(self._pourToken or 0)+1
     if self._pourLoop then self._pourLoop:Stop() end
+    if self._pourTarget then ArcadiaNexus.ALS_Engine.sounds:Stop("pour",80) end
     if self._pourSource then self._pourSource:SetAlpha(1); self._pourSource=nil end
     if self._pourTarget then HideStream(self._pourTarget); self._pourTarget=nil end
     local p=self._pourProxy

@@ -6,11 +6,17 @@ local guard=A.TimerGuard.New(); E._timerGuard=guard
 local function Render(method,...)
     local R=A.HOL_Renderer; if R and R[method] then R[method](R,...) end
 end
-local function Sound(key)
-    local S=A.HOL_Settings
-    local options={flip="soundOnFlip",correct="soundOnCorrect",wrong="soundOnWrong",cashout="soundOnCashout"}
-    if S:Get("soundEnabled") and S:Get(options[key]) then PlaySound(({flip=774,correct=888,wrong=847,cashout=878})[key],"SFX") end
-end
+-- Alles aus dem gemeinsamen Satz. „Richtig“ kommt oft und ist nur ein kurzer Doppelton.
+local sounds=A.UI.Sounds.New({
+    settings=function() return A.HOL_Settings end,
+    cues={
+        flip={shared="flip",switch="soundOnFlip"}, correct={shared="notice",switch="soundOnCorrect"},
+        wrong={shared="lose",switch="soundOnWrong"}, cashout={shared="reward",switch="soundOnCashout"},
+    },
+})
+local CARD_DELAY=.25        -- s: Erst liegt die Karte, dann klingt, was sie bringt
+local soundGuard=A.TimerGuard.New()     -- wartender Klang; Verlassen, neue Runde und Auszahlen brechen ihn ab
+local function AfterCard(key) soundGuard:After(CARD_DELAY,function() sounds:Play(key) end) end
 function E:_Snapshot()
     local gs=self.gameState
     if not gs then return end
@@ -77,7 +83,7 @@ function E:StartGame(config)
     A.LocalResults:Prune(); return true
 end
 function E:SaveAndPause()
-    guard:Cancel()
+    guard:Cancel(); soundGuard:Cancel()
     if self.gameState then self:_Snapshot() end
     if self._sessionId then
         A.Lifecycle:PauseGame("HIGHERORLOWER",self._sessionId); A.Lifecycle:EndGame("HIGHERORLOWER",self._sessionId); self._sessionId=nil
@@ -100,7 +106,7 @@ function E:AdjustBet(delta)
 end
 function E:DealFirstCard()
     if not self.gameState or not A.HOL_Logic:StartRound(self.gameState) then return false end
-    self:_Refresh(); Sound("flip"); return true
+    self:_Refresh(); sounds:Play("flip"); return true
 end
 function E:Guess(guess)
     if not self.gameState or not A.HOL_Logic:QueueGuess(self.gameState,guess) then return false end
@@ -108,16 +114,17 @@ function E:Guess(guess)
 end
 function E:_ContinueReveal()
     self:_Schedule(0.3,function()
-        local outcome=A.HOL_Logic:ResolveGuess(E.gameState); Sound("flip"); E:_Refresh()
-        if E.state=="RESULT_PENDING" then E:RetryResult()
-        elseif outcome=="WIN" then Sound("correct") end
+        local outcome=A.HOL_Logic:ResolveGuess(E.gameState); sounds:Play("flip"); E:_Refresh()
+        if E.state=="RESULT_PENDING" then E:RetryResult(true)
+        elseif outcome=="WIN" then AfterCard("correct") end
     end)
 end
 function E:CashOut()
     if not self.gameState or not A.HOL_Logic:Settle(self.gameState,"CASHOUT") then return false end
     self:_Refresh(); return self:RetryResult()
 end
-function E:RetryResult()
+--- afterCard: Die Runde endet mit der eben aufgedeckten Karte, der Ergebnisklang wartet auf sie.
+function E:RetryResult(afterCard)
     local gs=self.gameState; if not gs or gs.phase~="RESULT_PENDING" then return false end
     local data={gameId="HIGHERORLOWER",difficulty=gs.difficulty,runId=gs.runId,score=0,
         result=gs.net2>0 and "WIN" or gs.net2<0 and "LOSS" or "DRAW",
@@ -129,12 +136,16 @@ function E:RetryResult()
     if not data.processed then self:_Snapshot(); Render("ShowResultPending",gs); return false end
     gs.resultPending=nil; self._lastResult=data
     gs.phase=gs.chips2<50 and "GAMEOVER" or "ROUND_RESULT"; self:_Refresh()
-    if not data.localReplay and data.result~="DRAW" then Sound(data.result=="WIN" and "cashout" or "wrong") end
+    soundGuard:Cancel()
+    if not data.localReplay and data.result~="DRAW" then
+        local key=data.result=="WIN" and "cashout" or "wrong"
+        if afterCard then AfterCard(key) else sounds:Play(key) end
+    end
     Render("ShowResult",gs); return true
 end
 function E:NewRound()
     if not self.gameState or self.state~="ROUND_RESULT" then return false end
-    A.HOL_Logic:ResetRound(self.gameState)
+    soundGuard:Cancel(); A.HOL_Logic:ResetRound(self.gameState)
     self.gameState.runId=A.LocalResults:NewRun("HIGHERORLOWER"); self._lastResult=nil
     self:_Refresh(); return true
 end

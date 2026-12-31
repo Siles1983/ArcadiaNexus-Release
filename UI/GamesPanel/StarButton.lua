@@ -12,6 +12,7 @@
 
     Abhängigkeiten:
         UI/GamesPanel/FavoritesManager.lua  (ArcadiaNexus.UI.FavMgr)
+        UI/Core/Menu.lua                    (Kontextmenü, erst beim Klick)
         UI/Core/TabsController.lua          (Tabs.SetActive(id, gameId), erst beim Klick)
 ]]
 
@@ -49,29 +50,21 @@ local function OpenFavContextMenu(anchor, gameId)
     local isFav = FM:IsFavorite(gameId)
     local GR = ArcadiaNexus.GameRegistry
     local isGame = GR and GR.Exists and GR.Exists(gameId)
-    MenuUtil.CreateContextMenu(anchor, function(owner, rootDescription)
-        if isGame then rootDescription:CreateTitle(GR.GetLabel(gameId)) end
-        if isFav then
-            rootDescription:CreateButton(L("ctx_fav_remove"), function()
-                FM:Remove(gameId)
-                FM:RebuildAll()
-            end)
-        else
-            rootDescription:CreateButton(L("ctx_fav_add"), function()
-                FM:Add(gameId)
-                FM:RebuildAll()
-            end)
+    local entries = {}
+    if isGame then entries[1] = { title = GR.GetLabel(gameId) } end
+    entries[#entries + 1] = { text = L(isFav and "ctx_fav_remove" or "ctx_fav_add"), onClick = function()
+        if isFav then FM:Remove(gameId) else FM:Add(gameId) end
+        FM:RebuildAll()
+    end }
+    for _, page in ipairs(isGame and GAME_PAGES or {}) do
+        if page.has(gameId) then
+            entries[#entries + 1] = { text = L(page.labelKey), onClick = function()
+                -- Über SetActive: Eine laufende Partie fragt wie bei jedem Reiterwechsel nach.
+                ArcadiaNexus.UI.Tabs.SetActive(page.tab, gameId)
+            end }
         end
-        if not isGame then return end
-        for _, page in ipairs(GAME_PAGES) do
-            if page.has(gameId) then
-                rootDescription:CreateButton(L(page.labelKey), function()
-                    -- Über SetActive: Eine laufende Partie fragt wie bei jedem Reiterwechsel nach.
-                    ArcadiaNexus.UI.Tabs.SetActive(page.tab, gameId)
-                end)
-            end
-        end
-    end)
+    end
+    ArcadiaNexus.UI.Menu.OpenContext(anchor, entries)
 end
 
 local function MakeStarButton(parent, gameId)

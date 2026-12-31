@@ -23,9 +23,6 @@ local function Notify()
         if not ok and GH_LogError then pcall(GH_LogError,"BackgammonMatchView",tostring(err)) end
     end
 end
-local function Sound()
-    if A.BG_Settings:Get("soundEnabled") and PlaySound then PlaySound(857) end
-end
 function E:Board() return self.match and self.match:GetPublicState() or self.public end
 function E:ResetDraft()
     Cancel(searchGuard); self._work=nil; self._busy=false
@@ -273,7 +270,6 @@ function E:ApplyLocal(kind, payload, seat)
         self:EmitResult(s, 1)
     else self:Persist() end
     if self.public~=s then return true end
-    Sound()
     Notify()
     self:ScheduleAI()
     return true
@@ -317,7 +313,7 @@ function E:Move(from, to, die)
     for _, m in ipairs(v.moves) do
         if m.from == from and m.to == to and m.die == die then
             self.draft[#self.draft + 1] = m
-            Sound(); Notify(); return true
+            Notify(); return true
         end
     end
     return false

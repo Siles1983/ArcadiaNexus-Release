@@ -5,22 +5,38 @@ ArcadiaNexus.GB_Engine={board=nil,state="IDLE",_sessionId=nil,_generation=0}
 local E=ArcadiaNexus.GB_Engine
 local GAME_ID="GOBLINBLAST"
 local _gameLoop=ArcadiaNexus.GameLoop.Create("ArcadiaNexus_GB_LoopFrame")
-local function PlayGB(event)
-    local S = ArcadiaNexus.GB_Settings
-    if not S or not S:Get("soundEnabled") then return end
-    if event == "start" then
-        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 774, "SFX")
-    elseif event == "explosion" and S:Get("soundOnExplode") then
-        PlaySound(SOUNDKIT.IG_QUEST_ABANDON or 847, "SFX")
-    elseif event == "powerup" and S:Get("soundOnPowerup") then
-        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF or 775, "SFX")
-    elseif (event == "hit" or event == "lost" or event == "shield") and S:Get("soundOnDie") then
-        PlaySound(SOUNDKIT.INTERFACE_SOUND_LOST_TARGET_UNIT or 847, "SFX")
-    elseif (event == "level_won" or event == "final_won") and S:Get("soundOnWin") then
-        PlaySound(SOUNDKIT.READY_CHECK or 8960, "SFX")
-    end
+-- Eigene Klänge aus _tools/gen_gb_sounds.py, Stufe, Sieg und Niederlage aus dem gemeinsamen Satz.
+local sounds=ArcadiaNexus.UI.Sounds.New({
+    dir="Games\\GoblinBlast\\assets\\sounds\\",
+    settings=function() return ArcadiaNexus.GB_Settings end,
+    cues={
+        start={file="gb_start",switch="soundOnStart"},
+        bomb={file="gb_bomb",switch="soundOnBomb"},
+        explosion={file={"gb_blast1","gb_blast2","gb_blast3"},switch="soundOnExplode",gap=.08},   -- Ketten klingen als ein Knall
+        powerup={file="gb_powerup",switch="soundOnPowerup"},
+        shield={file="gb_shield",switch="soundOnShield"},
+        hit={file="gb_hit",switch="soundOnDie"},
+        stage={shared="reward",switch="soundOnWin"},   -- Stufe im Endlos-Modus
+        win={shared="win",switch="soundOnWin"},
+        lost={shared="lose",switch="soundOnLose"},
+    },
+})
+E._sounds=sounds
+local TICK_SOUNDS={"explosion","powerup","shield","hit"}
+local TICK_GAP,RESULT_GAP=.15,.35     -- s Abstand, wenn mehrere Klänge in denselben Augenblick fallen
+
+--- Klänge dieses Bilds, jeder höchstens einmal: der erste sofort, weitere kurz danach.
+local function PlayTick(self)
+    local events=self._tickEvents; if not events then return end
+    self._tickEvents=nil
+    local seen={}; for _,event in ipairs(events) do seen[event.type]=true end
+    local played
+    for _,name in ipairs(TICK_SOUNDS) do if seen[name] then
+        if played then sounds:Follow(name,TICK_GAP) else played=sounds:Play(name) end
+    end end
 end
-E._PlaySound=PlayGB
+--- Ergebnis (stage, win, lost): erst die letzte Explosion, dann der Ausgang.
+function E:_PlayResult(name) PlayTick(self); sounds:Follow(name,RESULT_GAP) end
 
 local function Call(method,...)
     local R=ArcadiaNexus.GB_Renderer; if R and R[method] then R[method](R,...) end
@@ -79,7 +95,7 @@ function E:_Tick(dt)
     if self:DialogOpen() then self:_Neutralize(); return end
     if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then self:_Neutralize() end
     local b=self.board; local gen=self._generation
-    local events=ArcadiaNexus.GB_Logic:Update(b,dt)
+    local events=ArcadiaNexus.GB_Logic:Update(b,dt); self._tickEvents=events
     -- Resolve/freeze/save/book before sounds, sprites, or external callbacks.
     if b.mode=="campaign" then
         if b.state~="RUNNING" then
@@ -88,7 +104,7 @@ function E:_Tick(dt)
         end
     elseif b.state=="LEVEL_WON" then self:_HandleLevelWin() elseif b.state=="LOST" then self:_HandleGameOver() end
     if self.board~=b or self._generation~=gen or b.terminal and b.mode=="campaign" then return end
-    for _,event in ipairs(events) do if event.type~="level_won" and event.type~="lost" then PlayGB(event.type) end end
+    PlayTick(self)
     Call("OnFrame",b,events)
 end
 function E:StartGame(config,resumeSaved)
@@ -108,7 +124,7 @@ function E:StartGame(config,resumeSaved)
     self:RetryPending()
     local receipt=b.runId and ArcadiaNexus.LocalResults:GetReceipt(b.runId)
     if receipt and receipt.closed then Call("ShowInvalidSave"); return false end
-    self:_SaveProgress(); self:_StopLoop(); self:_Neutralize(); self._campaignGuard:Cancel(); self._generation=self._generation+1
+    self:_SaveProgress(); self:_StopLoop(); self:_Neutralize(); self._campaignGuard:Cancel(); sounds:Cancel(); self._generation=self._generation+1
     local previous=self._sessionId
     self._sessionId=ArcadiaNexus.Lifecycle:RestartGame(GAME_ID,self._sessionId)
     if not self._sessionId then self._sessionId=previous; return false end
@@ -121,7 +137,8 @@ function E:StartGame(config,resumeSaved)
     if self.state=="PAUSED" then ArcadiaNexus.Lifecycle:PauseGame(GAME_ID,self._sessionId); Call("ShowPause")
     elseif self.state=="LEVELWIN" then Call("ShowLevelWin",b) else self:_StartLoop() end
     if self.board~=b or self._generation~=gen then return true end
-    PlayGB("start"); ArcadiaNexus.Engine:Emit("GB_GAME_STARTED",b); return true
+    if self.state=="PLAYING" then sounds:Play("start") end
+    ArcadiaNexus.Engine:Emit("GB_GAME_STARTED",b); return true
 end
 function E:_HandleLevelWin()
     local b=self.board
@@ -133,7 +150,7 @@ function E:_HandleLevelWin()
         self.state="LEVELWIN"; self:_SaveProgress(); local gen=self._generation
         b.resultData=self:_Book("STATS",false)
         if self.board~=b or self._generation~=gen or self.state~="LEVELWIN" then return true end
-        PlayGB("level_won"); Call("ShowLevelWin",b)
+        self:_PlayResult("stage"); Call("ShowLevelWin",b)
     end
     return true
 end
@@ -145,7 +162,7 @@ function E:ContinueToNextLevel(expected)
     local nextBoard=L:NewBoard({difficulty=b.difficulty,level=b.level+1,score=b.score,lives=b.lives,radius=b.player.radius,
         bombsMax=b.player.bombsMax,time=b.time,stats=L:Copy(b.stats),runId=b.runId,clearedLevel=b.clearedLevel,
         stagesCleared=b.stagesCleared,levelPerformances=L:Copy(b.levelPerformances),nextEnemyId=b.nextEnemyId,nextBombId=b.nextBombId})
-    self:_Neutralize(); self.board=nextBoard; self.state="PLAYING"; self._generation=self._generation+1
+    self:_Neutralize(); sounds:Cancel(); self.board=nextBoard; self.state="PLAYING"; self._generation=self._generation+1
     self:_SaveProgress(); local gen=self._generation; Call("OnLevelAdvanced",nextBoard)
     if self.board==nextBoard and self._generation==gen and self.state=="PLAYING" then self:_StartLoop() end
     return true
@@ -157,7 +174,7 @@ function E:_Finish(result)
     if self._sessionId then ArcadiaNexus.Lifecycle:EndGame(GAME_ID,self._sessionId); self._sessionId=nil end
     local gen=self._generation; b.resultData=self:_Book(result,true,slot)
     if self.board~=b or self._generation~=gen then return end
-    PlayGB(result=="WIN" and "final_won" or "lost")
+    self:_PlayResult(result=="WIN" and "win" or "lost")
     Call(result=="WIN" and "ShowFinalWin" or "OnGameLost",b,b.resultData.newHighscore==true)
 end
 function E:_HandleGameOver()
@@ -189,7 +206,7 @@ function E:HandleKeyDown(key,token)
     if self.state=="BRIEFING" then if key=="SPACE" then self:EndBriefing() end return end
     if self.state~="PLAYING" then self._blocked[token]=true; return end
     local L=ArcadiaNexus.GB_Logic
-    if keys[key] then L:PressDir(self.board,keys[key]) elseif key=="SPACE" then L:PlaceBomb(self.board)
+    if keys[key] then L:PressDir(self.board,keys[key]) elseif key=="SPACE" then if L:PlaceBomb(self.board) then sounds:Play("bomb") end
     elseif key=="E" and self:IsCampaign() then L:Detonate(self.board) end
 end
 function E:HandleKeyUp(key,token)
@@ -200,7 +217,7 @@ function E:HandleKeyUp(key,token)
     ArcadiaNexus.GB_Logic:ReleaseDir(self.board,keys[key])
 end
 function E:SaveAndPause()
-    self._campaignGuard:Cancel()
+    self._campaignGuard:Cancel(); sounds:Cancel()
     self:_SaveProgress(); self:_StopLoop(); self:_Neutralize()
     if self._sessionId then ArcadiaNexus.Lifecycle:PauseGame(GAME_ID,self._sessionId); ArcadiaNexus.Lifecycle:EndGame(GAME_ID,self._sessionId); self._sessionId=nil end
     self.state="IDLE"; self.board=nil; self._generation=self._generation+1

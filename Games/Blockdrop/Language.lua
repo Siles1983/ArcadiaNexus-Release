@@ -58,12 +58,14 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "deDE", {
     hint_blocks     = "|cffaaaaaaJede Form hat ihre eigene Fracht oder Farbe.|r",
 
     -- Settings-Panel: Sounds
+    sound_enabled     = "Sounds aktiviert",
     snd_move          = "Block bewegen",
     snd_rotate        = "Block rotieren",
     snd_land          = "Block aufsetzen",
     snd_line          = "Reihe gelöscht",
     snd_blockdrop     = "BlockDrop! (4 Reihen)",
     snd_levelup       = "Level Up",
+    snd_gameover      = "Spiel vorbei",
 
     -- Settings-Panel: Spielanleitung
     guide_controls  = "|cffffff00Steuerung:|r",
@@ -139,12 +141,14 @@ ArcadiaNexus.RegisterLocale("BLOCKDROP", "enUS", {
     hint_blocks     = "|cffaaaaaaEvery shape has its own cargo or color.|r",
 
     -- Settings-Panel: Sounds
+    sound_enabled     = "Sounds enabled",
     snd_move          = "Move block",
     snd_rotate        = "Rotate block",
     snd_land          = "Land block",
     snd_line          = "Line cleared",
     snd_blockdrop     = "BlockDrop! (4 lines)",
     snd_levelup       = "Level Up",
+    snd_gameover      = "Game over",
 
     -- Guide
     guide_controls  = "|cffffff00Controls:|r",

@@ -10,49 +10,52 @@ local PATH='Interface\\AddOns\\ArcadiaNexus\\Games\\Hangman\\assets\\nether_boun
 -- Offsets: CENTER -> CENTER, relative to the respective parent.
 local CFG={
  bg_alpha=1,
- bg_h=520,
+ bg_h=498,
  bg_ofs_x=0,
  bg_ofs_y=0,
- bg_w=700,
+ bg_w=600,
  border_alpha=1,
- border_h=550,
+ border_h=514,
  border_ofs_x=0,
- border_ofs_y=7,
- border_w=800,
- category_text_h=32,
- category_text_ofs_x=0,
- category_text_ofs_y=110,
- category_text_w=454,
- errors_h=20,
- errors_ofs_x=0,
- errors_ofs_y=-130,
- errors_w=220,
+ border_ofs_y=0,
+ border_w=620,
+ category_text_h=18,
+ category_text_ofs_x=140,
+ category_text_ofs_y=236,
+ category_text_w=140,
+ difficulty_text_h=18,
+ difficulty_text_ofs_x=-140,
+ difficulty_text_ofs_y=236,
+ difficulty_text_w=140,
+ errors_h=40,
+ errors_label_h=16,
+ errors_label_ofs_x=190,
+ errors_label_ofs_y=17,
+ errors_label_w=130,
+ errors_ofs_x=190,
+ errors_ofs_y=-14,
+ errors_w=130,
  feedback_text_h=24,
  feedback_text_ofs_x=0,
- feedback_text_ofs_y=-204,
+ feedback_text_ofs_y=-180,
  feedback_text_w=470,
- field_h=550,
+ field_h=498,
  field_ofs_x=0,
- field_ofs_y=10,
- field_w=750,
- hint_text_h=30.3,
+ field_ofs_y=0,
+ field_w=600,
+ hint_text_h=30,
  hint_text_ofs_x=0,
- hint_text_ofs_y=5,
- hint_text_w=454,
- hints_alpha=1,
- hints_h=129.3,
- hints_ofs_x=0,
- hints_ofs_y=125,
- hints_w=476,
+ hint_text_ofs_y=125,
+ hint_text_w=460,
  keyboard_alpha=1,
- keyboard_col_step=31,
- keyboard_h=85,
- keyboard_key_h=27,
- keyboard_key_w=28,
+ keyboard_col_step=34,
+ keyboard_h=91,
+ keyboard_key_h=29,
+ keyboard_key_w=32,
  keyboard_ofs_x=0,
- keyboard_ofs_y=-183,
- keyboard_row_step=29,
- keyboard_w=307,
+ keyboard_ofs_y=-159,
+ keyboard_row_step=31,
+ keyboard_w=338,
  logo_alpha=1,
  logo_h=280,
  logo_ofs_x=0,
@@ -71,7 +74,7 @@ local CFG={
  portal_image_ofs_y=5,
  portal_image_w=188,
  portal_ofs_x=0,
- portal_ofs_y=-23.46,
+ portal_ofs_y=0,
  portal_seal_h=132,
  portal_seal_ofs_x=0,
  portal_seal_ofs_y=5,
@@ -81,33 +84,27 @@ local CFG={
  rune_radius=92,
  rune_size=25,
  solution_alpha=1,
- solution_col_step=18,
- solution_h=84,
- solution_letter_h=26,
- solution_letter_w=17,
+ solution_col_step=20,
+ solution_h=110,
+ solution_letter_h=25,
+ solution_letter_w=19,
  solution_ofs_x=0,
- solution_ofs_y=200,
- solution_row_step=30,
- solution_text_h=84,
+ solution_ofs_y=172,
+ solution_row_step=28,
+ solution_text_h=60,
  solution_text_ofs_x=0,
- solution_text_ofs_y=-15,
+ solution_text_ofs_y=4,
  solution_text_w=476,
  solution_w=476,
- wrong_text_h=28,
- wrong_text_ofs_x=0,
- wrong_text_ofs_y=-20,
- wrong_text_w=454,
+ wrong_label_h=16,
+ wrong_label_ofs_x=-190,
+ wrong_label_ofs_y=17,
+ wrong_label_w=130,
+ wrong_text_h=40,
+ wrong_text_ofs_x=-190,
+ wrong_text_ofs_y=-14,
+ wrong_text_w=130,
 }
--- Text defaults inherit the current, manually tuned HUD geometry. Exports include
--- these keys; explicit values in CFG take precedence on subsequent reloads.
-local textDefaults={
- solution_text_w=CFG.solution_w,solution_text_h=CFG.solution_h,solution_text_ofs_x=0,solution_text_ofs_y=0,
- category_text_w=CFG.hints_w-22,category_text_h=32,category_text_ofs_x=0,category_text_ofs_y=CFG.hints_h/2-26,
- hint_text_w=CFG.hints_w-22,hint_text_h=math.max(1,CFG.hints_h-99),hint_text_ofs_x=0,hint_text_ofs_y=5,
- wrong_text_w=CFG.hints_w-22,wrong_text_h=28,wrong_text_ofs_x=0,wrong_text_ofs_y=-CFG.hints_h/2+26,
- feedback_text_w=470,feedback_text_h=24,feedback_text_ofs_x=0,feedback_text_ofs_y=-204,
-}
-for k,v in pairs(textDefaults) do if CFG[k]==nil then CFG[k]=v end end
 R.CFG=CFG
 local function Texture(parent,path,w,h,x,y,layer)
  local t=parent:CreateTexture(nil,layer or 'BACKGROUND'); t:SetTexture(PATH..path); t:SetSize(w,h); t:SetPoint('CENTER',parent,'CENTER',x or 0,y or 0); return t
@@ -155,13 +152,13 @@ function R:Init()
   f.tex=f:CreateTexture(nil,'OVERLAY'); f.tex:SetAllPoints(f)
   f.marker=Label(f,'',CFG.rune_size,14,0,-CFG.rune_size*.64,'GameFontNormalSmall'); self._runes[i]=f
  end
- self._errorText=Label(play,'',CFG.errors_w,CFG.errors_h,CFG.errors_ofs_x,CFG.errors_ofs_y,'GameFontNormalSmall')
- local hints=CreateFrame('Frame',nil,play); self._hints=hints
- hints:SetSize(CFG.hints_w,CFG.hints_h); hints:SetPoint('CENTER',play,'CENTER',CFG.hints_ofs_x,CFG.hints_ofs_y); hints:SetAlpha(CFG.hints_alpha)
- self._hintsBG=Texture(hints,'hud_a_v1',CFG.hints_w,CFG.hints_h,0,0)
- self._category=Label(hints,'',CFG.category_text_w,CFG.category_text_h,CFG.category_text_ofs_x,CFG.category_text_ofs_y,'GameFontNormalSmall')
- self._hint=Label(hints,'',CFG.hint_text_w,CFG.hint_text_h,CFG.hint_text_ofs_x,CFG.hint_text_ofs_y,'GameFontNormal'); self._hint:SetJustifyV('TOP')
- self._status=Label(hints,'',CFG.wrong_text_w,CFG.wrong_text_h,CFG.wrong_text_ofs_x,CFG.wrong_text_ofs_y,'GameFontNormalSmall')
+ -- Kopfzeile links und rechts vom Stein, Hinweis unter der Tafel, Fehler neben dem Portal.
+ local function PlayText(prefix,font) return Label(play,'',CFG[prefix..'_w'],CFG[prefix..'_h'],CFG[prefix..'_ofs_x'],CFG[prefix..'_ofs_y'],font) end
+ self._difficulty=PlayText('difficulty_text','GameFontNormal'); self._category=PlayText('category_text','GameFontNormal')
+ self._hint=PlayText('hint_text','GameFontNormal')
+ self._wrongLabel=PlayText('wrong_label','GameFontNormal'); self._errorLabel=PlayText('errors_label','GameFontNormal')
+ self._status=PlayText('wrong_text','GameFontNormalLarge'); self._errorText=PlayText('errors','GameFontNormalLarge')
+ for _,f in ipairs({self._status,self._errorText}) do f:SetJustifyV('TOP'); f:SetTextColor(1,.47,.47) end
  self._keyboard=CreateFrame('Frame',nil,play); self._keyboard:SetSize(CFG.keyboard_w,CFG.keyboard_h)
  self._keyboard:SetPoint('CENTER',play,'CENTER',CFG.keyboard_ofs_x,CFG.keyboard_ofs_y); self._keyboard:SetAlpha(CFG.keyboard_alpha)
  self._keys={}
@@ -243,11 +240,9 @@ function R:ApplyLayout(board)
  for _,p in ipairs({'bg','border','logo'}) do place(self['_'..p],self._fieldFrame,p) end
  place(self._solution,self._play,'solution'); self._solutionBG:SetSize(CFG.solution_w,CFG.solution_h)
  place(self._solutionText,self._solution,'solution_text')
- place(self._hints,self._play,'hints'); self._hintsBG:SetSize(CFG.hints_w,CFG.hints_h)
  place(self._keyboard,self._play,'keyboard'); place(self._portalHolder,self._play,'portal')
  place(self._portal,self._portalHolder,'portal_image'); place(self._seal,self._portalHolder,'portal_seal')
  place(self._pet.holder,self._portalHolder,'modelscene'); self._pet:Fit()
- place(self._errorText,self._play,'errors')
  for _,f in ipairs(self._letters) do
   f:SetSize(CFG.solution_letter_w,CFG.solution_letter_h); f.text:SetSize(CFG.solution_letter_w,CFG.solution_letter_h-3)
   f.line:SetWidth(CFG.solution_letter_w-2)
@@ -257,8 +252,9 @@ function R:ApplyLayout(board)
   f.marker:SetSize(CFG.rune_size,14); f.marker:SetPoint('CENTER',f,'CENTER',0,-CFG.rune_size*.64)
  end
  for _,btn in pairs(self._keys) do btn:SetSize(CFG.keyboard_key_w,CFG.keyboard_key_h) end
- place(self._category,self._hints,'category_text'); place(self._hint,self._hints,'hint_text')
- place(self._status,self._hints,'wrong_text'); place(self._feedback,self._fieldFrame,'feedback_text')
+ place(self._difficulty,self._play,'difficulty_text'); place(self._category,self._play,'category_text'); place(self._hint,self._play,'hint_text')
+ place(self._wrongLabel,self._play,'wrong_label'); place(self._status,self._play,'wrong_text')
+ place(self._errorLabel,self._play,'errors_label'); place(self._errorText,self._play,'errors'); place(self._feedback,self._fieldFrame,'feedback_text')
  self:_LayoutKeyboard()
  if board then self:RenderBoard(board) end
 end
@@ -288,7 +284,7 @@ function R:LetterLayout(word)
   end
  end
  local counts={}; for _,p in ipairs(out) do counts[p.row]=math.max(counts[p.row] or 0,p.col+1) end
- for _,p in ipairs(out) do p.x=(p.col-(counts[p.row]-1)/2)*CFG.solution_col_step; p.y=CFG.solution_text_h/2-21-p.row*CFG.solution_row_step end
+ for _,p in ipairs(out) do p.x=(p.col-(counts[p.row]-1)/2)*CFG.solution_col_step; p.y=(row/2-p.row)*CFG.solution_row_step end
  return out,row+1
 end
 function R:RenderBoard(board)
@@ -320,11 +316,13 @@ function R:RenderBoard(board)
    f.tex:SetAlpha(on and 1 or .5); f.marker:SetText(on and '×' or '')
   else f:Hide() end
  end
- self._errorText:SetText(string.format(T().errors_plain,board.errors,board.maxErrors))
- self._category:SetText((T()['diff_'..board.difficulty] or board.difficulty)..' · '..board.category)
- self._hint:SetText(T().hint_plain..'\n'..board.hint)
- local wrong=A.HGM_Logic:GetWrongLetters(board)
- self._status:SetText(board.won and T().sealed or board.lost and T().opened or T().wrong_plain..table.concat(wrong,' '))
+ self._difficulty:SetText(T()['diff_'..board.difficulty] or board.difficulty); self._category:SetText(board.category)
+ -- Nach dem Ende steht der Ausgang an der Stelle des Hinweises.
+ self._hint:SetText(board.won and T().sealed or board.lost and T().opened or board.hint)
+ self._errorLabel:SetText(T().errors_label); self._errorText:SetText(board.errors..' / '..board.maxErrors)
+ local wrong=A.HGM_Logic:GetWrongLetters(board); local lines={}
+ for i=1,#wrong,4 do lines[#lines+1]=table.concat(wrong,' ',i,math.min(i+3,#wrong)) end
+ self._wrongLabel:SetText(T().wrong_label); self._status:SetText(table.concat(lines,'\n'))
  for letter,btn in pairs(self._keys) do
   local used=board.guessed[letter]; local found=board.word:find(letter,1,true)
   btn:SetLabel(used and ('|cff'..(found and '88ee66' or 'ff7777')..letter..'|r') or letter)

@@ -2,60 +2,44 @@
     ArcadiaNexus – Bubble Shooter
     Games/BubbleShooter/Sound.lua
 
-    Kit-IDs. Schnelle Events (Schuss/Bounce) stoppen die laufende Instanz,
-    sonst unterdrückt PlaySound denselben Kit bis er ausgelaufen ist.
+    Klänge von Arcane Barrage über die zentrale Klangstelle. Eigene Dateien aus _tools/gen_bs_sounds.py, Sieg und
+    Niederlage aus dem gemeinsamen Satz. Schuss und Abprallen kommen ständig: leise und mit Mindestabstand.
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
 ArcadiaNexus.BS_Sound = {}
 local Sound = ArcadiaNexus.BS_Sound
 
-local EVENTS = {
-    start      = { key = "soundOnShoot",      id = 774  },
-    shoot      = { key = "soundOnShoot",      id = 567,  restart = true },
-    bounce     = { key = "soundOnShoot",      id = 1202, restart = true },
-    pop        = { key = "soundOnPop",        id = 1489 },
-    drop       = { key = "soundOnDrop",       id = 8959 },
-    power      = { key = "soundOnPower",      id = 888  },
-    overcharge = { key = "soundOnOvercharge", id = 8960 },
-    win        = { key = "soundOnWin",        id = 8959 },
-    lose       = { key = "soundOnLose",       id = 847  },
-}
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\BubbleShooter\\assets\\sounds\\",
+    settings = function() return ArcadiaNexus.BS_Settings end,
+    cues = {
+        start      = { file = "bs_start",      switch = "soundOnStart" },
+        shoot      = { file = "bs_shot",       switch = "soundOnShoot",  gap = 0.1 },
+        bounce     = { file = "bs_bounce",     switch = "soundOnBounce", gap = 0.08 },
+        pop        = { file = { "bs_pop1", "bs_pop2", "bs_pop3" }, switch = "soundOnPop" },      -- wenige, mehr, viele Kugeln
+        drop       = { file = "bs_drop",       switch = "soundOnDrop" },
+        power      = { file = "bs_power",      switch = "soundOnPower" },
+        overcharge = { file = "bs_overcharge", switch = "soundOnOvercharge" },
+        win        = { shared = "win",         switch = "soundOnWin" },
+        lose       = { shared = "lose",        switch = "soundOnLose" },
+    },
+})
+local STEP_GAP, RESULT_GAP = 0.18, 0.35      -- s zwischen zwei Klängen eines Schusses, vor Sieg und Niederlage
 
-local handles = {}
+function Sound.Play(event) sounds:Play(event) end
 
-local function StopHandle(handle)
-    if not handle then return end
-    if StopSound then
-        pcall(StopSound, handle)
-    end
-end
+--- Folgen eines Schusses nacheinander: Platzen, Absturz, Macht, Overcharge.
+function Sound.Step(event, nth) sounds:Follow(event, STEP_GAP, nth) end
 
+function Sound.Pop(count) Sound.Step("pop", count >= 8 and 3 or count >= 5 and 2 or 1) end
+
+function Sound.Result(event) sounds:Follow(event, RESULT_GAP) end
+
+function Sound.Cancel() sounds:Cancel() end
+
+--- Verlassen und Karte: Wartendes verwerfen und Laufendes beenden (PLAN_AUDIT_2026-11-22, G-21).
 function Sound.Stop()
-    for event, handle in pairs(handles) do
-        StopHandle(handle)
-        handles[event] = nil
-    end
-end
-
-function Sound.Play(event)
-    local spec = EVENTS[event]
-    if not spec then return end
-    local S = ArcadiaNexus.BS_Settings
-    if not S or not S:Get("soundEnabled") then return end
-    if spec.key and S:Get(spec.key) == false then return end
-    if spec.restart then
-        StopHandle(handles[event])
-        handles[event] = nil
-    end
-    -- 3. Arg forceNoDuplicates=false: gleicher Kit darf neu starten.
-    local ok, a, b = pcall(PlaySound, spec.id, "SFX", false)
-    if not ok then
-        PlaySound(spec.id, "SFX")
-        return
-    end
-    local handle = (type(b) == "number" and b) or (type(a) == "number" and a)
-    if handle then
-        handles[event] = handle
-    end
+    sounds:Cancel()
+    for event in pairs(sounds.cues) do sounds:Stop(event) end
 end

@@ -10,6 +10,15 @@ local function UI(name,...)
  local R=A.NON_Renderer; if not R or not R[name] then return end
  local ok,err=pcall(R[name],R,...); if not ok and GH_LogError then GH_LogError('Nonogram '..name..': '..tostring(err)) end
 end
+-- Eigener Klang aus _tools/gen_non_sounds.py, der Rest aus dem gemeinsamen Satz. Füllen und Markieren kommen oft kurz
+-- hintereinander, darum mit Mindestabstand. Der letzte Stein bleibt still, zu hören ist nur das Ergebnis.
+local sounds=A.UI.Sounds.New({
+ dir='Games\\Nonogram\\assets\\sounds\\', settings=S,
+ cues={
+  fill={file='non_fill',switch='soundOnFill',gap=0.06}, mark={shared='click',switch='soundOnMark',gap=0.06},
+  error={shared='invalid',switch='soundOnError'}, win={shared='win',switch='soundOnWin'}, lose={shared='lose',switch='soundOnLose'},
+ },
+})
 function E:IsConfigLocked() return self.state~='IDLE' and self.state~='SLOT_MENU' end
 function E:_Clock()
  if self._clockStart and self._gameState then self._gameState.elapsedMs=self._elapsedBase+math.max(0,math.floor((GetTime()-self._clockStart)*1000+.5)) end
@@ -93,11 +102,6 @@ function E:StartGame(config,legacyMode)
  if action~='continue' then S():RecordStart() end
  self.state='PLAYING'; self:_StartTimer(); self:_Save(); UI('HideSlotMenu'); UI('ShowPlaying',gs); return true
 end
-function E:PlaySound(key)
- local setting={fill='soundOnFill',mark='soundOnMark',error='soundOnError',win='soundOnWin',lose='soundOnLose'}
- if not S():Get('soundEnabled') or not S():Get(setting[key]) then return end
- if C_Sound and C_Sound.PlaySound then C_Sound.PlaySound(({fill=850,mark=850,error=846,win=888,lose=842})[key],'Master') end
-end
 function E:HandleClick(r,c,action)
  if self.state~='PLAYING' and self.state~='TUTORIAL' or self.state=='PLAYING' and self:DialogOpen() then return false end local gs=self._gameState
  if action=='PRIMARY' then action=gs.inputMode=='fill' and 'FILL' or 'MARK' end
@@ -106,7 +110,7 @@ function E:HandleClick(r,c,action)
  if result=='gameover' then self:_GameOver('errors'); return true end
  if L():CheckWin(gs) then self:_Win(); return true end
  if self.state=='PLAYING' then self:_Save() end
- self:PlaySound(result=='error' and 'error' or action=='MARK' and 'mark' or 'fill'); UI('UpdateBoard',gs); UI('UpdateHUD',gs); UI('UpdateCursor',gs); return true
+ sounds:Play(result=='error' and 'error' or action=='MARK' and 'mark' or 'fill'); UI('UpdateBoard',gs); UI('UpdateHUD',gs); UI('UpdateCursor',gs); return true
 end
 function E:MoveCursor(dr,dc)
  if self.state~='PLAYING' and self.state~='TUTORIAL' then return false end
@@ -138,7 +142,7 @@ function E:RetryResult()
  local ok=pcall(A.Engine.Emit,A.Engine,'GAME_RESULT',d)
  if not ok or not d.processed then self.state='RESULT_PENDING'; UI('ShowPending',d); return false end
  self.state=d.result=='WIN' and 'WIN' or 'GAMEOVER'; self._gameState.finalScore=d.score; self._gameState.won=d.result=='WIN'
- self:PlaySound(d.result=='WIN' and 'win' or 'lose'); UI('UpdateBoard',self._gameState); UI('ShowResult',d); return true
+ sounds:Play(d.result=='WIN' and 'win' or 'lose'); UI('UpdateBoard',self._gameState); UI('ShowResult',d); return true
 end
 function E:RetryPuzzle(nextPuzzle)
  if self.state~='WIN' and self.state~='GAMEOVER' or not self._result or not self._result.processed then return false end

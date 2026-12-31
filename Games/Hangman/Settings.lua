@@ -2,7 +2,8 @@
 local ArcadiaNexus = _G.ArcadiaNexus
 local A=ArcadiaNexus
 local S={}; A.HGM_Settings=S
-local defaults={category='all',difficulty='normal',soundEnabled=true,petChoice='random',reducedMotion=false,wins=0,losses=0}
+local defaults={category='all',difficulty='normal',soundEnabled=true,petChoice='random',reducedMotion=false,wins=0,losses=0,
+ soundOnStart=true,soundOnHit=true,soundOnError=true,soundOnWin=true,soundOnLose=true}
 local aliases={alle='all',characters='chars',charaktere='chars',orte='places',waffen='weapons',instances='raids',instanzen='raids',schlachtzuege='raids',klassen='classes',voelker='races',peoples='races',bosse='bosses',fraktionen='factions',kreaturen='creatures',berufe='professions',['völker']='races',['schlachtzüge']='raids'}
 local function L() return A.HGM_Logic end
 -- Feste Schlüsselliste als Upvalue: Data() läuft in jedem Frame der Portal-Animation (PLAN_AUDIT_2026-11-22, G-09).
@@ -48,6 +49,7 @@ function S:Set(key,value)
 end
 function S:Reset()
  local db=Data(); db.soundEnabled=true; db.petChoice='random'; db.reducedMotion=false
+ for key in pairs(defaults) do if key:find('^soundOn') then db[key]=nil end end
 end
 function S:GetStats() local _,st=Data(); return st end
 function S:GetHistory(locale)

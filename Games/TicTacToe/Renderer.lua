@@ -105,10 +105,7 @@ local CFG = {
     dd_w         = 110,
     btn_w        = 144,
     btn_h        = 32,
-    sound_win    = 888,
-    sound_draw   = 8959,
-    sound_loss   = 847,
-    sound_place  = 856,
+    mp_result_delay = 0.35,      -- s: Im Mehrspieler kommt das Ergebnis mit dem letzten Stein, sein Klang erst danach
     ghost_alpha  = 0.38,
     tint_last    = { 1, 0.75, 0.25, 0.80 },
     tint_win     = { 1, 0.82, 0.35, 1 },
@@ -125,14 +122,18 @@ local FOE = { easy = "ttt_foe_kobold", normal = "ttt_foe_goblin", hard = "ttt_fo
 -- SOUNDS
 -- ============================================================
 
-local function PlayGameSound(result)
-    local S = ArcadiaNexus.TicTacToeSettings
-    if not S or not S:Get("soundEnabled") then return end
-    if result == "PLACE" and S:Get("soundOnPlace") then PlaySound(CFG.sound_place, "SFX") end
-    if result == "WIN"  and S:Get("soundOnWin")  then PlaySound(CFG.sound_win,  "SFX") end
-    if result == "DRAW" and S:Get("soundOnDraw") then PlaySound(CFG.sound_draw, "SFX") end
-    if result == "LOSS" and S:Get("soundOnLoss") then PlaySound(CFG.sound_loss, "SFX") end
-end
+-- Alles aus dem gemeinsamen Satz; Namen wie die Ergebnisse der Partie.
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    settings = function() return ArcadiaNexus.TicTacToeSettings end,
+    cues = {
+        PLACE = { shared = "place", switch = "soundOnPlace" },
+        WIN   = { shared = "win",   switch = "soundOnWin" },
+        DRAW  = { shared = "draw",  switch = "soundOnDraw" },
+        LOSS  = { shared = "lose",  switch = "soundOnLoss" },
+    },
+})
+-- Wartender Ergebnisklang; Verlassen, Lobby und neue Partie brechen ihn ab.
+local soundGuard = ArcadiaNexus.TimerGuard.New()
 
 -- ============================================================
 -- STATE
@@ -301,6 +302,7 @@ function R:_CreateMainFrame()
         if ArcadiaNexus.MatchShell and ArcadiaNexus.MatchShell._reparenting then
             return
         end
+        soundGuard:Cancel()
         ArcadiaNexus.GameSession:HandleRendererHide("TICTACTOE", ArcadiaNexus.TTT_Engine, function(E)
             if E.mode ~= "hotseat" and (E.state == "PLAYING" or E.state == "LOBBY" or E.state == "FINISHED") then
                 E:HideView()
@@ -769,6 +771,7 @@ end
 -- IDLE STATE
 -- ============================================================
 function R:EnterIdleState()
+    soundGuard:Cancel()
     self.state = "IDLE"
     self:RefreshConfiguration()
     ArcadiaNexus.UI.HideChoicePopup(self._fieldFrame)
@@ -807,6 +810,7 @@ function R:Render()
         self._startBtn:Show()
     end
     if v.state == "LOBBY" then
+        soundGuard:Cancel()
         self.state = "LOBBY"
         self:_ClearBoardCells()
         self:ClearWinningLine()
@@ -840,6 +844,7 @@ end
 -- EVENT-HANDLER: Spiel gestartet
 -- ============================================================
 function R:OnGameStarted(board)
+    soundGuard:Cancel()
     self:RefreshConfiguration()
     ArcadiaNexus.UI.HideResultDialog(self._fieldFrame)
     self._side:Show()
@@ -938,7 +943,7 @@ function R:UpdateBoard()
     if lastKey and lastKey ~= self._seenMoveKey then
         self._seenMoveKey = lastKey
         popCell = lastKey
-        PlayGameSound("PLACE")
+        sounds:Play("PLACE")
     end
 
     local winSet = {}
@@ -1114,7 +1119,11 @@ function R:ShowGameOver(result)
         buttons = buttons,
     })
     local soundKey=mp and E.match or E._runId
-    if self._resultSoundKey~=soundKey then self._resultSoundKey=soundKey; PlayGameSound(result) end
+    if self._resultSoundKey~=soundKey then
+        self._resultSoundKey=soundKey
+        -- Gegen die KI wartet schon der Dialog (RESULT_DELAY der Engine).
+        if mp then soundGuard:After(CFG.mp_result_delay,function() sounds:Play(result) end) else sounds:Play(result) end
+    end
 end
 
 -- ============================================================

@@ -16,7 +16,7 @@
       ArcadiaNexus.UI.GetCheckboxValue(checkbox)
       ArcadiaNexus.UI.BindCheckboxToDB(checkbox, settings, key)
       ArcadiaNexus.UI.CreateSimpleDropdown(parent, x, y, w, label, options, getCurrent, onChange, tooltip)
-      – Modern: DropdownButton / WowStyle1DropdownTemplate
+      – Knopf und Liste aus UI/Core/Menu.lua (Aussehen des WoW-Clients)
       – options[].tooltip und 9. Argument tooltip (String oder {title, text})
 
     Alle SettingsPanels sollen diese Funktionen nutzen statt
@@ -359,7 +359,7 @@ function UI.BindCheckboxToDB(checkbox, settings, key, onChanged)
 end
 
 -- ============================================================
--- CreateSimpleDropdown (Modern — DropdownButton / WowStyle1DropdownTemplate)
+-- CreateSimpleDropdown (Knopf und Liste: UI/Core/Menu.lua)
 -- ============================================================
 -- Erstellt ein Dropdown im modernen Midnight-Stil.
 -- Externe API bleibt identisch zu allen Aufrufstellen.
@@ -370,7 +370,7 @@ end
 -- tooltip:    optional, String oder { title = "...", text = "..." }
 --             Hover auf dem geschlossenen Dropdown. Eintraege nutzen opt.tooltip.
 --
--- Rückgabe: DropdownButton frame
+-- Rückgabe: Button frame
 --   :SetEnabled(bool)  — aktiviert/deaktiviert das Dropdown
 --   :SetText(str)      — überschreibt den angezeigten Text
 
@@ -424,41 +424,43 @@ function UI.CreateSimpleDropdown(parent, x, y, w, label, options, getCurrent, on
         lbl:SetTextColor(DEFAULT_LABEL_R, DEFAULT_LABEL_G, DEFAULT_LABEL_B)
     end
 
-    local dd = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+    local dd = UI.Menu.CreateDropdownButton(parent)
     local labelGap = (label and label ~= "") and 14 or 0
     dd:SetPoint("TOPLEFT", parent, "TOPLEFT", x, -(y + labelGap))
     dd:SetWidth(w)
 
-    dd:SetupMenu(function(owner, root)
-        for _, opt in ipairs(options) do
-            local optKey = opt.key
-            local optLabel = opt.label
-            local item = root:CreateRadio(optLabel,
-                function() return getCurrent() == optKey end,
-                function()
-                    if dd.IsEnabled and not dd:IsEnabled() then return end
-                    onChange(optKey)
-                    dd:SetText(optLabel)
-                end
-            )
-            local tip = opt.tooltip
-            if item and item.SetTooltip and tip and tip ~= "" then
-                item:SetTooltip(function(tt)
-                    FillMenuTooltip(tt, optLabel, tip)
-                end)
-            end
-        end
-    end)
-
-    local function RefreshDisplay()
+    --- Text der aktuellen Option anzeigen. Rückgabe: false, wenn getCurrent() auf keine passt.
+    local function ShowCurrent()
         local cur = getCurrent()
         for _, opt in ipairs(options) do
             if opt.key == cur then
                 dd:SetText(opt.label)
-                return
+                return true
             end
         end
-        dd:SetText("")
+        return false
+    end
+
+    -- Erst beim Öffnen gelesen: Aufrufer ändern options zur Laufzeit.
+    function dd.GetEntries()
+        local entries, cur = {}, getCurrent()
+        for i, opt in ipairs(options) do
+            local optKey, optLabel, tip = opt.key, opt.label, opt.tooltip
+            entries[i] = { text = optLabel, radio = true, checked = optKey == cur, onClick = function()
+                if not dd:IsEnabled() then return end
+                dd:SetText(optLabel)
+                onChange(optKey)
+                ShowCurrent()
+            end }
+            if tip and tip ~= "" then
+                entries[i].tooltip = function(tt) FillMenuTooltip(tt, optLabel, tip) end
+            end
+        end
+        return entries
+    end
+
+    local function RefreshDisplay()
+        if not ShowCurrent() then dd:SetText("") end
     end
     RefreshDisplay()
     dd.RefreshDisplay = RefreshDisplay

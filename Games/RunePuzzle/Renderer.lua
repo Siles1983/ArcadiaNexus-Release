@@ -595,7 +595,7 @@ function R:PickUp(slot, mode)
     if prev and prev.slot ~= slot then self:DrawSlot(prev.slot, self:_SlotId(prev.slot), self:_Playable(prev.slot)) end
     self:DrawSlot(slot, self:_SlotId(slot), self:_Playable(slot))
     self:UpdateSlotSelection()
-    Engine():PlayCue("Select")
+    Engine():PlayCue("select")
     local id = self:_SlotId(slot)
     local b = self._slots[slot]
     if not Fx().reduced then
@@ -717,7 +717,7 @@ function R:DropHeld()
         return Engine():HandlePlace(slot, row, col)
     end
     if onBoard or h.mode == "pad" then
-        Engine():PlayCue("Invalid")
+        Engine():PlayCue("invalid")
         self:_FlashInvalid(h)
     end
     if h.mode ~= "pad" then self:CancelHeld() end

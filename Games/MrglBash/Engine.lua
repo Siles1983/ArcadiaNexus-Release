@@ -22,18 +22,12 @@ local function R() return ArcadiaNexus.MBH_Renderer end
 local function S() return ArcadiaNexus.MBH_Settings end
 local function Logic() return ArcadiaNexus.MBH_Logic end
 
--- Treffer-Sound je Murloc-Art: { Schalter, Eintrag in CFG.sounds }; alle übrigen Arten klingen wie „hit“.
-local HIT_SOUND = {
-    timer  = { "soundOnTimer", "timer" },
-    bomb   = { "soundOnBomb", "bomb" },
-    cookie = { "soundOnSpecial", "special" },
-    finley = { "soundOnSpecial", "special" },
-}
-local HIT_DEFAULT = { "soundOnHit", "hit" }
+-- Treffer-Sound je Murloc-Art (Name in Settings.lua oder CFG.sounds); alle übrigen Arten klingen wie „hit“.
+local HIT_SOUND = { timer = "timer", bomb = "bomb", cookie = "special", finley = "special" }
+local FOLLOW = 0.35     -- s nach dem vorigen Klang, wenn beide im selben Augenblick anfallen
 
 local function PlayHitSound(murloc)
-    local entry = HIT_SOUND[murloc.kind] or HIT_DEFAULT
-    S():PlaySound(entry[1], CFG.sounds[entry[2]])
+    S():PlaySound(HIT_SOUND[murloc.kind] or "hit")
 end
 
 --- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
@@ -106,7 +100,7 @@ function E:_CountdownStep(pending, sid)
         return
     end
     if R() then R():ShowCountdown(pending.countdown) end
-    S():PlaySound("soundOnRound", CFG.sounds.tick)
+    S():PlaySound("tick")
     pending.countdown = pending.countdown - 1
     _guard:AfterHold(1, Held, function() E:_CountdownStep(pending, sid) end)
 end
@@ -117,7 +111,7 @@ function E:_BeginPlay(pending, sid)
     round.runId = ArcadiaNexus.LocalResults:NewRun(GAME_ID)
     self._round, self.state = round, "PLAYING"
     if R() then R():EnterPlay(round) end
-    S():PlaySound("soundOnStart", CFG.sounds.start)
+    S():PlaySound("start")
     self._loop:Start(function() E:_Tick() end, {
         stateCheck = function() return E.state == "PLAYING" and E:IsCurrent(round, sid) end,
     })
@@ -135,13 +129,12 @@ function E:_Tick()
     for _, ev in ipairs(Logic():Update(round, now)) do
         if ev.type == "spawn" then
             if r then r:OnSpawn(ev.murloc) end
-            if ev.murloc.kind == "cookie" then S():PlaySound("soundOnEvent", CFG.sounds.cookie)
-            elseif ev.murloc.kind == "finley" then S():PlaySound("soundOnEvent", CFG.sounds.finley) end
+            if ev.murloc.kind == "cookie" or ev.murloc.kind == "finley" then S():PlaySound(ev.murloc.kind) end
         elseif ev.type == "gone" then
             if r then r:OnGone(ev.murloc) end
         elseif ev.type == "overflow" then
             if r then r:OnOverflow() end
-            S():PlaySound("soundOnEvent", CFG.sounds.overflow)
+            S():PlaySound("overflow", FOLLOW)
         elseif ev.type == "finish" then
             self:_Finish(ev.reason)
             return
@@ -165,7 +158,7 @@ function E:OnFieldClick(holeIndex, onHitbox)
         PlayHitSound(res.murloc)
         if r then r:OnBomb(res) end
     elseif res.result == "fail" then
-        S():PlaySound("soundOnFail", CFG.sounds.fail)
+        S():PlaySound("fail")
         if r then r:OnFail(holeIndex) end
     elseif res.result == "finley" then
         PlayHitSound(res.murloc)
@@ -190,7 +183,7 @@ function E:_Finish(reason)
     self:_Book(round)
     -- Ergebnis-Empfänger können die Sitzung synchron beenden oder ersetzen.
     if self._round ~= round or self.state ~= "GAMEOVER" then return true end
-    S():PlaySound("soundOnRound", CFG.sounds.finish)
+    S():PlaySound("finish", FOLLOW)
     if R() then R():ShowGameOver(round) end
     return true
 end
@@ -257,7 +250,7 @@ function E:DevTrigger(kind)
         ok = Logic():ForceOverflow(round, now)
         if ok then
             if R() then R():OnOverflow() end
-            S():PlaySound("soundOnEvent", CFG.sounds.overflow)
+            S():PlaySound("overflow", FOLLOW)
         end
     elseif kind == "cookie" or kind == "finley" then
         ok = Logic():ForceSpecial(round, kind, now)
@@ -270,6 +263,7 @@ end
 function E:StopGame()
     self._loop:Stop()
     _guard:Cancel()
+    S():CancelSounds()
     if self._sessionId then
         ArcadiaNexus.Lifecycle:EndGame(GAME_ID, self._sessionId)
         self._sessionId = nil

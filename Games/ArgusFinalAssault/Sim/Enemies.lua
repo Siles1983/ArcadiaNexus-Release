@@ -61,6 +61,7 @@ local function Reset(e)
     e.salvo, e.relocated, e.pair = 0, false, nil            -- relocate und Paare (7.3)
     e.revive, e.downed, e.downT, e.finish = nil, false, 0, false             -- Wiederbelebung im Paar (9.3, E-9-4)
     e.rl, e.phased, e.fade = 0, false, 1
+    e.reserve = nil                 -- Gruppe des Nachschubs (Reserve.lua)
     e.site, e.open, e.cycT, e.cycN = false, false, 0, 0   -- Ortsobjekt mit Zyklus (9.2, E-9-3)
     e.invulnerable = false          -- unzerstörbar (8.3, E-8-4: Variante emitter): Funken statt Schaden, keine Flucht
 end
@@ -70,7 +71,7 @@ function En.NewPool(capacity)
 end
 
 --- opts: { mirror, ox, oy, attacks (Override), variant, wave, seg, reward, diff (Difficulty-Eintrag), powerup, flagOnKill,
----         pair, revive }
+---         pair, revive, reserve }
 --- Angriffe: attacks des Spawns vor denen der Variante (def.variants[variant]) vor denen des Typs.
 --- progs: kompilierte Muster, paths: kompilierte Pfade.
 function En.Spawn(pool, data, progs, paths, typeId, pathId, opts)
@@ -103,6 +104,7 @@ function En.Spawn(pool, data, progs, paths, typeId, pathId, opts)
     e.flagOnKill = opts.flagOnKill
     e.pair = opts.pair
     e.revive = opts.revive
+    e.reserve = opts.reserve
     local attacks = opts.attacks or (var and var.attacks) or def.attacks or {}
     local n = 0
     for _, a in ipairs(attacks) do

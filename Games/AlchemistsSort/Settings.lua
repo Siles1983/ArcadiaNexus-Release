@@ -10,6 +10,7 @@ local S = ArcadiaNexus.ALS_Settings
 S.Defaults = {
     soundEnabled    = true,
     soundOnPour     = true,
+    soundOnCork     = true,
     soundOnWin      = true,
     soundOnInvalid  = true,
 }

@@ -22,7 +22,10 @@ local function Build2048SettingsPanel(parent)
             masterLabel = L.sound_enabled,
             footer      = L.sound_hint,
             items = {
-                { key = "soundOnLoss", label = L.sound_loss },
+                { key = "soundOnSlide", label = L.sound_slide },
+                { key = "soundOnMerge", label = L.sound_merge },
+                { key = "soundOnGoal",  label = L.sound_goal },
+                { key = "soundOnLoss",  label = L.sound_loss },
             },
         },
         theme = {

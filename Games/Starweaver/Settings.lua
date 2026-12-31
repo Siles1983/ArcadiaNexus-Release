@@ -15,6 +15,9 @@ local DEFAULTS = {
     difficulty   = "EASY",
     lineGlow     = true,     -- GDD 7.2 / 12
     soundEnabled = true,
+    soundOnDrop    = true,
+    soundOnBlocked = true,
+    soundOnSolved  = true,
 }
 S.DEFAULTS = DEFAULTS
 S.MAX_SLOTS = 3
@@ -52,7 +55,7 @@ function S:Set(key, value)
     if (key == "mode" or key == "difficulty") and self:IsConfigLocked() then return false end
     if key == "mode" then value = self:NormalizeMode(value) end
     if key == "difficulty" then value = self:NormalizeDifficulty(value) end
-    if key == "lineGlow" or key == "soundEnabled" then value = value and true or false end
+    if type(DEFAULTS[key]) == "boolean" then value = value and true or false end
     GetDB()[key] = value
     local R = ArcadiaNexus.SW_Renderer
     if R and R.RefreshControls then R:RefreshControls() end
@@ -175,9 +178,4 @@ end
 function S:ClearPending(runId)
     local db = GetDB()
     if type(db.pendingResults) == "table" then db.pendingResults[runId] = nil end
-end
-
---- Sound nur, wenn der Hauptschalter an ist.
-function S:PlaySound(kit)
-    if kit and self:Get("soundEnabled") ~= false then PlaySound(kit) end
 end

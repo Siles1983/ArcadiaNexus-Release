@@ -27,10 +27,13 @@ local function BuildChessSettingsPanel(parent)
             masterLabel = L.sound_enabled,
             rowSpacing  = 26,
             items = {
+                { key = "soundOnMove",         label = L.sound_move          },
                 { key = "soundOnCaptureEnemy", label = L.sound_capture_enemy },
                 { key = "soundOnCaptureOwn",   label = L.sound_capture_own   },
+                { key = "soundOnCheck",        label = L.sound_check         },
                 { key = "soundOnWin",          label = L.sound_win           },
                 { key = "soundOnLoss",         label = L.sound_loss          },
+                { key = "soundOnDraw",         label = L.sound_draw          },
             },
         },
         theme = {

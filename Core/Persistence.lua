@@ -46,7 +46,7 @@ local ACCEPTED_SCHEMA = { [10] = true, [11] = true }
 P.PROFILE_KEYS = {
     "profile", "achievements", "leaderboard", "challenges", "streak", "tavernGold",
     "gameSettings", "localResults", "favorites", "hiddenGames", "history", "recentGames",
-    "lastPlayed", "collection", "mail",
+    "lastPlayed", "collection", "mail", "profileLook",
 }
 P.MAX_PROFILES = 10
 P.DEFAULT_PROFILE = "default"
@@ -95,6 +95,7 @@ local DB_DEFAULTS = {
     },
     collection   = { unlocked = {}, revealed = {} }, -- Sammlungen (CollectionStore), Trophäen-ID → Zeit bzw. true
     mail         = {},    -- Arcadia-Postfach (MailStore, max. 30 Briefe); Einstellungen accountweit in settings.mail
+    -- profileLook (Aussehen des Profils, ProfileLookStore) steht absichtlich nicht hier: Fehlt es, gilt der Standard.
     streak       = { current = 0, best = 0, lastLogin = 0 },
     challenges   = { daily = {}, weekly = {}, history = { completedTotal = 0, goldEarned = 0 } },
     tavernGold   = { balance = 0, lifetime = 0, lastFirstGameDay = 0 },

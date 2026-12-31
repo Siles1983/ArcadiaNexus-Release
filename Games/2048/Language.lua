@@ -64,6 +64,9 @@ ArcadiaNexus.RegisterLocale("2048", "deDE", {
 
     -- Settings-Panel: Sounds
     sound_enabled   = "Sounds aktiviert",
+    sound_slide     = "Schieben",
+    sound_merge     = "Verschmelzen",
+    sound_goal      = "2048 erreicht",
     sound_loss      = "Niederlage",
     sound_hint      = "|cff888888Sounds werden nur abgespielt wenn\ndein Spiel-Sound aktiv ist.|r",
 
@@ -132,6 +135,9 @@ ArcadiaNexus.RegisterLocale("2048", "enUS", {
 
     -- Settings-Panel: Sounds
     sound_enabled   = "Sounds enabled",
+    sound_slide     = "Sliding",
+    sound_merge     = "Merging",
+    sound_goal      = "2048 reached",
     sound_loss      = "Defeat",
     sound_hint      = "|cff888888Sounds only play if your in-game sound is active.|r",
 

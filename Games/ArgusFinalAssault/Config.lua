@@ -14,10 +14,43 @@ ArcadiaNexus.AFA_Renderer = R
 local LOGO = "Interface\\AddOns\\ArcadiaNexus\\Games\\ArgusFinalAssault\\assets\\logo\\afa_logo"   -- AFA-UI-01 (3.2)
 
 R.CFG = {
-    design_w = 720, design_h = 500,
-    field_h = 490,                       -- k ≈ 0,907 (§4)
-    field_ofs_y = 18,
-    side_w = 110, side_gap = 32,         -- HUD-Spalten links/rechts neben dem Feld; Lücke = Rahmenleiste (3.2)
+    design_w = 600, design_h = 498,
+    field_h = 470,                       -- k ≈ 0,870 (Remaster §4)
+    -- Fenster (Remaster §4): Rahmen 620 × 514 mittig auf der Leinwand; Teile [x, y, b, h] in px ab der linken oberen
+    -- Rahmenecke. Das Feld liegt genau in der Öffnung des gemalten Rahmens, Schmuck sitzt nur in den Ecken.
+    window = {
+        asset = "afa_frame", gold = { 0.78, 0.58, 0.24, 1 },
+        w = 620, h = 514,
+        field = { 101, 30, 418, 470 }, head = { 101, 4, 418, 21 }, left = { 10, 36, 83, 450 }, right = { 527, 36, 83, 450 },
+    },
+    -- Werft (Remaster §6): gleiches Maß und gleiche Lage wie das Fenster, Teile [x, y, b, h] ab seiner linken oberen
+    -- Ecke; Angaben in card, tile, variant und slotX ab der Ecke der Karte bzw. der Ausrüstungstafel
+    yard = {
+        cap = 0.45, head = { 14, 4, 592, 23 }, ship = { 22, 40, 216 }, info = { 24, 268, 212, 88 },
+        card = { x = 246, y = 38, dx = 180, dy = 80, w = 174, h = 74, icon = { 6, 10, 48 }, textX = 58,
+                 pip = 14, pipDx = 14, pipX = 56, pipY = 26, buy = { 56, 48, 110, 20 } },
+        loadout = { 24, 364, 576, 96 }, slotX = { 10, 198, 386 },
+        tile = { y = 23, size = 36, icon = 30, dx = 40 }, variant = { y = 65, w = 90, h = 22, dx = 92 },
+        back = { 155, 467, 150, 28 }, next = { 315, 467, 150, 28 },
+    },
+
+    -- Besprechung (04_EXARCH.md §3): Teile [x, y, b, h] wie yard; lineY = Zeilen der Auftragstafel ab ihrer Oberkante
+    brief = {
+        head = { 14, 10, 592, 42 }, emblem = 38, portrait = { 24, 62, 190, 330 }, name = { 24, 398, 190, 30 },
+        text = { 230, 62, 366, 238 }, orders = { 230, 306, 366, 122 }, lineY = { 10, 47, 84 }, valueX = 66,
+        buttonY = 442, exarch = { 184, 324 },
+    },
+    -- Funk (04_EXARCH.md §4): Porträt in der linken Spalte, Warnband im Feld. warnings: Text der Zeitachse → Name im
+    -- Band. Zeiten in s; remarkGap = Mindestabstand der Bemerkungen; lines = Sätze je Anlass (rm_<Anlass>_<n>)
+    radio = {
+        faces = "afa_exarch_faces",      -- Zellen calm, stern, worried, proud
+        portrait = { 9, 344, 66, 66 }, band = { 26, 64 }, hintY = -36, remarkY = -12,
+        warnTime = 3, hintTime = 2.5, remarkTime = 3, remarkGap = 20, proudTime = 4, lowHull = 1, blink = 3,
+        warnings = { afa_l03_vanguard = "lv_4", afa_l04_warning = "lv_4", afa_l08_warning = "lv_8",
+                     afa_l12_warning = "lv_12", afa_l16_warning = "lv_16", afa_l19_warning = "afa_l19_commanders",
+                     afa_l20_warning = "lv_20" },
+        lines = { hull = 3, boss = 3, reserve = 3, mission = 2 },
+    },
 
     media = {
         logo   = LOGO,                   -- auch Registry-Logo (Hub)
@@ -45,7 +78,7 @@ R.CFG = {
               slamTime = 0.12, back = 0.5, pylonCellDy = -20, shieldAlpha = 0.65, flickerHz = 9,
               regenAlpha = { 0.2, 0.8 } },
     -- Xal'ithar (7.4, AFA-BO-3A…3D): Runenring dreht langsam (ringSpin rad/s) unter dem Körper; ringSize so, dass
-    -- sein Band (r 420…470 von 1024 px) auf der Kristallbahn r 130 WE liegt (B7-11). Kristalle radial nach außen,
+    -- sein Band (r 210…235 von 512 px) auf der Kristallbahn r 130 WE liegt (B7-11). Kristalle radial nach außen,
     -- „geladen“ chargeLead s vor ihrem Angriff; zerbrochene bleiben bis zum Phasenende sichtbar (brokenAlpha).
     -- Teleport: Marke FX-08 violett am Ziel (wächst von tpStart auf tpSize), Boss blendet in der Blinkphase aus.
     boss3 = { body = "afa_b3_body", ring = "afa_b3_ring", crystal = "afa_b3_crystal", eye = "afa_b3_eye",
@@ -53,12 +86,12 @@ R.CFG = {
               tpAsset = "afa_fx_vortex", tpSize = 150, tpStart = 0.35, tpTint = { 0.7, 0.4, 1.0 }, tpSpin = 2.0,
               tpAlpha = { 0.4, 0.9 } },
     -- Ar'gorok (8.4, AFA-BO-4A…4F): Festung statisch, Komponenten an ihren Datenpositionen; die Kanone folgt dem
-    -- Winkel ihres Lasers (sonst geglättet zurück auf 0, aimRate 1/s); Wrack-Overlay ab def.wreck.from und in der Sequenz.
+    -- Winkel ihres Lasers (sonst geglättet zurück auf 0, aimRate 1/s); beschädigter Rumpf ab def.wreck.from und in der Sequenz.
     boss4 = { fortress = "afa_b4_fortress", wreck = "afa_b4_wreck", mortar = "afa_b4_mortar", gate = "afa_b4_gate",
               cannon = "afa_b4_cannon", core = "afa_b4_core", aimRate = 4 },
     -- Ewige Verdammnis (9.4, AFA-BO-5A…5H): Bugabschnitt statisch, Komponenten an ihren Manifest-Versätzen; Panzerplatte
     -- „beschädigt“ unter 50 % LP; Lanze am Anker dreht mit dem Winkel ihres Lasers (eine je Laser, Schwer in P4 zwei),
-    -- sonst geglättet zurück auf 0; Brand-Overlay ab def.wreck.from. Kuppel über dem Reaktor aus dem Spielerschild
+    -- sonst geglättet zurück auf 0; brennender Rumpf ab def.wreck.from. Kuppel über dem Reaktor aus dem Spielerschild
     -- AFA-PL-06 (Ladeumfang game, kein eigenes Asset; E-9-6 „wie Hulgrath“), fel-grün additiv, flackert bei einem
     -- Generator.
     boss5 = { hull = "afa_b5_hull", burning = "afa_b5_burning", armor = "afa_b5_armor", battery = "afa_b5_battery",
@@ -73,7 +106,7 @@ R.CFG = {
     -- Asteroiden (3.4, AFA-ENV-OB1): Hitbox = 0,8 × Sichtradius, sichtbarer Radius der Zelle 60 px = 30 WE;
     -- feste Drehung je Hindernis (turn × seq) plus langsames Kreiseln (spin rad/s); Trefferblitz additiv
     obstacles = { hitRatio = 0.8, cellRadius = 30, turn = 2.39, spin = 0.25, flash = 0.08, flashAlpha = 0.7,
-                  wallDamaged = 0.55, wallSparkEvery = 0.15 },   -- Mauer (8.2): Abdunklung, Funkentakt (s)
+                  wallSparkEvery = 0.15 },                       -- Mauer (8.2): Funkentakt (s)
     -- Schildstrahl des Unterstützungsschiffs (Linie, 4K.6)
     beam_color = { 0.4, 0.9, 1.0, 0.75 }, beam_width = 3,        -- px
     -- Effekte (3.5, Render/Fx.lua). Effektstufe nur auf Partikel, Glow, Explosionsgröße, Wackeln (Vertrag §8.5).
@@ -88,7 +121,7 @@ R.CFG = {
         explosionS = { asset = "afa_fx_explosion_s", frames = 16, fps = 24, perRadius = 4, min = 24, max = 80 },
         explosionL = { asset = "afa_fx_explosion_l", frames = 8, fps = 16, part = 120, boss = 280 },
         sparks = { asset = "afa_fx_sparks", size = 16, below = 0.4,             -- Trefferseite unten (Spieler schießt hoch)
-                   color = { 1.0, 0.95, 0.75 }, sealed = { 0.6, 0.85, 1.0 } },  -- versiegelt: kalt, kein Schaden
+                   color = { 1.0, 0.82, 0.4 }, sealed = { 0.6, 0.85, 1.0 } },  -- versiegelt: kalt, kein Schaden
         particles = { asset = "afa_fx_particles", kill = 6, part = 12, obstacle = 8, wave = 10, debrisFrom = 16,
                       life = { 0.35, 0.7 }, speed = { 40, 120 }, size = { 3, 10 },
                       additive = { ember = true, light_shard = true } },        -- Trümmer und Rauch normal
@@ -104,33 +137,31 @@ R.CFG = {
         shotGlow = { cells = { orb_m = "orb_m_glow", orb_l = "orb_m_glow" }, scale = 1.0, alpha = 0.55,
                      flash = 0.1, flashScale = 1.2 },                           -- Glow-Unterlage, Erscheinungsblitz
     },
-    -- Boss-Balken (4K.6, Grafik 3.6): bossbar_w/_h = Füllfläche im Fenster des Rahmens AFA-UI-09 bar_frame_boss
-    -- (Fenster [20, 9, 472, 13] von 512 × 32 Atlas-px); der Rahmen wird daraus skaliert (≈ 420 px, Katalog)
-    bossbar_w = 388, bossbar_h = 11, bossbar_y = -16,
+    -- Boss-Balken im Kopfband (Remaster §4, nie über dem Feld): bossbar_w = Füllbreite im Fenster des Rahmens AFA-UI-09
+    -- bar_frame_boss ([20, 10, 472, 16] von 512 × 36 Atlas-px), bossbar_frame_h = Rahmenhöhe; Marker links, Phasen rechts
+    bossbar_w = 264, bossbar_frame_h = 20, bossbar_x = 32,
     bossbar_bg = { 0.04, 0.04, 0.08, 0.9 }, bossbar_fill = { 1.0, 0.45, 0.2, 1 },
-    bossbar_sealed = { 0.45, 0.5, 0.6, 1 }, bossbar_pip = 10, bossbar_marker = 16,
+    bossbar_sealed = { 0.45, 0.5, 0.6, 1 }, bossbar_pip = 10, bossbar_marker = 14,
     bossbar_gap = 4,                                                    -- Paarbalken (9.3): Abstand der Hälften
-    -- Phase 3.6: HUD aus AFA-UI-08/-09/-10/-11. Rechtecke in Atlas-px [x, y, b, h] (Inhaltsgrenzen gemessen),
+    -- Phase 3.6: HUD aus AFA-UI-09/-11/-20 (Remaster, Paket C). Rechtecke in Bild-px [x, y, b, h],
     -- Anzeigegrößen in px. Zahlen bleiben Schrift.
     hud = {
-        atlas = "afa_hud_atlas", panel = "afa_hud_panel", icons = "afa_icons_powerups",
-        emblems = "afa_chapter_emblems", atlasPx = 512,
-        bossWin = { 20, 9, 472, 13, w = 512, h = 32 },         -- Fenster im Rahmen bar_frame_boss
-        bossFill = { 3, 99, 506, 10 },                         -- Inhalt von bar_fill_boss im Atlas
-        matrixWin = { 12, 9, 232, 13, w = 256, h = 32 },       -- Fenster im Rahmen bar_frame_matrix
-        matrixFill = { 259, 115, 250, 10 },                    -- Inhalt von bar_fill_matrix im Atlas
-        matrixW = 104, matrixColor = { 0.55, 0.85, 1.0 }, matrixPulse = 5,   -- Puls bei voller Leiste (rad/s)
-        matrixMarker = 8,
-        plate = { 104, 26 },                                   -- Punkteplatte (score_plate 256 × 64)
-        pip = 12, pipGap = 1, pipMax = 8,
-        shieldTint = { 0.6, 0.85, 1.0 },
-        icon = 24, iconGap = 2, blinkFrom = 2, blinkRate = 2,  -- Power-up-Leiste: Sekunden, Blinken/s
-        timed = { "rapid", "multi", "damage", "invuln" },      -- Zeit-Power-ups (p.temp) = Zellen von AFA-UI-08
+        atlas = "afa_hud_atlas", icons = "afa_pickups", tile = "afa_yard_tile",
+        emblems = "afa_chapter_emblems", atlasW = 512, atlasH = 128,
+        bossWin = { 20, 10, 472, 16, w = 512, h = 36 },       -- Fenster im Rahmen bar_frame_boss
+        bossFill = { 2, 110, 508, 12 },                        -- Inhalt von bar_fill_boss im Atlas
+        matrix = "afa_hud_matrix", matrixW = 32, matrixH = 200,  -- senkrechte Säule, füllt sich von unten
+        matrixWin = { 10, 14, 44, 372, w = 64, h = 400 },      -- Fenster der Fassung, gleiche Lage in der Zelle „fill“
+        matrixPulse = 5,                                       -- Puls bei voller Säule (rad/s)
+        slot = { 0.14, 0.105, 0.25, 1 },                       -- Grund der Säule
+        pip = 17, pipGap = 0, pipMax = 8, pipRow = 4,          -- zwei Reihen zu vier
+        dot = 16, dotGap = 1, dotRow = 4, dotMax = 20,         -- Wellenpunkte (Zellen wave_*)
+        icon = 28, iconSlot = 34, iconGap = 2, iconRow = 2, iconStep = 46, blinkFrom = 2, blinkRate = 2,  -- Power-up-Leiste: Sekunden, Blinken/s
+        timed = { "rapid", "multi", "damage", "invuln" },      -- Zeit-Power-ups (p.temp) = Zellen von AFA-PU-01
         emblem = 64,                                           -- Kapitelemblem im Briefing
     },
     -- Phase 3.2: Rahmen, Menühintergrund, Hintergründe (Umsetzungsvertrag §8.3, Assetvertrag §4.2/§5.3)
-    border = { asset = "afa_border", hole = 896, tex = 1024 },   -- Loch [64, 960] = Feld, nicht proportional (O-26)
-    menu_bg = { asset = "afa_menu_bg", shade = 0.85 },           -- Idle/Slots, mittig auf das Feld zugeschnitten
+    menu_bg = { asset = "afa_menu_bg", shade = 1 },              -- Idle/Slots, Seitenverhältnis des Felds
     backdrops = {                                                -- je Kapitel; Tempo in WE/s (Katalog ENV-xA/xB)
         [1] = { far = "afa_bg_c1_far", mid = "afa_bg_c1_mid", props = "afa_props_c1", farSpeed = 6, midSpeed = 22,
                 propLayer = { period = 9, life = 120, size = 128, depth = { 0.3, 0.8 }, dark = { 0.4, 0.8 },
@@ -143,8 +174,8 @@ R.CFG = {
         [3] = { far = "afa_bg_c3_far", mid = "afa_bg_c3_mid", props = "afa_props_c3", farSpeed = 6, midSpeed = 22,
                 propLayer = { period = 9, life = 120, size = 128, depth = { 0.3, 0.8 }, dark = { 0.4, 0.8 },
                               margin = 30 } },
-        -- Kapitel IV Antoranische Ödnis (Phase 8.0, AFA-ENV-4A/4B/4C): gleiche Laufwerte; Deko (Mauern, Barrieren,
-        -- Wracks, Ketten) etwas seltener, damit sie nicht mit den Mauerabschnitten aus L14 verwechselt wird
+        -- Kapitel IV Antoranische Ödnis (Phase 8.0, AFA-ENV-4A/4B/4C): gleiche Laufwerte; Deko etwas
+        -- seltener, damit sie nicht mit den Mauerabschnitten aus L14 verwechselt wird
         [4] = { far = "afa_bg_c4_far", mid = "afa_bg_c4_mid", props = "afa_props_c4", farSpeed = 6, midSpeed = 22,
                 propLayer = { period = 11, life = 120, size = 128, depth = { 0.3, 0.8 }, dark = { 0.4, 0.8 },
                               margin = 30 } },
@@ -186,32 +217,32 @@ R.CFG = {
     enemy_shots = { asset = "afa_bullets_enemy" },
     beam = { asset = "afa_beam_player", alpha = 0.85, texScale = 64 / 48, originY = 12, pulse = 0.06, pulseHz = 6,
              pulseShow = 0.08 },                                    -- sichtbarer Kern ≤ 48 von 64 px
-    -- Hangar (3.3): Module auf AFA-PL-11 (512 px); Sockelringe (187|325, 345), Bug (256, 95) gemessen im Bild,
-    -- Maßstab = Sockelabstand 138 px / 48 px im Spielfeld-Sprite
-    hangar_modules = { src = 512, scale = 138 / 48,
-        assets = { side = "afa_mod_side", spread = "afa_mod_spread", light = "afa_mod_light" },
-        parts = { { id = "side", at = { 187, 345 } }, { id = "side", at = { 325, 345 }, mirror = true },
-                  { id = "spread", at = { 256, 95 } }, { id = "light", at = { 256, 95 }, sub = 2 } } },
+    -- Werft: Module AFA-PL-13…15 (256 px) auf den Modulplätzen von AFA-PL-11 (512 px), Pixel gleich Pixel
+    hangar_modules = { src = 512, scale = 1,
+        assets = { side = "afa_yard_mod_side", spread = "afa_yard_mod_spread", light = "afa_yard_mod_light" },
+        parts = { { id = "side", at = { 160, 280 } }, { id = "side", at = { 352, 280 }, mirror = true },
+                  { id = "spread", at = { 256, 96 } }, { id = "light", at = { 256, 96 }, sub = 2 } } },
     enemy_flash = { time = 0.08, alpha = 0.8 },
     -- Bodenziele (6.3): Drehturm AFA-EN-05T im Pivot der Plattform, Zellmitte 4 WE über der Drehachse (Pivot 32/40 px);
     -- Wrack nach dem Abschuss scrollt mit dem Boden, abgedunkelt (Assetvertrag EN-09: 40 %)
-    ground = { turret = "afa_en_turret", turretCenter = 4, wreckShade = 0.6 },
+    ground = { turret = "afa_en_turret", turretCenter = 0, wreckShade = 0.6 },
     -- Portalwirbel (6.4, AFA-FX-08, additiv): Größe in WE (Vertrag 40–200), Drehung rad/s, Puls, Öffnen in s
     -- Warnzonen (6.5, AFA-FX-05): Kachel in WE, UV-Lauf je s, Puls (Anteil, Hz), Alpha Anfang→Ende, Einschlagblitz
     zone = { asset = "afa_fx_warning", tile = 32, scroll = 0.6, pulse = 0.35, pulseHz = 2, alpha = { 0.45, 0.85 },
              strikeAlpha = 0.9 },
-    portal = { asset = "afa_fx_vortex", size = 104, spin = 1.6, pulse = 0.08, pulseHz = 1.5, open = 0.45, alpha = 0.9 },
+    portal = { asset = "afa_fx_vortex", size = 104, spin = 1.6, pulse = 0.08, pulseHz = 1.5, open = 0.45, alpha = 0.8,
+               tint = { 0.45, 1.0, 0.25 } },                        -- FX-08 ist grau, damit Violett und Grün rein bleiben
     -- Anomalie (7.2, E-7-2): FX-08 verkleinert und violett getönt; wächst während der Vorwarnung (start → 1), pulsiert
     -- schneller, bleibt bis zum Ende des Musters und blendet in fade s aus
     anomaly = { asset = "afa_fx_vortex", size = 64, start = 0.4, tint = { 0.72, 0.42, 1.0 }, spin = -2.4, pulse = 0.12,
                 pulseHz = 3, alpha = { 0.5, 0.9 }, fade = 0.3 },
-    -- Positionswechsel (7.3, E-7-4): Zielmarke FX-05 am Ziel, zieht sich während warn von start auf 1 zusammen und
+    -- Positionswechsel (7.3, E-7-4): Zielmarke FX-10 am Ziel, zieht sich während warn von start auf 1 zusammen und
     -- dreht sich; der Gegner blendet in der Blinkphase aus (Deckkraft = fade aus der Simulation, mindestens minAlpha)
-    relocate = { asset = "afa_fx_warning", size = 56, start = 1.8, tint = { 0.55, 1.0, 0.45 }, spin = 1.8,
+    relocate = { asset = "afa_fx_mark", size = 56, start = 1.8, tint = { 0.55, 1.0, 0.45 }, spin = 1.8,
                  alpha = { 0.35, 0.95 }, minAlpha = 0 },
-    -- Einflug von unten (9.1, E-9-1): Randmarke FX-05 am unteren Rand über der Eintrittsstelle, zieht sich während der
+    -- Einflug von unten (9.1, E-9-1): Randmarke FX-10 am unteren Rand über der Eintrittsstelle, zieht sich während der
     -- Vorwarnung von start auf volle Größe zusammen (Farbe wie Warnzonen: Bernstein)
-    below = { asset = "afa_fx_warning", size = 44, start = 1.8, y = 12, tint = { 1.0, 0.6, 0.15 }, spin = 1.8,
+    below = { asset = "afa_fx_mark", size = 44, start = 1.8, y = 12, tint = { 1.0, 0.6, 0.15 }, spin = 1.8,
               alpha = { 0.35, 0.95 } },
     mine = { arm = 1.0, blink = 0.5, blinkHz = 8 },                -- scharf ab 1 s vor der Detonation, Blinken 0,5 s
     -- Hangartor (9.2, E-9-3, AFA-BO-5E): Zelle closed/open aus dem Zyklus; hint s vor dem Öffnen blendet die Zelle open

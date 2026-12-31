@@ -139,9 +139,7 @@ ArcadiaNexus.Engine:On("ARCADE_LEVEL_UP", function(data)
         F().levelGlowAG:Stop()
         F().levelGlowAG:Play()
     end
-    if SOUNDKIT and SOUNDKIT.READY_CHECK then
-        PlaySound(SOUNDKIT.READY_CHECK, "Master")
-    end
+    ArcadiaNexus.UI.Sounds.Hub:Play("levelUp")
     if F().titleFS then
         local newLevel = data and data.level or 1
         F().titleFS:SetText(string.format(

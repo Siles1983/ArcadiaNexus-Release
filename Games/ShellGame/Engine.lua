@@ -25,31 +25,21 @@ E.gameState = nil
 local _timerGuard = ArcadiaNexus.TimerGuard.New()
 E._timerGuard     = _timerGuard
 
--- ── Sound-Hilfsfunktion ───────────────────────────────────────
-local SND_REVEAL   = SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 774
-local SND_SHUFFLE  = SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 774
-local SND_LIFT     = SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or 774
-local SND_WIN      = SOUNDKIT and SOUNDKIT.UI_ACHIEVEMENT_TOAST_SPARK      or 888
-local SND_LOSE     = SOUNDKIT and SOUNDKIT.INTERFACE_SOUND_LOST_TARGET_UNIT or 847
-local SND_BANKRUPT = SOUNDKIT and SOUNDKIT.IG_QUEST_ABANDON                 or 847
-
-local SND_KEYS = {
-    reveal   = { key="soundOnReveal",   id=SND_REVEAL  },
-    shuffle  = { key="soundOnShuffle",  id=SND_SHUFFLE },
-    lift     = { key="soundOnLift",     id=SND_LIFT    },
-    win      = { key="soundOnWin",      id=SND_WIN     },
-    lose     = { key="soundOnLose",     id=SND_LOSE    },
-    bankrupt = { key="soundOnBankrupt", id=SND_BANKRUPT},
-}
-
-local function PlaySHGSound(event)
-    local S = ArcadiaNexus.SHG_Settings
-    if not S or not S:Get("soundEnabled") then return end
-    local entry = SND_KEYS[event]
-    if entry and S:Get(entry.key) then
-        PlaySound(entry.id, "Master")
-    end
-end
+-- ── Klänge ────────────────────────────────────────────────────
+-- Eigene Klänge aus _tools/gen_gcs_sounds.py, der Rest aus dem gemeinsamen Satz. Das Ergebnis klingt erst, wenn der
+-- gewählte Becher offen ist, also 0,5 s nach dem Anheben.
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\ShellGame\\Assets\\sounds\\",
+    settings = function() return ArcadiaNexus.SHG_Settings end,
+    cues = {
+        reveal   = { shared = "notice",     switch = "soundOnReveal" },
+        shuffle  = { file = "gcs_shuffle",  switch = "soundOnShuffle" },
+        lift     = { file = "gcs_lift",     switch = "soundOnLift" },
+        win      = { shared = "win",        switch = "soundOnWin" },
+        lose     = { shared = "lose",       switch = "soundOnLose" },
+        bankrupt = { file = "gcs_bankrupt", switch = "soundOnBankrupt" },
+    },
+})
 
 --- Offener Dialog, vor allem „Laufendes Spiel verlassen?“: Das Spiel wartet, Tasten gehen weiter (Audit 1.3.0, N-059).
 function E:DialogOpen()
@@ -260,7 +250,7 @@ end
 function E:_EnterReveal()
     local R = ArcadiaNexus.SHG_Renderer
     local gs,sid=E.gameState,E._sessionId; local runId=gs.runId
-    PlaySHGSound("reveal")
+    sounds:Play("reveal")
 
     _timerGuard:Cancel()
 
@@ -290,7 +280,7 @@ function E:_EnterShuffle()
     gs.sequence = Logic:GenerateSequence(gs.difficulty,gs.streak)
 
     self:_SetState("SHUFFLE")
-    PlaySHGSound("shuffle")
+    sounds:Play("shuffle")
 
     local R = ArcadiaNexus.SHG_Renderer
     if R then R:HideReveal() end
@@ -350,10 +340,12 @@ function E:RetryResult(silent)
     gs.resultData=data; self:_SetState(gs.chips2<50 and "GAMEOVER" or "RESULT"); self:_Snapshot()
     if not silent then
         local function sound()
-            if not data.localReplay then PlaySHGSound(gs.phase=="GAMEOVER" and "bankrupt" or data.result=="WIN" and "win" or "lose") end
+            if not data.localReplay then sounds:Play(gs.phase=="GAMEOVER" and "bankrupt" or data.result=="WIN" and "win" or "lose") end
         end
         -- Der Klang verrät das Ergebnis: Beim Aufdecken löst ihn der Renderer aus, sobald der gewählte Becher offen ist.
-        if R and gs.reason~="ABORT" then R:ShowResult(gs,data.result=="WIN",gs.net2/2,gs.phase=="GAMEOVER",sound)
+        if R and gs.reason~="ABORT" then
+            if not data.localReplay then sounds:Play("lift") end
+            R:ShowResult(gs,data.result=="WIN",gs.net2/2,gs.phase=="GAMEOVER",sound)
         else
             sound()
             if R then R:ShowSavedResult(gs) end

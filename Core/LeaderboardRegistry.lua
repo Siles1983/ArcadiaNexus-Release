@@ -12,6 +12,8 @@
         LeaderboardRegistry.GetDifficulties(gameId)
         LeaderboardRegistry.GetVariantBlocks(gameId)  – nach Modus gegliedert (globale Sektionen + Blöcke)
         LeaderboardRegistry.ShowsHighscores(gameId, diffId) – angezeigte Top 3 aus `highscores`?
+        LeaderboardRegistry.GetTopText(entry, section, rank)  – Platz einer Top-Liste als Text oder nil
+        LeaderboardRegistry.GetRecord(gameId, block)  – Platz 1 der ersten Top-Liste eines Modus: Text, Sektion
         LeaderboardRegistry.ResolveRowValue(entry, rowDef)
         LeaderboardRegistry.FormatValue(value, rowDef)
         LeaderboardRegistry.MergeEntries(entries)  – Max/Summe über Difficulties
@@ -435,6 +437,27 @@ function LR.FormatValue(value, rowDef)
     end
 
     return tostring(value)
+end
+
+--- Platz `rank` einer Top-Liste (Sektion "top_scores") als Text, nil wenn leer.
+function LR.GetTopText(entry, section, rank)
+    local hs = entry[section.field or "highscores"]
+    local value = hs and hs[rank]
+    if value and section.resultField then value = value.value end
+    return LR.FormatValue(value, { format = section.format or "score" })
+end
+
+--- Platz 1 der ersten Top-Liste eines Modus (Block aus GetVariantBlocks): Text und Sektion, sonst nil.
+function LR.GetRecord(gameId, block)
+    for _, section in ipairs(block.sections) do
+        if section.type == "top_scores" then
+            local entry = ArcadiaNexus.ScoreManager:GetScores(gameId, block.id ~= "default" and block.id or nil)
+            local text = LR.GetTopText(entry, section, 1)
+            if text then return text, section end
+            return nil
+        end
+    end
+    return nil
 end
 
 function LR.HasAnyData(entry, rowDef)

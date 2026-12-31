@@ -19,7 +19,9 @@ local function BuildBubbleShooterSettingsPanel(parent)
             masterLabel = L.sound_enabled,
             rowSpacing  = 24,
             items = {
+                { key = "soundOnStart",      label = L.sound_start },
                 { key = "soundOnShoot",      label = L.sound_shoot },
+                { key = "soundOnBounce",     label = L.sound_bounce },
                 { key = "soundOnPop",        label = L.sound_pop },
                 { key = "soundOnDrop",       label = L.sound_drop },
                 { key = "soundOnPower",      label = L.sound_power },

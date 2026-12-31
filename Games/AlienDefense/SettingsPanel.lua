@@ -1,6 +1,6 @@
 --[[
     Alien Defense – Settings Panel
-    Layout: Sound (individual) | Visuals + Guide via BuildSoundVisualGuide
+    Layout: Sound | Visuals + Guide via BuildSoundVisualGuide
 ]]
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -15,8 +15,8 @@ local function BuildAlienDefenseSettingsPanel(parent)
         settings = S,
         locale   = L,
         sound = {
-            individual = true,
-            rowSpacing = 26,
+            masterLabel = L.sound_enabled,
+            rowSpacing  = 26,
             items = {
                 { key = "soundOnShoot",      label = L.sound_shoot      },
                 { key = "soundOnAlienShoot", label = L.sound_alienshoot },

@@ -11,7 +11,7 @@
 --  - GAME_RESULT-Event bei Win/Loss (uppercase)
 --  - Spielregeln NUR in Logic/Waves/Base/Foes.lua, UI NUR in Renderer/Hud.lua
 --  - Zwischen den Wellen: TRANSITION, dort ist die Werkstatt offen
---  - Eigene Klänge via PlaySoundFile; Win bleibt SOUNDKIT-ID
+--  - Klänge nur über UI/Core/Sounds.lua
 -- ============================================================
 
 local ArcadiaNexus = _G.ArcadiaNexus
@@ -25,52 +25,36 @@ E.gameState = nil
 
 local _gameLoop = ArcadiaNexus.GameLoop.Create("ArcadiaNexus_AD_LoopFrame")
 
--- ── Eigene Klänge (_tools/gen_ad_sounds.py) ───────────────────
--- Kein StopSound: Samples dürfen überlappen, Retrigger wird gedrosselt.
-local SND_PATH          = "Interface\\AddOns\\ArcadiaNexus\\Games\\AlienDefense\\assets\\sound\\"
-local SND_PLAYER_SHOOT  = SND_PATH .. "ad_shot.ogg"
-local SND_ALIEN_SHOOT   = SND_PATH .. "ad_alien_shot.ogg"
-local SND_ENEMY_DEFEAT  = SND_PATH .. "ad_explosion.ogg"
-local SND_PLAYER_DEFEAT = SND_PATH .. "ad_hit.ogg"
-local SND_POWER_UP      = SND_PATH .. "ad_crate.ogg"
-local SND_WIN           = 8959  -- UI_ACHIEVEMENT_TOAST_SPARK
+-- ── Klänge ────────────────────────────────────────────────────
+-- Eigene aus _tools/gen_ad_sounds.py, Welle, Sieg und Niederlage aus dem gemeinsamen Satz. Was oft kommt, hat einen Mindestabstand.
+local sounds = ArcadiaNexus.UI.Sounds.New({
+    dir      = "Games\\AlienDefense\\assets\\sound\\",
+    settings = function() return ArcadiaNexus.AD_Settings end,
+    cues = {
+        shot      = { file = "ad_shot",       switch = "soundOnShoot",      gap = 0.22 },  -- Einzelschuss alle 0,25 s: jeder klingt
+        alienShot = { file = "ad_alien_shot", switch = "soundOnAlienShoot", gap = 0.18 },  -- Doppelsalve: einmal
+        explosion = { file = "ad_explosion",  switch = "soundOnAlienDeath", gap = 0.16 },  -- mehrere zugleich: einmal
+        hit       = { file = "ad_hit",        switch = "soundOnPlayerHit",  gap = 0.45 },
+        crate     = { file = "ad_crate",      switch = "soundOnWeaponDrop", gap = 0.40 },
+        wave      = { shared = "reward",      switch = "soundOnWin" },
+        win       = { shared = "win",         switch = "soundOnWin" },
+        lose      = { shared = "lose",        switch = "soundOnLose" },
+    },
+})
 
-local SND_GAP = {
-    soundOnShoot      = 0.22, -- SINGLE 0.25 s → jedes Feuer, max. ~2 Stimmen
-    soundOnAlienShoot = 0.18, -- Dual-Salve im selben Tick = 1 Stimme
-    soundOnAlienDeath = 0.16, -- Laser-Mehrfachkill im selben Tick = 1 Stimme
-    soundOnPlayerHit  = 0.45,
-    soundOnWeaponDrop = 0.40,
-    soundOnLose       = 0.45,
-}
-
--- Aktion der Logik → Einstellung, Klang
+-- Aktion der Logik → Klang
 local ACTION_SOUNDS = {
-    player_shoot     = { "soundOnShoot", SND_PLAYER_SHOOT },
-    alien_shoot      = { "soundOnAlienShoot", SND_ALIEN_SHOOT },
-    alien_killed     = { "soundOnAlienDeath", SND_ENEMY_DEFEAT },
-    boss_killed      = { "soundOnAlienDeath", SND_ENEMY_DEFEAT },
-    rocket_blast     = { "soundOnAlienDeath", SND_ENEMY_DEFEAT },
-    player_hit       = { "soundOnPlayerHit", SND_PLAYER_DEFEAT },
-    building_hit     = { "soundOnPlayerHit", SND_PLAYER_DEFEAT },
-    weapon_collected = { "soundOnWeaponDrop", SND_POWER_UP },
+    player_shoot = "shot", alien_shoot = "alienShot",
+    alien_killed = "explosion", boss_killed = "explosion", rocket_blast = "explosion",
+    player_hit = "hit", building_hit = "hit", weapon_collected = "crate",
 }
 
-local _lastPlay = {}
-
-local function Now()
-    if GetTime then return GetTime() end
-    return 0
-end
-
-local function PlayADFile(Settings, key, path)
-    if not Settings or not Settings:Get(key) then return end
-    local t = Now()
-    local last = _lastPlay[key]
-    local gap = SND_GAP[key] or 0.20
-    if last and (t - last) < gap then return end
-    _lastPlay[key] = t
-    PlaySoundFile(path, "Master")
+-- Das Ergebnis klingt kurz nach der letzten Explosion, nicht gleichzeitig.
+local RESULT_DELAY = 0.35
+local _resultGuard = ArcadiaNexus.TimerGuard.New()
+local function PlayResult(name)
+    _resultGuard:Cancel()
+    _resultGuard:After(RESULT_DELAY, function() sounds:Play(name) end)
 end
 
 -- ── Loop-Frame ────────────────────────────────────────────────
@@ -120,7 +104,7 @@ function E:_Tick(dt)
     for _, act in ipairs(actions) do
         if self.gameState~=gs or self._sessionId~=sid then return end
         local sound = ACTION_SOUNDS[act.type]
-        if sound then PlayADFile(Settings, sound[1], sound[2]) end
+        if sound then sounds:Play(sound) end
         if Settings:Get("screenFlash") then
             if act.type == "player_hit" then Renderer:FlashScreen(1, 0.55, 0.1, 0.25)
             elseif act.type == "building_hit" then Renderer:FlashScreen(1, 0.1, 0.1, act.lost and 0.6 or 0.3) end
@@ -234,6 +218,7 @@ function E:StartGame(difficulty, resumeSaved)
     end
     if Settings then Settings:SetActiveSlot(slot) end
     self.activeSlot = slot
+    _resultGuard:Cancel()
     self:_StopLoop()
     self.gameState = gs
     E._sessionId = sid
@@ -248,6 +233,7 @@ end
 
 -- ── StopGame ──────────────────────────────────────────────────
 function E:StopGame()
+    _resultGuard:Cancel()
     if E._sessionId then
         ArcadiaNexus.Lifecycle:EndGame("ALIENDEFENSE", E._sessionId)
         E._sessionId = nil
@@ -304,6 +290,7 @@ end
 
 -- ── SaveAndPause (OnHide-Handler) ─────────────────────────────
 function E:SaveAndPause()
+    _resultGuard:Cancel()
     local gs, sid = self.gameState, E._sessionId
     if E._sessionId then
         ArcadiaNexus.Lifecycle:PauseGame("ALIENDEFENSE", E._sessionId)
@@ -331,7 +318,7 @@ function E:_HandleWaveWin(deferPresentation)
     if gs.wave == 30 and not gs.runResult then gs.runResult = "WIN" end
     self:_Save()
     if self.gameState ~= gs or self.state ~= "TRANSITION" then return true end
-    if ArcadiaNexus.AD_Settings:Get("soundOnWin") then PlaySound(SND_WIN, "Master") end
+    PlayResult(gs.wave == 30 and "win" or "wave")
     gs.highScore = math.max(gs.highScore or 0, gs.score)
     if not deferPresentation then ArcadiaNexus.AD_Renderer:ShowWaveWin(gs) end
     return true
@@ -365,7 +352,7 @@ function E:_HandleGameOver(deferPresentation)
     ArcadiaNexus.AD_Logic:Neutralize(gs)
     self:_Save()
     if self.gameState ~= gs or self.state ~= "GAMEOVER" then return true end
-    if gs.invaded then PlayADFile(ArcadiaNexus.AD_Settings, "soundOnLose", SND_PLAYER_DEFEAT) end
+    if gs.invaded then PlayResult("lose") end
     gs.highScore = math.max(gs.highScore or 0, gs.score)
     if not deferPresentation then self:_PresentGameOver(gs) end
     return true
@@ -390,14 +377,14 @@ end
 function E:Rocket()
     local gs = self.gameState
     if self.state ~= "PLAYING" or not gs or not ArcadiaNexus.AD_Logic:FireRocket(gs) then return false end
-    PlayADFile(ArcadiaNexus.AD_Settings, "soundOnShoot", SND_PLAYER_SHOOT)
+    sounds:Play("shot")
     return true
 end
 
 function E:Dome()
     local gs = self.gameState
     if self.state ~= "PLAYING" or not gs or not ArcadiaNexus.AD_Logic:StartDome(gs) then return false end
-    PlayADFile(ArcadiaNexus.AD_Settings, "soundOnWeaponDrop", SND_POWER_UP)
+    sounds:Play("crate")
     return true
 end
 
@@ -417,7 +404,7 @@ function E:Buy(item, index, waveId)
     local gs = self.gameState
     if self.state ~= "TRANSITION" or not gs or gs.waveId ~= waveId or not ArcadiaNexus.AD_Logic:Buy(gs, item, index) then return false end
     ArcadiaNexus.AD_Settings:SaveProgress(gs, self.activeSlot)
-    PlayADFile(ArcadiaNexus.AD_Settings, "soundOnWeaponDrop", SND_POWER_UP)
+    sounds:Play("crate")
     ArcadiaNexus.AD_Renderer:RefreshShop(gs)
     return true
 end

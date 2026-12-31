@@ -12,10 +12,13 @@ local P = ArcadiaNexus.Persistence
 S.MAX_SLOTS = 3
 S.Defaults = {
     soundEnabled     = true,
-    soundReels       = true,     -- Hebel, Walzen
+    soundLever       = true,
+    soundBet         = true,
+    soundReels       = true,     -- Walzen
     soundStrike      = true,     -- Schlag, Ausfall, Explosion
     soundWin         = true,     -- Gewinn, großer Gewinn, Jackpot
     soundBonus       = true,     -- Boni, Tresor, Uhr, Pleite
+    soundResult      = true,     -- Partie gewonnen, verloren, unentschieden
     reducedMotion    = false,
     autoFreeSpins    = true,
     fastReels        = false,
@@ -23,7 +26,16 @@ S.Defaults = {
     showModel        = true,
 }
 
-local function GetDB() return P:GetGameSettings(DB_KEY) end
+local function GetDB()
+    local db = P:GetGameSettings(DB_KEY)
+    -- Bis 1.3.1 hieß der Schalter „Hebel und Walzen“. Wer ihn abgeschaltet hatte, behält den Hebel einmalig aus;
+    -- danach sind beide unabhängig.
+    if not db.reelSoundsSplit then
+        if db.soundReels == false and db.soundLever == nil then db.soundLever = false end
+        db.reelSoundsSplit = true
+    end
+    return db
+end
 
 local function Copy(v)
     if type(v) ~= "table" then return v end

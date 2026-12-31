@@ -2,7 +2,7 @@
 ## Title: Arcadia Nexus
 ## Notes: Arcadia Nexus - Mini-Game Framework
 ## Author: Siles
-## Version: 1.3.1
+## Version: 1.3.2
 ## IconTexture: Interface\Icons\INV_Misc_Dice_01
 ## SavedVariables: ArcadiaNexusData, ArcadiaNexusDB
 
@@ -26,6 +26,7 @@ Core/ResultTransaction.lua
 Core/TimerGuard.lua
 Core/GameLoop.lua
 UI/Core/FramePool.lua
+UI/Core/Sounds.lua
 Core/Format.lua
 Core/ArrayUtils.lua
 Core/LevelPool.lua
@@ -49,6 +50,7 @@ Core/GameResultProcessor.lua
 Core/LocalResults.lua
 Core/CollectionManager.lua
 Core/MailManager.lua
+Core/ProfileShowcase.lua
 Core/Engine.lua
 
 Core/Match/Protocol.lua
@@ -256,6 +258,7 @@ Games/ArcadiasEcho/Renderer.lua
 Games/ArcadiasEcho/ArcadiasEcho_Achievements.lua
 Games/ArcadiasEcho/ArcadiasEcho_Leaderboard.lua
 Games/ArcadiasEcho/Trophies.lua
+Games/ArcadiasEcho/Letters.lua
 
 Games/Snake/Themes.lua
 Games/Snake/Settings.lua
@@ -442,6 +445,7 @@ Games/ReactionStrike/Renderer.lua
 Games/ReactionStrike/ReactionStrike_Achievements.lua
 Games/ReactionStrike/ReactionStrike_Leaderboard.lua
 Games/ReactionStrike/Trophies.lua
+Games/ReactionStrike/Letters.lua
 
 
 Games/Blackjack/Language.lua
@@ -465,6 +469,7 @@ Games/Solitaire/Renderer.lua
 Games/Solitaire/Solitaire_Achievements.lua
 Games/Solitaire/Solitaire_Leaderboard.lua
 Games/Solitaire/Trophies.lua
+Games/Solitaire/Letters.lua
 
 Games/HigherOrLower/Language.lua
 Games/HigherOrLower/Settings.lua
@@ -476,6 +481,7 @@ Games/HigherOrLower/Renderer.lua
 Games/HigherOrLower/HigherOrLower_Achievements.lua
 Games/HigherOrLower/HigherOrLower_Leaderboard.lua
 Games/HigherOrLower/Trophies.lua
+Games/HigherOrLower/Letters.lua
 
 Games/ShellGame/Language.lua
 Games/ShellGame/Settings.lua
@@ -522,6 +528,7 @@ Games/GoblinBlast/Renderer.lua
 Games/GoblinBlast/GoblinBlast_Achievements.lua
 Games/GoblinBlast/GoblinBlast_Leaderboard.lua
 Games/GoblinBlast/Trophies.lua
+Games/GoblinBlast/Letters.lua
 
 Games/BubbleShooter/Language.lua
 Games/BubbleShooter/Themes.lua
@@ -583,6 +590,7 @@ Games/ArgusFinalAssault/Data/Upgrades.lua
 Games/ArgusFinalAssault/Data/PowerUps.lua
 Games/ArgusFinalAssault/Data/Obstacles.lua
 Games/ArgusFinalAssault/Data/Deco.lua
+Games/ArgusFinalAssault/Data/Reserve.lua
 Games/ArgusFinalAssault/Data/Bosses.lua
 Games/ArgusFinalAssault/Data/Levels/L01.lua
 Games/ArgusFinalAssault/Data/Levels/L02.lua
@@ -619,6 +627,7 @@ Games/ArgusFinalAssault/Sim/Obstacles.lua
 Games/ArgusFinalAssault/Sim/Zones.lua
 Games/ArgusFinalAssault/Sim/Lasers.lua
 Games/ArgusFinalAssault/Sim/Waves.lua
+Games/ArgusFinalAssault/Sim/Reserve.lua
 Games/ArgusFinalAssault/Sim/Boss.lua
 Games/ArgusFinalAssault/Sim/Scoring.lua
 Games/ArgusFinalAssault/Sim/Sim.lua
@@ -637,7 +646,9 @@ Games/ArgusFinalAssault/Render/Actors.lua
 Games/ArgusFinalAssault/Render/Boss.lua
 Games/ArgusFinalAssault/Render/Zones.lua
 Games/ArgusFinalAssault/Render/Fx.lua
+Games/ArgusFinalAssault/Render/Plates.lua
 Games/ArgusFinalAssault/Render/Hud.lua
+Games/ArgusFinalAssault/Render/Exarch.lua
 Games/ArgusFinalAssault/Render/Input.lua
 Games/ArgusFinalAssault/Render/Sound.lua
 Games/ArgusFinalAssault/Render/MapView.lua
@@ -683,6 +694,8 @@ Games/AzerothsTinyGuardians/Renderer.lua
 Games/AzerothsTinyGuardians/AzerothsTinyGuardians_Achievements.lua
 Games/AzerothsTinyGuardians/AzerothsTinyGuardians_Leaderboard.lua
 Games/AzerothsTinyGuardians/Trophies.lua
+Games/AzerothsTinyGuardians/Letters.lua
+Games/AzerothsTinyGuardians/Showcase.lua
 
 Games/SlidingPuzzle/Language.lua
 Games/SlidingPuzzle/Settings.lua
@@ -740,6 +753,7 @@ Games/Gallywix/Gallywix_Leaderboard.lua
 Games/Gallywix/Trophies.lua
 
 UI/Core/UIHelpers.lua
+UI/Core/Menu.lua
 UI/Core/UISkin.lua
 UI/Core/CasinoChips.lua
 UI/Core/PlayingCards.lua
@@ -794,6 +808,8 @@ UI/Panels/WelcomePanel_Logo.lua
 UI/Panels/WelcomePanel.lua
 UI/Panels/WhatsNewWindow.lua
 UI/Panels/LibraryGrid.lua
+UI/Core/TrophyCase.lua
+UI/Core/ProfileThemes.lua
 UI/Panels/CollectionsPanel.lua
 
 UI/Achievements/Achievement_Global.lua
@@ -819,6 +835,9 @@ UI/Settings/HubSettings_TabNotices.lua
 UI/Settings/HubSettings_TabGames.lua
 UI/Panels/Stats_History.lua
 UI/Panels/Stats_Mail.lua
+UI/Panels/Stats_Customize.lua
+UI/Panels/Stats_Showcase.lua
+UI/Panels/Stats_ShowcaseRows.lua
 UI/Settings/HubSettings_TabProfiles.lua
 UI/Settings/HubSettings_TabData.lua
 UI/Settings/HubSettings_TabGamepad.lua
